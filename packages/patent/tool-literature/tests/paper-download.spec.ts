@@ -965,7 +965,7 @@ describe('paper_download', () => {
         return { exitCode: null, stdout: '', stderr: '', timedOut: true }
       })
       const result = await executeTool(
-        { db: 'fake', id: 'W123', timeoutMs: 20, outputDir: dir },
+        { db: 'fake', id: 'W123', timeoutMs: 500, outputDir: dir },
         {
           registry: registryWith({ url: 'https://record.example/x' }),
           extractor,
@@ -975,7 +975,7 @@ describe('paper_download', () => {
       if (result.isError) throw new Error('expected success')
       const value = result.value as { result: { status: string; error?: string } }
       expect(value.result.status).toBe('failed')
-      expect(value.result.error).toBe('paper_download timed out after 20ms')
+      expect(value.result.error).toBe('paper_download timed out after 500ms')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

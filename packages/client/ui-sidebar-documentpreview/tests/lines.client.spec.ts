@@ -1,9 +1,16 @@
 /** Page order and the last loaded source line. */
 import { describe, expect, it } from 'vitest'
-import { lastLineLoaded, loadedPages } from '../src/client/lines.ts'
+import { lastLineLoaded, linesOf, loadedPages } from '../src/client/lines.ts'
 import type { TextPage } from '../src/client/store.ts'
 
 const held = (text: string, lines: number): TextPage => ({ text, lines })
+
+describe('linesOf', () => {
+  it('returns no lines for an empty page and splits a non-empty page', () => {
+    expect(linesOf(held('', 0))).toEqual([])
+    expect(linesOf(held('a\nb', 2))).toEqual(['a', 'b'])
+  })
+})
 
 describe('loadedPages', () => {
   it('orders the store\'s page table by the line each page starts at', () => {

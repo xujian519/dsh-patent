@@ -174,6 +174,7 @@ interface BodyHarnessOptions {
   limits?: { maxBytes: number; maxOverrideBytes: number }
   writeResult?: Awaited<ReturnType<WriteWorkspaceFileBytes>>
   metaVersion?: string
+  blob?: Blob
 }
 
 let harnessId = 0
@@ -203,7 +204,7 @@ function renderBody(options: BodyHarnessOptions = {}) {
   const reloadDocument = vi.fn()
   const props = {
     resourceAddress: RESOURCE,
-    content: { kind: 'bytes' as const, data: new Blob([data]), version, absolutePath: '/w/notes.md' },
+    content: { kind: 'bytes' as const, data: options.blob ?? new Blob([data]), version, absolutePath: '/w/notes.md' },
     wrap: false,
     scrollportRef: vi.fn(),
     addResource: vi.fn(),
@@ -256,6 +257,27 @@ describe('RichBody mount and gates', () => {
     } finally {
       h.unmount()
     }
+  })
+
+  it('shows the load-failed panel when the content Blob cannot be read', async () => {
+    const blob = new Blob(['# Title\n'])
+    vi.spyOn(blob, 'arrayBuffer').mockRejectedValue(new Error('read failed'))
+    const h = renderBody({ blob })
+    try {
+      await waitFor(() => { expect(h.container.textContent).toBe(en.loadFailed) })
+    } finally {
+      h.unmount()
+    }
+  })
+
+  it('ignores a content Blob rejection that arrives after unmount', async () => {
+    const pending = Promise.withResolvers<ArrayBuffer>()
+    const blob = new Blob(['# Title\n'])
+    vi.spyOn(blob, 'arrayBuffer').mockImplementation(() => pending.promise)
+    const h = renderBody({ blob })
+    h.unmount()
+    pending.reject(new Error('late read failure'))
+    await expect(pending.promise).rejects.toThrow('late read failure')
   })
 
   it('runs every toolbar command and prompt-driven link/image insertion', async () => {

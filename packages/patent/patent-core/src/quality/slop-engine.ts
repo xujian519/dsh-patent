@@ -113,17 +113,26 @@ const RE_PASSIVE_VOICE = /被(驳回|认定为|视为|公开).*[。.]/
 const RE_OA_FORMULA = /(审查员认定有误|审查员之意见|请审查员重新考虑)/
 const RE_REASON_PILE = /第[\d一二三四五六七八九十]+条/g
 const RE_MAIN_POINT = /(争点|问题|争议|焦点|核心|异议|驳回)/
-const RE_EVIDENCE = /(D\d|权[\d]|第[\d]条|段落)/
 const RE_PARAGRAPH_REF = /¶\d{3,4}/
 const RE_EXAGGERATION = /(显著|突出|质的飞跃|革命性|颠覆性)/
 const RE_SEARCH_TERMS = /(去重|命中|数据库)/
 
 /**
- * 证据锚点：能把一句话落到具体记载的标记——对比文件编号、段落号、权项号、法条、
- * 事实编号或节次回指。有锚点的句子不是「假三步法」，即便它用冒号引出定义。
+ * 证据锚点：能把一句话落到具体记载的标记——对比文件编号、段落号、权项号（阿拉伯或中文编号）、
+ * 法条、事实编号或节次回指。评分、结构问题与检查清单共用同一文法。
  */
-const RE_EVIDENCE_ANCHOR =
-  /(D\s?\d|¶\s?\d|\[\d{3,4}\]|权利要求\s*\d|权\s?\d|第\s*[\d.]+\s*[条节款项]|[FP]\s?\d|对比文件\s*\d|见\s*\d+(?:\.\d+)*\s*节)/
+const EVIDENCE_ANCHOR_SOURCE =
+  '(?:D\\s?\\d+|¶\\s?\\d+|\\[\\d{3,4}\\]|段落\\s?\\d+|权利要求\\s*(?:\\d+|[一二三四五六七八九十]+)|权\\s*\\d+|第\\s*[\\d.]+\\s*[条节款项]|[FP]\\s?\\d|对比文件\\s*\\d+|见\\s*\\d+(?:\\.\\d+)*\\s*节)'
+const RE_EVIDENCE_ANCHOR = new RegExp(EVIDENCE_ANCHOR_SOURCE)
+
+/**
+ * Return the first evidence anchor in text, if any.
+ * @param text - text to scan.
+ * @returns the matched anchor text, or undefined when none is present.
+ */
+function findEvidenceAnchor(text: string): string | undefined {
+  return RE_EVIDENCE_ANCHOR.exec(text)?.[0]
+}
 
 /** 被动句之前出现的施事主体；写了主体就不是「隐藏主体」。 */
 const RE_PASSIVE_ACTOR = /(申请人|审查员|审查意见|法院|合议组|对比文件|D\s?\d|[FP]\s?\d)/
@@ -382,7 +391,7 @@ function scoreDirectness(text: string): number {
  * @returns 该维度得分（0-9）。
  */
 function scoreEvidence(text: string, charBudget: number | undefined): number {
-  const quoted = RE_EVIDENCE.test(text)
+  const quoted = findEvidenceAnchor(text) !== undefined
   let evidenceScore = EVIDENCE_BASELINE
   if (quoted) evidenceScore += 2
   if (RE_PARAGRAPH_REF.test(text)) evidenceScore += 2
@@ -429,10 +438,14 @@ function buildIssueDetail(issues: StructureIssue[], type: StructureIssueType, la
 function runChecklist(text: string, issues: StructureIssue[]): ChecklistItem[] {
   const snippet = runeSlice(text, 500)
   const hasFeature = snippet.includes('特征')
-  const hasEvidenceMarker = snippet.includes('权') || /D\d/.test(snippet) || snippet.includes('¶')
-  const featurePassed = !hasFeature || hasEvidenceMarker
+  const anchor = findEvidenceAnchor(snippet)
+  const featurePassed = !hasFeature || anchor !== undefined
+  let featureDetail: string
+  if (!hasFeature) featureDetail = '检查前500字未见「特征」论述'
+  else if (anchor !== undefined) featureDetail = `检查前500字命中证据锚点：${anchor}`
+  else featureDetail = '检查前500字未见权项号或对比文件段落'
   return [
-    { question: '有无未指向权项号或对比文件段落的特征论述？', passed: featurePassed, detail: '检查前500字中孤立出现的「特征」' },
+    { question: '有无未指向权项号或对比文件段落的特征论述？', passed: featurePassed, detail: featureDetail },
     { question: '有无被动句隐藏主体（「被认为」「得以」「得以克服」）？', passed: !hasIssueType(issues, 'passive_voice'), detail: buildIssueDetail(issues, 'passive_voice', '被动句') },
     { question: '创造性段落是否仅有「区别特征+技术问题+显而易见」标题而无D1映射？', passed: !hasIssueType(issues, 'empty_three_step'), detail: buildIssueDetail(issues, 'empty_three_step', '假三步法') },
     { question: '是否出现「不是X问题，而是Y问题」式假转折？', passed: !hasIssueType(issues, 'binary_turn'), detail: buildIssueDetail(issues, 'binary_turn', '假转折') },

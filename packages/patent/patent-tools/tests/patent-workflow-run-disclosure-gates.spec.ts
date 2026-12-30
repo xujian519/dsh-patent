@@ -32,8 +32,9 @@ describe('patent_workflow_run — disclosure gates', () => {
   })
 
   it('disclosure manifest: a failing slop gate reports without rewinding deterministic claims', async () => {
-    // 策略表给出可锚定的特征；从权专员固定产出套话条文，确定性说明书把这些条文带进正文，
-    // 真实 SlopGateHandler 判失败。披露链的 slop_clean 评说明书正文且不声明 retry：
+    // 策略表给出可锚定的特征；从权专员固定产出套话条文，交底原文的套话也进入确定性说明书正文。
+    // 草案警告里的「权利要求1」是合法证据锚点（evidence 计 7 分），正文套话让 practicality 降到 7，
+    // 真实 SlopGateHandler 仍判失败。披露链的 slop_clean 评说明书正文且不声明 retry：
     // 确定性权项重跑不改分，门只报告。
     const strategy = {
       essential_features: [{ id: 'F1', text: 'technical feature', anchor: 'technical' }],
@@ -58,7 +59,7 @@ describe('patent_workflow_run — disclosure gates', () => {
     }
     const tool = createPatentWorkflowRunTool({ model, search: fakeSearch })
     const value = (await tool.execute(
-      { manifestId: 'patent_disclosure_v1', input: 'technical disclosure', approveStageIds: ['review_gate'], maxResults: 3 },
+      { manifestId: 'patent_disclosure_v1', input: 'technical disclosure，进一步地，此外，值得一提的是，本申请具有显著进步。', approveStageIds: ['review_gate'], maxResults: 3 },
       exec,
     )) as PatentWorkflowRunOutput
     // 披露链的权项由确定性渲染产出，回退重跑同一份策略表不会改分：门只报告，不声明回退。

@@ -159,6 +159,36 @@ describe('analyzeSlop structure-issue detection', () => {
     expect(item?.passed).toBeNull()
     expect(item?.detail).toBe('需人工确认')
   })
+
+  it('accepts only numbered evidence anchors as feature markers (F-PAT-485)', () => {
+    for (const suffix of ['具有专利权。', '权重分配合理。', '权威机构认可。', '权属清晰。']) {
+      const item = analyzeSlop(`本发明的特征是采用钛合金，${suffix}`).checklist[0]
+      expect(item?.passed, suffix).toBe(false)
+      expect(item?.detail, suffix).toContain('检查前500字')
+    }
+    for (const anchor of ['权1', '权 12', '权利要求1', '权利要求一', 'D1', '¶0012', '段落 12', '对比文件2']) {
+      const item = analyzeSlop(`本发明的特征是采用钛合金，参见${anchor}。`).checklist[0]
+      expect(item?.passed, anchor).toBe(true)
+      expect(item?.detail, anchor).toContain(anchor)
+    }
+    const html = analyzeSlop('<p>本发明的<strong>特征</strong>是采用钛合金，参见<em>权利要求1</em>。</p>').checklist[0]
+    expect(html?.passed).toBe(true)
+    expect(html?.detail).toContain('权利要求1')
+    const htmlBare = analyzeSlop('<p>本发明的<strong>特征</strong>是采用钛合金，具有<em>专利权</em>。</p>').checklist[0]
+    expect(htmlBare?.passed).toBe(false)
+  })
+
+  it('states why a feature snippet passes or fails the evidence-marker item', () => {
+    const missing = analyzeSlop('本发明的特征是采用钛合金。').checklist[0]
+    expect(missing?.passed).toBe(false)
+    expect(missing?.detail).toBe('检查前500字未见权项号或对比文件段落')
+    const noFeature = analyzeSlop('本申请具有创造性。').checklist[0]
+    expect(noFeature?.passed).toBe(true)
+    expect(noFeature?.detail).toBe('检查前500字未见「特征」论述')
+    const anchored = analyzeSlop('本发明的区别特征记载于 D1¶0100。').checklist[0]
+    expect(anchored?.detail).toContain('D1')
+    expect(anchored?.detail).toContain('检查前500字')
+  })
 })
 
 describe('visibleChars · 载体块不计入篇幅（conventions §10）', () => {

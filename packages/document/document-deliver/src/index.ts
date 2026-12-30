@@ -25,6 +25,7 @@ export {
   type DocumentCheckId,
   type DocumentCheckLevel,
   type DocumentTextCheckOptions,
+  type DocxHeadingLine,
 } from './checks.ts'
 export {
   briefReferenceWarnings,

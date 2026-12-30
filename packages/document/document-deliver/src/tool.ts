@@ -373,13 +373,16 @@ async function checkDeliverable(
     const all = [resolved.mismatch, ...rest].filter((entry): entry is string => entry !== undefined && entry !== '')
     return all.length === 0 ? {} : { reason: all.join('；') }
   }
+  // The budget counts prose, so HTML is measured after its markup is removed
+  // (checks.ts owns that projection); a Markdown body is already prose.
+  const formatFields: { format?: 'html' | 'docx' } = {}
+  if (format === 'html') formatFields.format = 'html'
+  else if (format === 'docx') formatFields.format = 'docx'
   const options = {
+    ...formatFields,
     style,
     lengthTolerance: limits.lengthTolerance,
     maxFindingsPerCheck: limits.maxFindingsPerCheck,
-    // The budget counts prose, so HTML is measured after its markup is removed
-    // (checks.ts owns that projection); a Markdown body is already prose.
-    ...format === 'html' ? { format: 'html' as const } : {},
     ...charBudget === undefined ? {} : { charBudget },
   }
   if (!TEXT_FORMATS.includes(format) && format !== 'docx') {
@@ -398,11 +401,19 @@ async function checkDeliverable(
       // A package whose parts did not all project is reported as unreadable even
       // though the projected part was checked: a passing status would claim
       // coverage the reader did not have.
+      let headingOffset = 0
+      const docxHeadings = projected.sections.flatMap((section) => {
+        const start = headingOffset
+        headingOffset += section.text.length + 2
+        return section.headingLevel === undefined
+          ? []
+          : [{ start, text: section.text, level: section.headingLevel }]
+      })
       return {
         ...base,
         status: problems === '' ? 'checked' : 'unreadable',
         ...problems === '' ? {} : reasonField(`DOCX 结构报告 ${problems}，投影文本可能不完整`),
-        findings: checkDocumentText(projected.text, options),
+        findings: checkDocumentText(projected.text, { ...options, docxHeadings }),
       }
     }
     // The text branch reads under the same cap as the DOCX branch, so an oversized

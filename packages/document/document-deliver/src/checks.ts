@@ -29,6 +29,7 @@
  * @module @deepseek-ai/dsh-document-deliver/checks
  */
 
+import { decodeHTMLStrict } from 'entities'
 import { residualPlaceholderPatterns, type AntiPattern, type DocumentStyle } from '@deepseek-ai/dsh-doc-style'
 
 /** Every check this module can report. */
@@ -58,6 +59,16 @@ export interface DocumentCheckFinding {
   readonly line?: number
 }
 
+/** One heading line the DOCX reader confirmed from Word paragraph styles. */
+export interface DocxHeadingLine {
+  /** Source offset of the heading line inside the projected text. */
+  readonly start: number
+  /** The full projected heading line, heading markers included. */
+  readonly text: string
+  /** Outline level reported by the reader, from 1 through 6. */
+  readonly level: number
+}
+
 /** Input of {@link checkDocumentText}: what a style and a declared budget add. */
 export interface DocumentTextCheckOptions {
   /** The style whose forbidden words are enforced; absent when no style applies. */
@@ -66,11 +77,17 @@ export interface DocumentTextCheckOptions {
   readonly charBudget?: number
   /**
    * The format of the checked bytes, when it changes how the text is measured.
-   * `html` measures the body text a renderer shows, with markup stripped; the
-   * default measures the delivered text, which for Markdown and for DOCX
-   * projection is body text already.
+   * `html` measures the body text a renderer shows, with markup stripped;
+   * `docx` treats the projected text as plain body text without Markdown
+   * quoting or link syntax; the default measures the delivered Markdown text.
    */
-  readonly format?: 'markdown' | 'html'
+  readonly format?: 'markdown' | 'html' | 'docx'
+  /**
+   * Real DOCX heading lines reported by the DOCX reader. DOCX checks use only
+   * these lines for the outline; a literal `#` line in Word body text is not a
+   * heading. Absent when the format is not `docx` or no reader confirmed one.
+   */
+  readonly docxHeadings?: readonly DocxHeadingLine[]
   /**
    * Fraction of the declared budget the document may fall short of or exceed.
    * Defaults to {@link DEFAULT_LENGTH_TOLERANCE}; `document_deliver` always
@@ -167,28 +184,23 @@ const HTML_FRAGMENT = /(?:href|src)\s*=\s*"#([^"]*)"/giu
 /** An explicit HTML anchor: an element id or a named anchor. */
 const EXPLICIT_ANCHOR = /\s(?:id|name)\s*=\s*"([^"]+)"/giu
 
-/**
- * A tag opening, closing slash included; sticky, so a scan resumes at one tag.
- * The element name is the match's suffix, so the scan reads it from the matched
- * text rather than from a capture group that could be absent.
- */
-const TAG_OPENING = /<[ \t]*\/?[ \t]*[a-z][a-z0-9-]*/iuy
+/** The letter or delimiter that may follow a Markdown `<name` for it to open a tag. */
+const TAG_NAME_END = /^[ \t/>]/u
 
-/** The `<`, whitespace, and closing slash a tag opening carries before its element name. */
-const TAG_PREFIX = /^<[ \t]*\/?[ \t]*/u
+/** Characters allowed after the first letter of an HTML or Markdown tag name. */
+const TAG_NAME_CHAR = /^[A-Za-z0-9-]$/u
 
-/** The character references a document's prose carries. */
-const CHARACTER_REFERENCE = /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]*));/gu
+/** ASCII punctuation that a Markdown backslash escapes. */
+const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/u
 
-/** The named character references worth decoding; an unknown name stays source text. */
-const NAMED_CHARACTER_REFERENCES: Readonly<Record<string, string>> = {
-  amp: '&',
-  apos: "'",
-  gt: '>',
-  lt: '<',
-  nbsp: ' ',
-  quot: '"',
-}
+/** Unicode default-ignorable characters, removed from the matching skeleton. */
+const DEFAULT_IGNORABLE = /\p{Default_Ignorable_Code_Point}/u
+
+/** A character reference at the start of a bounded text slice. Numeric references accept a missing semicolon, as HTML parses them. */
+const ENTITY_AT_START = /^&(?:#(\d+);?|#[xX]([0-9a-fA-F]+);?|([A-Za-z][A-Za-z0-9]*);)/u
+
+/** A Markdown link or image starting at a bracketed label. */
+const LINK_AT_START = /^\[([^\]\n]*)\]\(([^)\n]*)\)/u
 
 /** Elements whose content is code for the renderer rather than document body text. */
 const NON_TEXT_ELEMENTS: readonly string[] = ['script', 'style']
@@ -200,21 +212,17 @@ const NON_TEXT_ELEMENTS: readonly string[] = ['script', 'style']
  */
 const QUOTED_ELEMENTS: readonly string[] = ['pre', 'code', 'kbd', 'samp']
 
-/** An HTML comment. */
-const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/gu
-
 /**
- * An HTML tag, with its attributes.
- *
- * A `>` inside a quoted attribute value does not end the tag, so the value is
- * consumed whole. A tag cut at that `>` would leave the attributes behind it
- * outside every range, and a placeholder named in one of them would read as
- * visible body text.
+ * HTML elements that separate visible text the way browsers lay them out. A
+ * separator between block elements keeps two adjacent blocks from forming a
+ * word that neither block contains.
  */
-const HTML_TAG = /<[ \t]*\/?[ \t]*[a-z](?:[^"'>]|"[^"]*"|'[^']*')*>/giu
-
-/** The value of one quoted HTML attribute. */
-const HTML_ATTRIBUTE_VALUE = /=[ \t]*(?:"([^"]*)"|'([^']*)')/gu
+const BLOCK_ELEMENTS: readonly string[] = [
+  'address', 'article', 'aside', 'blockquote', 'br', 'dd', 'div', 'dl', 'dt',
+  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4',
+  'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section',
+  'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul',
+]
 
 /** A character range of the checked text. */
 interface TextRange {
@@ -235,6 +243,52 @@ interface TextMatch {
   readonly index: number
   readonly text: string
   readonly group: string
+}
+
+/** One token of an HTML or mixed-Markdown document. */
+interface HtmlToken extends TextRange {
+  /** The token kind; only `tag` carries element attributes. */
+  readonly kind: 'text' | 'comment' | 'declaration' | 'tag' | 'bogus'
+  /** The lowercased element name for a `tag` token, empty otherwise. */
+  readonly name: string
+  /** Whether a `tag` token is a closing tag. */
+  readonly closing: boolean
+  /** Whether a `tag` token closes itself. */
+  readonly selfClosing: boolean
+}
+
+/** The paired quoted, non-text, and markup ranges found in a tokenized document. */
+interface HtmlRanges {
+  readonly quoted: readonly TextRange[]
+  readonly nonText: readonly TextRange[]
+  readonly markup: readonly TextRange[]
+}
+
+/** One visible or markup projection with each code unit's source offset and quoting. */
+interface VisibleProjection {
+  readonly text: string
+  readonly offsets: readonly number[]
+  readonly quoted: readonly boolean[]
+}
+
+/** The visible and quoted-markup projections scanned by the text checks. */
+interface GateProjection {
+  readonly visible: VisibleProjection
+  readonly markup: VisibleProjection
+}
+
+/** Mutable builder for one {@link VisibleProjection}. */
+interface ProjectionBuilder {
+  readonly chars: string[]
+  readonly offsets: number[]
+  readonly quoted: boolean[]
+}
+
+/** One match in a projection, with the source offset of its first character. */
+interface ProjectedMatch {
+  readonly text: string
+  readonly offset: number
+  readonly quoted: boolean
 }
 
 /**
@@ -310,268 +364,510 @@ function fenceRanges(text: string): TextRange[] {
 /** Inline code spans: a backtick run closed by an equally long run on the same line. */
 const INLINE_CODE = /(`+)([^`\n]*?)\1/gu
 
-/**
- * Quoted spans the checks treat as displayed text rather than content the
- * document asserts: fenced blocks plus inline code spans.
- *
- * A document that quotes the checks — a delivery checklist naming `[TBD]` or
- * `{{variable}}` inside inline code — carries the very strings these checks look
- * for, and quoting them is the way such a document talks about them. Both are
- * reported at `warn` instead of blocking.
- * @param text - the checked text.
- * @returns the ranges, in no particular order.
- */
-function quotedRanges(text: string): TextRange[] {
-  const inline = matches(text, INLINE_CODE).map(match => ({ start: match.index, end: match.index + match.text.length }))
-  return [...fenceRanges(text), ...inline]
+/** The source ranges of Markdown inline code spans. */
+function inlineCodeRanges(text: string): TextRange[] {
+  return matches(text, INLINE_CODE).map(match => ({ start: match.index, end: match.index + match.text.length }))
+}
+
+/** Whether a character is an ASCII letter. */
+function isAsciiLetter(ch: string): boolean {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+}
+
+/** A text token of the HTML tokenizer. */
+function textToken(start: number, end: number): HtmlToken {
+  return { kind: 'text', start, end, name: '', closing: false, selfClosing: false }
+}
+
+/** A non-tag token of the HTML tokenizer. */
+function nonTagToken(kind: 'comment' | 'declaration' | 'bogus', start: number, end: number): HtmlToken {
+  return { kind, start, end, name: '', closing: false, selfClosing: false }
+}
+
+/** A tag token of the HTML tokenizer. */
+function tagToken(
+  name: string, start: number, end: number, closing: boolean, selfClosing: boolean,
+): HtmlToken {
+  return { kind: 'tag', start, end, name, closing, selfClosing }
 }
 
 /**
- * The closing tag of one element at or after an index.
- * @param html - the document text.
- * @param name - the element name, lowercased.
- * @param from - the index to start the search at.
- * @returns the match, or null when the element is never closed.
- */
-function closingTag(html: string, name: string, from: number): RegExpExecArray | null {
-  const closing = new RegExp(`</${name}\\s*>`, 'giu')
-  closing.lastIndex = from
-  return closing.exec(html)
-}
-
-/** The prefix of a tag that closes an element, up to its name. */
-const CLOSING_PREFIX = /^<[ \t]*\/[ \t]*/u
-
-/**
- * The element name one tag opens, lowercased.
+ * The index just past an HTML comment starting at `start`.
  *
- * A closing tag names no element: it ends a range rather than opening one, and
- * treating it as an opening tag would extend that element's content to the end
- * of the document.
- *
- * @param tag - The matched tag text.
- * @returns The element name, or undefined for a closing tag.
+ * Handles the abrupt-closing forms `<!-->` and `<!--->`, the normal `-->` and
+ * the `--!>` form; an unclosed comment runs to the document end.
+ * @param text - the document text.
+ * @param start - the index of the opening `<!--`.
+ * @returns the index just past the comment.
  */
-function openedElementName(tag: string): string | undefined {
-  // Only a slash after `<` and optional whitespace closes a tag. A slash inside
-  // an attribute value (`<pre data-path="/tmp/a">`) opens the element as usual.
-  if (CLOSING_PREFIX.test(tag)) return undefined
-  // The tag expression requires a letter after the prefix, so the name is never empty.
-  return tag.replace(TAG_PREFIX, '').replace(/[^a-z0-9-].*$/u, '').toLowerCase()
+function scanCommentEnd(text: string, start: number): number {
+  const after = start + 4
+  if (text.startsWith('>', after)) return after + 1
+  if (text.startsWith('->', after)) return after + 2
+  const match = /--!?>/.exec(text.slice(after))
+  return match === null ? text.length : after + match.index + match[0].length
 }
 
 /**
- * The element name one tag closes, lowercased.
- *
- * The caller passes only a tag {@link openedElementName} did not classify as
- * opening, so the closing prefix is present.
- * @param tag - The matched closing tag text.
- * @returns the element name.
+ * The index just past one tag's closing `>`, or -1 when no `>` appears.
+ * A `>` inside a quoted attribute value does not end the tag.
+ * @param text - the document text.
+ * @param from - the index to start scanning at.
+ * @param end - the exclusive end of the scanned segment.
+ * @returns the index after `>`, or -1.
  */
-function closingElementName(tag: string): string {
-  return tag.replace(CLOSING_PREFIX, '').replace(/[^a-z0-9-].*$/u, '').toLowerCase()
-}
-
-/** One open element whose content range is still being resolved. */
-interface OpenElement {
-  /** Index just past the opening tag. */
-  readonly contentStart: number
+function scanTagEnd(text: string, from: number, end: number): number {
+  let quote = ''
+  for (let index = from; index < end; index += 1) {
+    const ch = text.charAt(index)
+    if (quote !== '') {
+      if (ch === quote) quote = ''
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (ch === '>') {
+      return index + 1
+    }
+  }
+  return -1
 }
 
 /**
- * Append the content ranges of the named elements.
- *
- * One pass pairs every closing tag with the nearest open element of the same
- * name. Rescanning from each opening tag instead costs a full document scan per
- * unclosed element, which a document repeating `<code>` turns into minutes.
- *
- * An element that never closes has no content end the document states. The
- * `unclosed` argument decides what the callers do with it: `document` runs the
- * range to the document end, which is where a renderer ends such an element and
- * what {@link visibleText} already does for `script` and `style`; `none`
- * records no range, which leaves the text after the opening tag as body text.
- * Quoted elements take `none`: a truncated document must not turn every
- * remaining placeholder into a sample the gate only warns about.
- * @param html - the document text.
- * @param names - element names whose contents are recorded.
- * @param ranges - the list to append to.
- * @param unclosed - whether an element without a closing tag runs to the
- * document end (`document`) or records no range (`none`).
+ * The closing tag of one element inside a segment.
+ * @param text - the document text.
+ * @param name - the lowercased element name.
+ * @param from - the index to start searching at.
+ * @param end - the exclusive end of the segment.
+ * @returns the closing tag's range, or undefined when none appears.
  */
-function appendNamedContents(
-  html: string, names: readonly string[], ranges: TextRange[], unclosed: 'document' | 'none',
-): void {
-  const open = new Map<string, OpenElement[]>()
-  for (const tag of matches(html, HTML_TAG)) {
-    // A self-closing tag opens no content range.
-    if (/\/\s*>$/u.test(tag.text)) continue
-    const opened = openedElementName(tag.text)
-    if (opened !== undefined) {
-      if (!names.includes(opened)) continue
-      const stack = open.get(opened) ?? []
-      stack.push({ contentStart: tag.index + tag.text.length })
-      open.set(opened, stack)
+function nextClosingTag(
+  text: string, name: string, from: number, end: number,
+): TextRange | undefined {
+  const closing = new RegExp(`</${name}(?=[\\s/>])`, 'giu')
+  const segment = text.slice(from, end)
+  for (let match = closing.exec(segment); match !== null; match = closing.exec(segment)) {
+    const start = from + match.index
+    const afterName = start + match[0].length
+    const tagEnd = scanTagEnd(text, afterName, end)
+    if (tagEnd !== -1) return { start, end: tagEnd }
+  }
+  return undefined
+}
+
+/** The end of a tag name starting at `start`. */
+function tagNameEnd(text: string, start: number, end: number): number {
+  let index = start
+  while (index < end && TAG_NAME_CHAR.test(text.charAt(index))) index += 1
+  return index
+}
+
+/**
+ * Tokenize one segment of HTML or Markdown-with-inline-HTML text.
+ *
+ * A `<` followed directly by an ASCII letter opens a start tag, and `</`
+ * followed directly by an ASCII letter opens an end tag; whitespace or another
+ * character after `<` or `</` makes literal text or a bogus comment, which is
+ * how a browser treats `< code>` as visible text. Raw `script` and `style`
+ * elements consume their content until the matching closing tag.
+ * @param text - the document text.
+ * @param start - the inclusive start of the segment.
+ * @param end - the exclusive end of the segment.
+ * @param markdown - whether a tag name must end at a delimiter, so autolinks stay text.
+ * @returns the tokens in text order.
+ */
+function tokenizeHtmlRange(text: string, start: number, end: number, markdown: boolean): HtmlToken[] {
+  const tokens: HtmlToken[] = []
+  let cursor = start
+  while (cursor < end) {
+    const opening = text.indexOf('<', cursor)
+    if (opening === -1 || opening >= end) {
+      tokens.push(textToken(cursor, end))
+      break
+    }
+    if (opening > cursor) tokens.push(textToken(cursor, opening))
+    if (text.startsWith('<!--', opening)) {
+      const close = Math.min(scanCommentEnd(text, opening), end)
+      tokens.push(nonTagToken('comment', opening, close))
+      cursor = close
       continue
     }
-    const closing = closingElementName(tag.text)
-    if (!names.includes(closing)) continue
-    const element = open.get(closing)?.pop()
-    if (element === undefined) continue
-    ranges.push({ start: element.contentStart, end: tag.index })
+    if (text.startsWith('<!', opening) || text.startsWith('<?', opening)) {
+      const close = text.indexOf('>', opening + 2)
+      const closeEnd = close === -1 ? end : Math.min(close + 1, end)
+      tokens.push(nonTagToken('declaration', opening, closeEnd))
+      cursor = closeEnd
+      continue
+    }
+    if (text.startsWith('</', opening)) {
+      if (!isAsciiLetter(text.charAt(opening + 2))) {
+        const close = text.indexOf('>', opening + 2)
+        const closeEnd = close === -1 ? end : Math.min(close + 1, end)
+        tokens.push(nonTagToken('bogus', opening, closeEnd))
+        cursor = closeEnd
+        continue
+      }
+      const nameEnd = tagNameEnd(text, opening + 2, end)
+      const name = text.slice(opening + 2, nameEnd).toLowerCase()
+      const endOfTag = scanTagEnd(text, nameEnd, end)
+      if (endOfTag === -1) {
+        tokens.push(textToken(opening, end))
+        break
+      }
+      tokens.push(tagToken(name, opening, endOfTag, true, false))
+      cursor = endOfTag
+      continue
+    }
+    if (isAsciiLetter(text.charAt(opening + 1))) {
+      const nameEnd = tagNameEnd(text, opening + 1, end)
+      if (markdown && nameEnd < end && !TAG_NAME_END.test(text.charAt(nameEnd))) {
+        tokens.push(textToken(opening, opening + 1))
+        cursor = opening + 1
+        continue
+      }
+      const name = text.slice(opening + 1, nameEnd).toLowerCase()
+      const endOfTag = scanTagEnd(text, nameEnd, end)
+      if (endOfTag === -1) {
+        tokens.push(textToken(opening, end))
+        break
+      }
+      const selfClosing = /\/\s*>$/u.test(text.slice(opening, endOfTag))
+      tokens.push(tagToken(name, opening, endOfTag, false, selfClosing))
+      cursor = endOfTag
+      if (selfClosing || !NON_TEXT_ELEMENTS.includes(name)) continue
+      const closing = nextClosingTag(text, name, endOfTag, end)
+      if (closing === undefined) {
+        tokens.push(textToken(endOfTag, end))
+        cursor = end
+        continue
+      }
+      if (closing.start > endOfTag) tokens.push(textToken(endOfTag, closing.start))
+      tokens.push(tagToken(name, closing.start, closing.end, true, false))
+      cursor = closing.end
+      continue
+    }
+    tokens.push(textToken(opening, opening + 1))
+    cursor = opening + 1
   }
-  if (unclosed === 'none') return
-  for (const stack of open.values()) {
-    for (const element of stack) ranges.push({ start: element.contentStart, end: html.length })
-  }
+  return tokens
 }
 
 /**
- * The quoted ranges of an HTML document: the contents of the elements that show
- * code or a keystroke rather than assert prose.
- *
- * An HTML delivery carries the same quoted text a Markdown delivery carries in
- * a fenced block or an inline code span, so a placeholder named inside a
- * `<pre>` or `<code>` element is a sample rather than a residual placeholder.
- * Without this, the same content passes as Markdown and is refused as HTML,
- * which makes the verdict depend on the export format instead of the document.
- *
- * Only an element with a closing tag quotes anything. A truncated document that
- * leaves a `<code>` open does not state where its sample ends, so treating the
- * rest of the file as quoted would let a residual placeholder anywhere after it
- * pass as a sample; the text stays body text and still blocks.
- * @param html - the document text.
- * @returns the ranges, in no particular order.
+ * Tokenize a document while treating the given ranges as opaque code text.
+ * @param text - the document text.
+ * @param codeRanges - sorted ranges skipped as already-quoted code.
+ * @param markdown - whether to apply the Markdown tag-name boundary.
+ * @returns the tokens in text order.
  */
-function htmlQuotedRanges(html: string): TextRange[] {
-  const ranges: TextRange[] = []
-  appendNamedContents(html, QUOTED_ELEMENTS, ranges, 'none')
-  return ranges
+function tokenizeHtml(text: string, codeRanges: readonly TextRange[], markdown: boolean): HtmlToken[] {
+  const tokens: HtmlToken[] = []
+  let cursor = 0
+  for (const range of codeRanges) {
+    if (range.start > cursor) tokens.push(...tokenizeHtmlRange(text, cursor, range.start, markdown))
+    const start = Math.max(cursor, range.start)
+    const end = Math.max(cursor, range.end)
+    tokens.push(textToken(start, end))
+    cursor = end
+  }
+  if (cursor < text.length) tokens.push(...tokenizeHtmlRange(text, cursor, text.length, markdown))
+  return tokens
+}
+
+/** Record an opened element's content start on a name stack. */
+function pushOpen(map: Map<string, number[]>, name: string, contentStart: number): void {
+  const stack = map.get(name) ?? []
+  stack.push(contentStart)
+  map.set(name, stack)
 }
 
 /**
- * The ranges of an HTML document that carry no visible text: comments, tags,
- * the values of attributes, and the contents of the elements whose text is for
- * the renderer rather than the reader.
+ * Pair the tokens into quoted, non-text, and markup ranges.
  *
- * A reader sees none of it, so a placeholder named in an editing comment, in an
- * attribute such as `alt`, or in a script body is not content the document still
- * owes a reader. The element list is {@link NON_TEXT_ELEMENTS}, the same list
- * {@link visibleText} already treats this way.
- * @param html - the document text.
- * @returns the ranges, in no particular order.
+ * A quoted element records only its paired content; an unclosed one records
+ * nothing so a truncated document cannot turn residual text into a sample. A
+ * non-text element runs to the document end when unclosed.
+ * @param tokens - the tokenized document.
+ * @param textLength - the document length.
+ * @returns the three range lists.
  */
-function htmlMarkupRanges(html: string): TextRange[] {
-  const ranges: TextRange[] = matches(html, HTML_COMMENT)
-    .map(match => ({ start: match.index, end: match.index + match.text.length }))
-  for (const tag of matches(html, HTML_TAG)) {
-    ranges.push({ start: tag.index, end: tag.index + tag.text.length })
-    for (const value of matches(tag.text, HTML_ATTRIBUTE_VALUE)) {
-      const valueStart = value.index + value.text.length - value.group.length
-      ranges.push({ start: tag.index + valueStart, end: tag.index + valueStart + value.group.length })
+function htmlRanges(tokens: readonly HtmlToken[], textLength: number): HtmlRanges {
+  const quoted: TextRange[] = []
+  const nonText: TextRange[] = []
+  const markup: TextRange[] = []
+  const quotedOpen = new Map<string, number[]>()
+  const nonTextOpen = new Map<string, number[]>()
+  for (const token of tokens) {
+    if (token.kind === 'comment' || token.kind === 'declaration' || token.kind === 'bogus' || token.kind === 'tag') {
+      markup.push({ start: token.start, end: token.end })
+    }
+    if (token.kind !== 'tag') continue
+    if (!token.closing) {
+      if (token.selfClosing) continue
+      if (QUOTED_ELEMENTS.includes(token.name)) pushOpen(quotedOpen, token.name, token.end)
+      if (NON_TEXT_ELEMENTS.includes(token.name)) pushOpen(nonTextOpen, token.name, token.end)
+      continue
+    }
+    const quotedStart = quotedOpen.get(token.name)?.pop()
+    if (quotedStart !== undefined) quoted.push({ start: quotedStart, end: token.start })
+    const nonTextStart = nonTextOpen.get(token.name)?.pop()
+    if (nonTextStart !== undefined) {
+      const content = { start: nonTextStart, end: token.start }
+      nonText.push(content)
+      markup.push(content)
     }
   }
-  appendNamedContents(html, NON_TEXT_ELEMENTS, ranges, 'document')
-  return ranges
+  for (const stack of nonTextOpen.values()) {
+    for (const start of stack) {
+      const content = { start, end: textLength }
+      nonText.push(content)
+      markup.push(content)
+    }
+  }
+  return { quoted, nonText, markup }
+}
+
+/** Create an empty projection builder. */
+function projectionBuilder(): ProjectionBuilder {
+  return { chars: [], offsets: [], quoted: [] }
+}
+
+/** Append one code unit unless it is default-ignorable. */
+function pushProjectedChar(builder: ProjectionBuilder, ch: string, offset: number, quoted: boolean): void {
+  if (DEFAULT_IGNORABLE.test(ch)) return
+  builder.chars.push(ch)
+  builder.offsets.push(offset)
+  builder.quoted.push(quoted)
+}
+
+/** Append a raw source segment, skipping default-ignorable characters. */
+function appendRawChars(
+  builder: ProjectionBuilder, text: string, start: number, end: number, quoted: boolean,
+): void {
+  for (let index = start; index < end; index += 1) {
+    pushProjectedChar(builder, text.charAt(index), index, quoted)
+  }
+}
+
+/** Finish one projection builder. */
+function finishProjection(builder: ProjectionBuilder): VisibleProjection {
+  return { text: builder.chars.join(''), offsets: builder.offsets, quoted: builder.quoted }
+}
+
+/** A character reference found at the start of a bounded slice, with its character length and decoding. */
+interface EntityAt {
+  readonly length: number
+  readonly decoded: string
 }
 
 /**
- * The index just past the closing tag of one non-text element.
- * @param html - the document text.
- * @param from - the index just past the element's opening tag.
- * @param name - the element name, as the tag carried it.
- * @returns the index after `</name>`, or the document end when the element is
- * never closed, which is how a renderer treats the rest of such a document.
- */
-function endOfNonTextElement(html: string, from: number, name: string): number {
-  const match = closingTag(html, name, from)
-  return match === null ? html.length : match.index + match[0].length
-}
-
-/**
- * Decode the character references a document's prose carries, so `AT&amp;T`
- * measures as five characters rather than seven.
- * @param text - the text, with markup already removed.
- * @returns the text a reader sees; an unknown reference or an out-of-range code
- * point stays as written.
- */
-function decodeCharacterReferences(text: string): string {
-  return text.replace(
-    CHARACTER_REFERENCE,
-    (reference: string, decimal?: string, hexadecimal?: string, named?: string) => {
-      if (named !== undefined) return NAMED_CHARACTER_REFERENCES[named.toLowerCase()] ?? reference
-      // The two numeric alternatives are exclusive: `hexadecimal` is present
-      // exactly when `decimal` is absent, so the fallback always carries digits.
-      const codePoint = Number(decimal ?? `0x${hexadecimal}`)
-      return codePoint > 0 && codePoint <= 0x10_ffff ? String.fromCodePoint(codePoint) : reference
-    },
-  )
-}
-
-/** The character an HTML tag name must be followed by, for a `<` in Markdown text to open a tag. */
-const TAG_NAME_END = /^[ \t/>]/u
-
-/**
- * The body text of one document: comments, declarations, tags, and the contents
- * of the elements that carry code for the renderer rather than text for a
- * reader (`script`, `style`) removed, character references decoded.
+ * Decode one character reference at `index` within `limit`.
  *
- * The scan stays deliberately small because the checker reads a document, not a
- * browser's build of one: a stray `<` that opens no element stays prose, an
- * unclosed comment, declaration, or non-text element runs to the end the way a
- * renderer takes it, and quoted attributes holding `>` are out of scope.
- *
- * `language` decides what a `<` followed by letters means. In `html` it opens a
- * tag, which is how a browser tokenizes a bogus name too. In `markdown` it must
- * name a tag the way HTML does — the name ends at whitespace, `/`, or `>` — so
- * an autolink such as `<https://example.com>` stays the link text a reader sees
- * instead of being removed as markup and leaving its section empty.
+ * Named references use the HTML5 table; numeric references keep out-of-range
+ * and zero code points as their source text, like an unknown named reference.
  * @param text - the document text.
- * @param language - the document language, which decides what counts as a tag.
- * @returns the text a reader sees.
+ * @param index - the index of the `&`.
+ * @param limit - the exclusive end of the current segment.
+ * @returns the decoded reference, or undefined when no reference starts here.
  */
-function visibleText(text: string, language: 'html' | 'markdown'): string {
+function entityAt(text: string, index: number, limit: number): EntityAt | undefined {
+  const match = ENTITY_AT_START.exec(text.slice(index, limit))
+  if (match === null) return undefined
+  const raw = match[0]
+  const named = match[3]
+  if (named !== undefined) return { length: raw.length, decoded: decodeHTMLStrict(raw) }
+  const codePoint = Number(match[1] ?? `0x${match[2]}`)
+  return {
+    length: raw.length,
+    decoded: codePoint > 0 && codePoint <= 0x10_ffff ? String.fromCodePoint(codePoint) : raw,
+  }
+}
+
+/** Append a decoded or raw character reference, mapping all output code units to its source offset. */
+function appendDecodedReference(
+  builder: ProjectionBuilder, raw: string, offset: number, decoded: string, quoted: boolean,
+): void {
+  const output = decoded === raw ? null : decoded
+  if (output === null) {
+    for (let index = 0; index < raw.length; index += 1) {
+      pushProjectedChar(builder, raw.charAt(index), offset + index, quoted)
+    }
+    return
+  }
+  for (let index = 0; index < output.length; index += 1) {
+    pushProjectedChar(builder, output.charAt(index), offset, quoted)
+  }
+}
+
+/** Append the character reference at `index`, and return its source length (0 when none starts there). */
+function appendEntity(
+  builder: ProjectionBuilder, text: string, index: number, end: number, quoted: boolean,
+): number {
+  if (text.charAt(index) !== '&') return 0
+  const entity = entityAt(text, index, end)
+  if (entity === undefined) return 0
+  appendDecodedReference(builder, text.slice(index, index + entity.length), index, entity.decoded, quoted)
+  return entity.length
+}
+
+/** Append a text segment, decoding character references. */
+function appendDecodedSegment(
+  builder: ProjectionBuilder, text: string, start: number, end: number, quoted: boolean,
+): void {
+  let index = start
+  while (index < end) {
+    const consumed = appendEntity(builder, text, index, end, quoted)
+    if (consumed > 0) {
+      index += consumed
+      continue
+    }
+    pushProjectedChar(builder, text.charAt(index), index, quoted)
+    index += 1
+  }
+}
+
+/** Decode character references across a whole string. */
+function decodeReferencesToString(text: string): string {
   let body = ''
   let index = 0
   while (index < text.length) {
-    const opening = text.indexOf('<', index)
-    if (opening === -1) {
-      body += text.slice(index)
-      break
+    const ch = text.charAt(index)
+    if (ch === '&') {
+      const entity = entityAt(text, index, text.length)
+      if (entity !== undefined) {
+        body += entity.decoded
+        index += entity.length
+        continue
+      }
     }
-    body += text.slice(index, opening)
-    if (text.startsWith('<!--', opening)) {
-      const commentEnd = text.indexOf('-->', opening)
-      index = commentEnd === -1 ? text.length : commentEnd + 3
-      continue
-    }
-    if (text.startsWith('<!', opening)) {
-      // A declaration (`<!doctype html>`) is markup, never prose.
-      const declarationEnd = text.indexOf('>', opening)
-      index = declarationEnd === -1 ? text.length : declarationEnd + 1
-      continue
-    }
-    TAG_OPENING.lastIndex = opening
-    const tag = TAG_OPENING.exec(text)
-    const named = tag !== null && (language === 'html' || TAG_NAME_END.test(text.charAt(TAG_OPENING.lastIndex)))
-    if (!named) {
-      // No element name follows the `<`, so it is prose, as in "a < b".
-      body += '<'
-      index = opening + 1
-      continue
-    }
-    const tagEnd = text.indexOf('>', TAG_OPENING.lastIndex)
-    if (tagEnd === -1) {
-      body += text.slice(opening)
-      break
-    }
-    index = tagEnd + 1
-    const tagOpening = tag[0]
-    const name = tagOpening.replace(TAG_PREFIX, '').toLowerCase()
-    // A closing tag of a non-text element carries no opening of its own.
-    if (tagOpening.includes('/') || !NON_TEXT_ELEMENTS.includes(name)) continue
-    index = endOfNonTextElement(text, index, name)
+    body += ch
+    index += 1
   }
-  return decodeCharacterReferences(body)
+  return body
+}
+
+/** Whether an underscore sits between two word characters and stays literal. */
+function underscoreIsWordInternal(text: string, index: number, start: number, end: number): boolean {
+  const prev = index > start ? text.charAt(index - 1) : ''
+  const next = index + 1 < end ? text.charAt(index + 1) : ''
+  return /[\p{L}\p{N}]/u.test(prev) && /[\p{L}\p{N}]/u.test(next)
+}
+
+/**
+ * Append Markdown prose to a visible projection: emphasis markers, links and
+ * images are stripped to the visible label, entities decoded, and code spans
+ * already handled by the caller.
+ * @param builder - the visible builder.
+ * @param text - the document text.
+ * @param start - the inclusive segment start.
+ * @param end - the exclusive segment end.
+ * @param quoted - whether the segment is quoted code.
+ */
+function appendMarkdownText(
+  builder: ProjectionBuilder, text: string, start: number, end: number, quoted: boolean,
+): void {
+  let index = start
+  while (index < end) {
+    const ch = text.charAt(index)
+    if (ch === '\\') {
+      const next = text.charAt(index + 1)
+      if (ASCII_PUNCTUATION.test(next)) {
+        pushProjectedChar(builder, next, index + 1, quoted)
+        index += 2
+        continue
+      }
+    }
+    let bracket = -1
+    if (ch === '[') bracket = index
+    else if (ch === '!' && text.charAt(index + 1) === '[') bracket = index + 1
+    if (bracket !== -1) {
+      const link = LINK_AT_START.exec(text.slice(bracket, end))
+      if (link !== null) {
+        const label = link[1] as string
+        appendMarkdownText(builder, text, bracket + 1, bracket + 1 + label.length, quoted)
+        index = bracket + link[0].length
+        continue
+      }
+    }
+    if (ch === '*' || ch === '~') {
+      index += 1
+      continue
+    }
+    if (ch === '_' && !underscoreIsWordInternal(text, index, start, end)) {
+      index += 1
+      continue
+    }
+    const consumed = appendEntity(builder, text, index, end, quoted)
+    if (consumed > 0) {
+      index += consumed
+      continue
+    }
+    pushProjectedChar(builder, ch, index, quoted)
+    index += 1
+  }
+}
+
+/** Append a block separator to the visible projection without changing source line numbers. */
+function pushSeparator(builder: ProjectionBuilder, offset: number): void {
+  builder.chars.push('\n')
+  builder.offsets.push(offset)
+  builder.quoted.push(false)
+}
+
+/**
+ * Build the visible and quoted-markup projections for one document.
+ * @param text - the document text.
+ * @param format - the document format.
+ * @param tokens - the tokenized document, empty for DOCX.
+ * @param ranges - the HTML ranges of the tokens.
+ * @param codeRanges - the Markdown code ranges.
+ * @returns the two projections.
+ */
+function buildGateProjection(
+  text: string, format: 'markdown' | 'html' | 'docx', tokens: readonly HtmlToken[],
+  ranges: HtmlRanges, codeRanges: readonly TextRange[],
+): GateProjection {
+  const visible = projectionBuilder()
+  const markup = projectionBuilder()
+  if (format === 'docx') {
+    appendRawChars(visible, text, 0, text.length, false)
+    return { visible: finishProjection(visible), markup: finishProjection(markup) }
+  }
+  for (const token of tokens) {
+    if (token.kind === 'text') {
+      if (format === 'markdown' && within(codeRanges, token.start)) {
+        appendRawChars(visible, text, token.start, token.end, true)
+        continue
+      }
+      if (within(ranges.nonText, token.start)) {
+        appendRawChars(markup, text, token.start, token.end, true)
+        continue
+      }
+      const quoted = within(ranges.quoted, token.start)
+      if (format === 'markdown' && !quoted) appendMarkdownText(visible, text, token.start, token.end, false)
+      else appendDecodedSegment(visible, text, token.start, token.end, quoted)
+      continue
+    }
+    appendRawChars(markup, text, token.start, token.end, true)
+    if (token.kind === 'tag' && BLOCK_ELEMENTS.includes(token.name)) pushSeparator(visible, token.start)
+  }
+  return { visible: finishProjection(visible), markup: finishProjection(markup) }
+}
+
+/**
+ * The body text of one document: comments, declarations, tags, and the contents
+ * of `script` and `style` removed, character references decoded.
+ *
+ * @param text - the document text.
+ * @param language - the document language, deciding whether Markdown tag boundaries apply.
+ * @returns the text a reader sees.
+ */
+function visibleText(text: string, language: 'html' | 'markdown'): string {
+  const tokens = tokenizeHtml(text, [], language === 'markdown')
+  const ranges = htmlRanges(tokens, text.length)
+  let body = ''
+  for (const token of tokens) {
+    if (token.kind !== 'text' || within(ranges.nonText, token.start)) continue
+    body += decodeReferencesToString(text.slice(token.start, token.end))
+  }
+  return body
 }
 
 /** Strip the markup a heading may carry, so its slug matches what a renderer shows. */
@@ -623,11 +919,12 @@ function htmlLevel(element: string): number {
  * @param fences - the fenced code ranges.
  * @param quoted - the quoted ranges, whose contents the document shows as samples.
  * @param format - the document's format; `html` reads `h` elements only.
+ * @param docxHeadings - heading lines the DOCX reader confirmed, used only for `docx`.
  * @returns the headings, in text order.
  */
 function headingSpans(
   text: string, fences: readonly TextRange[], quoted: readonly TextRange[],
-  format: DocumentTextCheckOptions['format'],
+  format: DocumentTextCheckOptions['format'], docxHeadings: readonly DocxHeadingLine[] | undefined,
 ): HeadingSpan[] {
   const spans: HeadingSpan[] = []
   const collect = (pattern: RegExp, levelOf: (line: string) => number): void => {
@@ -642,7 +939,16 @@ function headingSpans(
     }
   }
   if (format === 'html') collect(HTML_HEADING, htmlLevel)
-  else {
+  else if (format === 'docx') {
+    for (const heading of docxHeadings ?? []) {
+      spans.push({
+        start: heading.start,
+        end: heading.start + heading.text.length,
+        text: renderedHeading(heading.text.replace(/^#+[ \t]+/u, '')),
+        level: heading.level,
+      })
+    }
+  } else {
     collect(MARKDOWN_HEADING, markdownLevel)
     collect(HTML_HEADING, htmlLevel)
   }
@@ -741,22 +1047,40 @@ function draftCollector(limit: number, defaultLevel: DocumentCheckLevel): DraftC
   }
 }
 
+/** Every occurrence of one expression in one projection, with source offsets. */
+function projectedMatches(projection: VisibleProjection, pattern: RegExp): ProjectedMatch[] {
+  pattern.lastIndex = 0
+  const found: ProjectedMatch[] = []
+  for (let match = pattern.exec(projection.text); match !== null; match = pattern.exec(projection.text)) {
+    found.push({
+      text: match[0],
+      offset: projection.offsets[match.index] as number,
+      quoted: projection.quoted[match.index] as boolean,
+    })
+  }
+  return found
+}
+
+/** Matches in the visible and quoted-markup projections, in source order. */
+function gateMatches(gate: GateProjection, pattern: RegExp): ProjectedMatch[] {
+  return [...projectedMatches(gate.visible, pattern), ...projectedMatches(gate.markup, pattern)]
+    .sort((left, right) => left.offset - right.offset)
+}
+
 /**
- * Residual placeholders; one shown as quoted text (fenced block or inline code) is
- * only reported, everything else blocks.
+ * Residual placeholders; one shown as quoted text (a code sample, inline code,
+ * HTML comment, attribute, or script) is only reported, everything else blocks.
  */
-function placeholderDrafts(
-  text: string, starts: readonly number[], quoted: readonly TextRange[], limit: number,
-): DraftBatch {
+function placeholderDrafts(gate: GateProjection, starts: readonly number[], limit: number): DraftBatch {
   const outside = draftCollector(limit, 'block')
   const inside = draftCollector(limit, 'warn')
   for (const pattern of PLACEHOLDER_PATTERNS) {
-    for (const match of matches(text, pattern)) {
+    for (const match of gateMatches(gate, pattern)) {
       const head: DraftHead = {
-        line: () => lineOf(starts, match.index),
+        line: () => lineOf(starts, match.offset),
         detail: line => `第 ${String(line)} 行仍有残余占位符 ${JSON.stringify(match.text)}`,
       }
-      if (within(quoted, match.index)) inside.add({ ...head, level: 'warn' })
+      if (match.quoted) inside.add({ ...head, level: 'warn' })
       else outside.add(head)
     }
   }
@@ -845,7 +1169,10 @@ function emptySectionDrafts(
     const next = headings[index + 1]
     if (heading.level === 1 && next !== undefined && next.level > 1) continue
     const body = text.slice(heading.end, next?.start ?? text.length)
-    if (visibleText(body, format === 'html' ? 'html' : 'markdown').trim() !== '') continue
+    let hasContent: boolean
+    if (format === 'docx') hasContent = body.trim() !== ''
+    else hasContent = visibleText(body, format === 'html' ? 'html' : 'markdown').trim() !== ''
+    if (hasContent) continue
     collector.add({
       line: () => lineOf(starts, heading.start),
       detail: line => `第 ${String(line)} 行的标题 ${JSON.stringify(heading.text)} 下没有任何内容`,
@@ -854,17 +1181,19 @@ function emptySectionDrafts(
   return collector.batch()
 }
 
-/** Occurrences of the style's forbidden words, at the severity the style declares. */
+/**
+ * Occurrences of the style's forbidden words in visible text and quoted markup,
+ * at the severity the style declares.
+ */
 function antiPatternDrafts(
-  text: string, starts: readonly number[], patterns: readonly AntiPattern[], quoted: readonly TextRange[],
-  limit: number,
+  gate: GateProjection, starts: readonly number[], patterns: readonly AntiPattern[], limit: number,
 ): DraftBatch {
   const collector = draftCollector(limit, 'warn')
   for (const pattern of patterns) {
-    for (const match of matches(text, literal(pattern.word))) {
-      const quotedHit = within(quoted, match.index)
+    for (const match of gateMatches(gate, literal(pattern.word))) {
+      const quotedHit = match.quoted
       collector.add({
-        line: () => lineOf(starts, match.index),
+        line: () => lineOf(starts, match.offset),
         level: pattern.severity === 'block' && !quotedHit ? 'block' : 'warn',
         detail: line => quotedHit
           ? `第 ${String(line)} 行引用文本中出现样式禁用词 ${JSON.stringify(pattern.word)}（不影响判定）`
@@ -906,26 +1235,35 @@ function budgetDrafts(
  */
 export function checkDocumentText(text: string, options: DocumentTextCheckOptions = {}): DocumentCheckFinding[] {
   const starts = lineStarts(text)
-  const fences = fenceRanges(text)
-  const isHtml = options.format === 'html'
-  // A heading is excluded by the quoted ranges, not by the markup ranges: an
-  // HTML heading starts at its own tag, which the markup scan records.
-  const quotedText = isHtml ? htmlQuotedRanges(text) : quotedRanges(text)
-  const quoted = isHtml ? [...quotedText, ...htmlMarkupRanges(text)] : quotedText
-  const headings = headingSpans(text, fences, quotedText, options.format)
+  const format = options.format ?? 'markdown'
+  const fences = format === 'docx' ? [] : fenceRanges(text)
+  const codeRanges = format === 'markdown'
+    ? [...fences, ...inlineCodeRanges(text)].sort((left, right) => left.start - right.start)
+    : []
+  const tokens = format === 'docx' ? [] : tokenizeHtml(text, codeRanges, format === 'markdown')
+  const ranges: HtmlRanges = format === 'docx'
+    ? { quoted: [], nonText: [], markup: [] }
+    : htmlRanges(tokens, text.length)
+  let quotedForHeadings: readonly TextRange[] = []
+  if (format === 'html') quotedForHeadings = ranges.quoted
+  else if (format === 'markdown') quotedForHeadings = codeRanges
+  const gate = buildGateProjection(text, format, tokens, ranges, codeRanges)
+  const headings = headingSpans(text, fences, quotedForHeadings, format, options.docxHeadings)
   const findings: DocumentCheckFinding[] = []
   const maxFindings = options.maxFindingsPerCheck ?? DEFAULT_MAX_FINDINGS_PER_CHECK
-  report(findings, 'placeholder', 'block', placeholderDrafts(text, starts, quoted, maxFindings))
-  report(findings, 'broken_anchor', 'warn', anchorDrafts(text, starts, fences, headings, maxFindings))
-  report(findings, 'empty_section', 'warn', emptySectionDrafts(text, starts, headings, options.format, maxFindings))
+  report(findings, 'placeholder', 'block', placeholderDrafts(gate, starts, maxFindings))
+  if (format !== 'docx') {
+    report(findings, 'broken_anchor', 'warn', anchorDrafts(text, starts, fences, headings, maxFindings))
+  }
+  report(findings, 'empty_section', 'warn', emptySectionDrafts(text, starts, headings, format, maxFindings))
   report(
     findings, 'anti_pattern', 'warn',
-    antiPatternDrafts(text, starts, options.style?.sections.antiPatterns ?? [], quoted, maxFindings),
+    antiPatternDrafts(gate, starts, options.style?.sections.antiPatterns ?? [], maxFindings),
   )
   if (options.charBudget !== undefined) {
     report(
       findings, 'length_budget', 'warn',
-      budgetDrafts(text, options.charBudget, options.lengthTolerance ?? DEFAULT_LENGTH_TOLERANCE, options.format),
+      budgetDrafts(text, options.charBudget, options.lengthTolerance ?? DEFAULT_LENGTH_TOLERANCE, format),
     )
   }
   return findings

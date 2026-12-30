@@ -722,7 +722,7 @@
 | 714 | F-DOC-110 | PAT-YT | Low | DOCX 文本投影把 ruby 注音读音拼到正文前，重复污染原句 | 待批准 |
 | 715 | F-DOC-111 | PAT-YU | Low | HTML 可见文本不按 RCDATA/raw-text 读取 textarea/xmp/plaintext，字面标签被剥离并少算预算 | 待批准 |
 | 716 | F-DOC-112 | PAT-YV | Low | XLSX 预览用 fflate 按名对象解包，完全同名重复部件绕过歧义拒绝并静默择一 | 待批准 |
-| 717 | F-DOC-113 | PAT-YW | Medium | HTML 注释扫描不接受 abrupt-closing 形式，后续可见占位符和禁用词被降为引用文本并绕过阻断 | 待批准 |
+| 717 | F-DOC-113 | PAT-YW | Medium | HTML 注释扫描不接受 abrupt-closing 形式，后续可见占位符和禁用词被降为引用文本并绕过阻断 | 已修复（分支 `fix/review-90d-p2-doc-visible-gate`；PR 待创建） |
 | 718 | F-DOC-114 | PAT-YX | Low | 旧版 XLS 预览固定返回空 unsupportedFeatures，真实图表被静默省略而无提示 | 待批准 |
 | 719 | F-DOC-115 | PAT-YY | Low | 模板变量定义不 trim 首尾空白，默认值与按声明名传入的值都永远无法替换占位符 | 待批准 |
 | 720 | F-DOC-116 | PAT-YZ | Low | list_doc_templates 把模板元数据换行原样拼入列表，可伪造额外模板和模型指令 | 待批准 |
@@ -756,7 +756,7 @@
 | 748 | F-DOC-139 | PAT-AAB | Low | DOCX Markdown 把任何前导 `|` 误认成表格，缺少分隔行的普通表达式被拆列并加粗 | 待批准 |
 | 749 | F-DOC-140 | PAT-AAC | Low | DOCX Markdown 不解析块级引用，连续 `>` 引文被合并为保留引用符号的普通段落 | 待批准 |
 | 750 | F-DOC-141 | PAT-AAD | Low | XLSX 预览静默忽略单元格对角边框，上斜/下斜线与颜色在 borderInfo 中完全消失 | 待批准 |
-| 751 | F-DOC-142 | PAT-AAE | Medium | anti_pattern 与 placeholder 在原始源码匹配，字符实体、HTML 标签/注释或 Markdown 强调拆分可把可见禁用词和占位符伪装成零 findings | 待批准 |
+| 751 | F-DOC-142 | PAT-AAE | Medium | anti_pattern 与 placeholder 在原始源码匹配，字符实体、HTML 标签/注释或 Markdown 强调拆分可把可见禁用词和占位符伪装成零 findings | 已修复（分支 `fix/review-90d-p2-doc-visible-gate`；PR 待创建） |
 | 752 | F-DOC-143 | PAT-AAF | Low | broken_anchor 不按 HTML 属性规则解码字符引用，编码的片段链接会漏报或错误比较锚点名 | 待批准 |
 | 753 | F-DOC-144 | PAT-AAG | Low | DOCX Markdown 不解析图片语法，图片退化为字面 `![alt](path)` 且无媒体或未支持提示 | 待批准 |
 | 754 | F-DOC-145 | PAT-AAH | Low | anti_pattern 裸子串误阻断“完全民事行为能力”“绝对值”等固定术语并建议错误替换 | 待批准 |
@@ -764,7 +764,7 @@
 | 756 | F-DOC-147 | PAT-AAJ | Low | DOCX Markdown 不识别 thematic break，`---`/`***`/`___` 分隔符作为普通段落进入 Word | 待批准 |
 | 757 | F-LEG-072 | PAT-AAK | Low | 法律检索未做 Unicode 规范/宽度/不可见格式归一，全角 `ＡＢＣ`、组合重音或含零宽字符的“合同”在双后端漏召回 | 已修复（PR #1304） |
 | 758 | F-DOC-148 | PAT-AAL | Low | XLSX 字体与富文本 run 的上下标设置全部丢失，化学式和脚注标记退化为普通基线字符 | 待批准 |
-| 759 | F-DOC-149 | PAT-AAM | Medium | 零宽、软连字符、方向控制与不可见分隔符可拆分阻断级禁用词与占位符，解码可见文本后仍逃过匹配 | 待批准 |
+| 759 | F-DOC-149 | PAT-AAM | Medium | 零宽、软连字符、方向控制与不可见分隔符可拆分阻断级禁用词与占位符，解码可见文本后仍逃过匹配 | 已修复（分支 `fix/review-90d-p2-doc-visible-gate`；PR 待创建） |
 | 760 | F-DOC-150 | PAT-AAN | Low | length_budget 对 Markdown 直接统计源码，粗体、标题和链接 URL 膨胀可见字数并误报超预算 | 待批准 |
 | 761 | F-DOC-151 | PAT-AAO | Low | DOCX Markdown 不识别普通缩进代码块，四空格/tab 代码被去缩进并与下一行合并成普通段落 | 待批准 |
 | 762 | F-DOC-152 | PAT-AAP | Low | DOCX 表格按所有正文行最大宽度扩列，超出 GFM 表头列的单元格未忽略并造成错位 | 待批准 |
@@ -784,10 +784,10 @@
 | 776 | F-DOC-162 | PAT-ABD | Low | DOCX Markdown 不解析 GFM 删除线，`~~旧表述~~` 在 Word 中保留波浪线且丢失删除语义 | 待批准 |
 | 777 | F-DOC-163 | PAT-ABE | Low | DOCX Markdown 不解析 GFM 任务列表，已勾选与待办状态退化为字面 `[x]`/`[ ]` | 待批准 |
 | 778 | F-DOC-164 | PAT-ABF | Low | HTML 裸 URL 自动链接吞入中文句读与后续正文，href 和链接文字同时错误 | 待批准 |
-| 779 | F-DOC-165 | PAT-ABG | Medium | HTML `< code>`/`</ code>` 空格写错被误当引用标签，可见占位符从 block 降为 warn | 待批准 |
+| 779 | F-DOC-165 | PAT-ABG | Medium | HTML `< code>`/`</ code>` 空格写错被误当引用标签，可见占位符从 block 降为 warn | 已修复（分支 `fix/review-90d-p2-doc-visible-gate`；PR 待创建） |
 | 780 | F-DOC-166 | PAT-ABH | Low | 未闭合 HTML 标签属性被 visibleText 当正文，浏览器不显示的占位符被错误阻断 | 待批准 |
 | 781 | F-DOC-167 | PAT-ABI | Low | broken_anchor 忽略 HTML base，外部基准下的 `#fragment` 被误当同文档锚点 | 待批准 |
-| 782 | F-DOC-168 | PAT-ABJ | Medium | DOCX 投影被当 Markdown 检查，Word 字面三反引号把可见阻断占位符降为 warn 并成功登记 | 待批准 |
+| 782 | F-DOC-168 | PAT-ABJ | Medium | DOCX 投影被当 Markdown 检查，Word 字面三反引号把可见阻断占位符降为 warn 并成功登记 | 已修复（分支 `fix/review-90d-p2-doc-visible-gate`；PR 待创建） |
 | 783 | F-DOC-169 | PAT-ABK | Low | HTML hidden/display:none 与关闭的 details/dialog 仍阻断登记并膨胀字数预算，违反浏览器可见文本 | 待批准 |
 | 784 | F-DOC-170 | PAT-ABL | Low | DOCX 合成页眉/页脚标签与页眉文字被计入 body 字数预算，正常成品误报超限 | 待批准 |
 | 785 | F-DOC-171 | PAT-ABM | Low | SVG/MathML CDATA 可见文本被 visibleText 当声明整体跳过，预算少计并误报空节 | 待批准 |

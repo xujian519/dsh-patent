@@ -7286,6 +7286,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-sidebar-documentpreview OfficeBody',
       'client-ui-sidebar-documentpreview LazyPdfBody',
       'client-ui-sidebar-documentpreview LazyRichBody',
+      'client-ui-sidebar-documentpreview VibeOfficeBody',
       'client-ui-sidebar-documentpreview VideoBody',
     ],
     replaceRisk: 'none',

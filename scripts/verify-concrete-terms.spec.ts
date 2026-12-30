@@ -64,6 +64,12 @@ describe('concrete terminology policy', () => {
     )).toEqual([{ file: '.agents/notes/implemented/process/current.md', line: 1 }])
   })
 
+  it('excludes only the vendored thesaurus file under the VibeOffice asset tree', () => {
+    expect(findConcreteTermViolations('apps/web/public/vibeoffice/common/dict/en.thes', blockedTerm)).toEqual([])
+    const repositoryOwned = 'apps/web/public/vibeoffice/quire/dsh-preview.js'
+    expect(findConcreteTermViolations(repositoryOwned, blockedTerm)).toEqual([{ file: repositoryOwned, line: 1 }])
+  })
+
   it('preserves historical identifiers only in alpha and RC release schema snapshots', () => {
     for (const channel of ['alpha', 'rc']) {
       expect(findConcreteTermViolations(

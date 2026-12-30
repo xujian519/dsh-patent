@@ -132,7 +132,9 @@ CSV 和 TSV 默认使用表格查看器，选择「代码」可查看源文件�
 
 将 `.doc`、`.docx`、`.ppt` 和 `.pptx` 打开为 PDF 预览，使用与 PDF 文件相同的加载状态、缩放控件、取消和文本选择能力。[Host 提供方](../../document/office-kit/README.zh.md)负责本地转换，并为其他消费者保留电子表格转换 API。受支持的无效文件、转换失败和超时会显示本地化消息。缺少 Host 服务时显示配置引导。
 
-[Web bundle](../../bundle/web-app/README.zh.md) 以 `ui-sidebar-documentpreview` 挂载本包。通过该条目的 `office` 设置配置临时 Office 缓存和远程读取时限；[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-client-ui-sidebar-documentpreview)定义可接受的值。`office` 和 `excel` 两个对象通过插件的[同步配置](../modules/README.zh.md#synced-plugin-configuration)送达浏览器；浏览器在插件激活时各读取一次，因此修改在下次页面加载或插件重新激活时生效。未收到值的页面使用下表默认值。
+默认情况下（`vibeOfficePreview.enabled: true`），`.docx` 由内置的 VibeOffice（Quire）渲染器只读显示：vendored 的 Quire 静态页面（`apps/web/public/vibeoffice/`）在沙箱同源 iframe 中加载，文档字节经 `postMessage` 交给桥接脚本，脚本读取文档后显式设置只读（`L.ed.readOnly = true` 与 `contentEditable = 'false'`）并隐藏编辑界面与保存/打印快捷键。该渲染器不经过 Host 转换，页数与排版跟随 Quire（与 Word/WPS 页面布局更接近）；渲染器下拉中仍保留「Office 文档」作为回退，可切回原有 LibreOfficeKit 原生预览或 PDF 转换路径。Quire 不报告缺失字体，字体替换由固定 CSS 栈决定（例如 macOS 上楷体、仿宋可能落到 Songti SC）；`.pptx`、`.xlsx`、`.doc` 不受影响。`vibeOfficePreview.enabled` 默认 `true`，设为 `false` 可恢复原 Office 渲染器路径；`vibeOfficePreview.timeoutMs` 默认 `60000`，是单个修订从 iframe 挂载到收到渲染回执的看门狗时限，超时（包括 Quire 页面从未握手）会显示可重试的失败视图。
+
+[Web bundle](../../bundle/web-app/README.zh.md) 以 `ui-sidebar-documentpreview` 挂载本包。通过该条目的 `office` 设置配置临时 Office 缓存和远程读取时限；[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-client-ui-sidebar-documentpreview)定义可接受的值。`office`、`excel` 和 `vibeOfficePreview` 对象通过插件的[同步配置](../modules/README.zh.md#synced-plugin-configuration)送达浏览器；浏览器在插件激活时各读取一次，因此修改在下次页面加载或插件重新激活时生效。未收到值的页面使用下表默认值。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -140,6 +142,8 @@ CSV 和 TSV 默认使用表格查看器，选择「代码」可查看源文件�
 | `office.maxCachedBytes` | `67108864`（64 MiB） | 最多保留的二进制 PDF 字节数，按 `Blob.size` 计算 |
 | `office.maxPending` / `office.maxReaders` | `8` / `32` | 未完成转换 RPC 数量 / 含元数据查询的读取方数量 |
 | `office.remoteReadTimeoutMs` | `60000` | 转换前对远程执行主机文件进行授权与版本检查的时限（毫秒）；超时后显示超时消息，可以重试 |
+| `vibeOfficePreview.enabled` | `true` | 是否把 `.docx` 默认预览交给内置 VibeOffice（Quire）只读渲染器；设为 `false` 时保持原 Office 预览 |
+| `vibeOfficePreview.timeoutMs` | `60000` | 一个修订从 iframe 挂载到收到渲染回执的看门狗时限（毫秒）；超时显示可重试的失败视图 |
 
 在没有原生预览时打开 Word 或 PowerPoint 文件，按需以 `SessionId` 和 `WorkspaceLocation`（`{ path, hostId? }`）请求转换。每次读取都先检查渲染 generation 和已授权的源文件元数据，再共享进行中的转换或复用成功的 PDF。缓存与在途去重以渲染 generation、Session、执行主机（`hostId ?? null`）、源文件绝对路径和源版本作为身份，使缺省主机与显式主机 ID（包括 `'local'`）互不冲突；通过淘汰最久未使用的 PDF，使保留量符合两项限制。失败和超过字节限制的 PDF 不会被保留。转换后 PDF 的返回渲染 generation 与缓存身份一致时，才会保留该 PDF。取消一个读取方后，共享转换会继续运行，直到最后一个读取方离开。连接重置会清空缓存字节并取消待完成读取；插件卸载还会等待未结束的请求完成。PDF 从不持久化；传输字符串、解码存储和 PDF.js 渲染内存不计入缓存限制。
 
@@ -183,6 +187,7 @@ Office 预览缓存会在授权读取之间复用 Office Remote 返回的 PDF Bl
 <a id="known-limitations-and-deferred-work"></a>
 - **只读查看器与 Markdown 富文本编辑。** 只有 Markdown 文件可在富文本查看器中编辑；其他查看器保持只读。富文本会拒绝原始 HTML/JSX、脚注、引用式链接、非法 UTF-8、NUL 字节以及超过软硬阈值的文件。链接和图片操作通过 `window.prompt` 插入路径或 URL，不执行文档标记也不上传资源；未保存草稿只存在内存中，页面重新加载或未保存关闭标签会丢失。查看器不提供共享搜索接口；只有代码预览提供文件内搜索。属于本会话工作区的目录地址会交给 `files` 页，而不是在这里预览；其他情况下——没有注册 `files` 页、地址属于另一个会话的目录、目录落在本会话工作区树之外、地址就是工作区根自身（如 `[配置](.)`）、路径含 `..` 段——该标签页保留说明「该路径不是普通文件」的失败提示。读取未知扩展名的文本文件时仍会检查 UTF-8 编码和 NUL 字节。
 - **Office 转换限制。** 预览不启动原生 Office 编辑器，也不下载引擎。二进制 `.doc` 和 `.ppt` 文件不返回缺失字体诊断。转换保真度与资源限制由 [LibreOffice 提供方](../../document/office-kit/README.zh.md)负责。
+- **VibeOffice DOCX 预览限制。** 该渲染器只读且不提供编辑、保存、打开或打印入口；iframe 以 `sandbox="allow-scripts allow-same-origin"` 与主应用同源运行（Quire 的自有 CSP `script-src 'self'` 与上游 hostile 文档测试缓解脚本注入风险，但不提供跨源隔离），属于已接受的残余风险；它依赖 vendored Quire 的内部 API（`L.docx.read`、`L.app.loadDoc`、`L.ed.readOnly`）与固定 commit 的静态资源（`node scripts/vendor-vibeoffice.mjs --check` 校验清单与哈希）。它不显示缺失字体提示，字体替换由 Quire 固定栈决定，不保证与 Word 完全一致；静态资源位于 `apps/web/public/vibeoffice/`，由 Web 与 Desktop 同源提供。iframe 加载或渲染失败时显示可重试的失败视图，可在渲染器下拉切回「Office 文档」。
 - **文本顺序分页，完整文件受限。** 定位到较深处的源码行需要先加载此前各页；PDF、HTML 和图片必须取得 Host `maxFileBytes` 上限内的完整结果。
 - **PDF 位图限制。** PDF.js 以可用屏幕面积（CSS 像素数）的三倍乘以设备像素比的平方作为整页位图上限，同时限制总像素数不超过 33,554,432（iOS 和 Android 为 5,242,880），单边不超过 32,767 像素。超限时，PDF.js 降低整页位图的分辨率，再叠加一块覆盖可见区域的高清画布。
 - **视频取决于浏览器编解码器。** 浏览器无法解码的容器显示播放失败行；预览不做转码、不生成封面、不挂载字幕，并要求应用基址能够提供文件。每次 Range 请求都由 Host 完整读取文件后再切片，因此超过附件字节上限的文件无法播放。

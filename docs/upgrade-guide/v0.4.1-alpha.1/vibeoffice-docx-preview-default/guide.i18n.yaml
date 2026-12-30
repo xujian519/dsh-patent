@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/vibeoffice-docx-preview-default/guide.md
+/:
+  en: 2b78340b91a26a98
+  zh: e43ed06d7b58e2dc
+/docx-previews-default-to-vibeoffice:
+  en: 462d7c02e08427a3
+  zh: 84c5b43f4eab513a
+/docx-previews-default-to-vibeoffice/change:
+  en: d5486430972e8afd
+  zh: 70f4147b8cc11976
+/docx-previews-default-to-vibeoffice/migration:
+  en: ed3efeca504c401c
+  zh: 3dc62ae010c45643

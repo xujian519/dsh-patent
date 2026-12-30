@@ -27,7 +27,8 @@
  *   arguments are invalidated another way and are not read.
  *
  * {@link FRAMEWORK_STYLESHEETS} hold document-wide base styles; only `has-outside-subject` and
- * `unkeyed-sibling` apply to them. The corpus is every tracked or non-ignored `.css` file outside `vendor/`; CSS Modules
+ * `unkeyed-sibling` apply to them. The corpus is every tracked or non-ignored `.css` file outside `vendor/` and
+ * vendored VibeOffice assets; CSS Modules
  * `:global()`/`:local()` wrappers are transparent. Styles embedded in TypeScript strings are out of
  * scope. A rule that must keep a rejected selector states why in a comment that ends on the line
  * directly above the rule and starts with `css-selector-gate:`; an exception comment that no
@@ -44,6 +45,7 @@ import { execFileSync } from 'node:child_process'
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { transform, type Selector, type SelectorComponent } from 'lightningcss'
+import { isVendoredVibeOfficeAsset } from './baseline-inventory.ts'
 
 const GATE = 'verify-css-selectors'
 const root = resolve(import.meta.dirname, '..')
@@ -369,7 +371,7 @@ export function checkStylesheet(file: string, source: string): CssSelectorFindin
 /**
  * List the stylesheets the gate scans.
  * @param repoRoot - repository root containing the Git index.
- * @returns sorted repository-relative `.css` paths outside `vendor/`.
+ * @returns sorted repository-relative `.css` paths outside `vendor/` and vendored VibeOffice assets.
  * @throws when discovery finds no Client stylesheet or an eligible path is a symlink.
  */
 export function listStylesheets(repoRoot: string): string[] {
@@ -377,7 +379,8 @@ export function listStylesheets(repoRoot: string): string[] {
     cwd: repoRoot,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
-  }).split('\0').map(file => file.replaceAll('\\', '/')).filter(file => file.endsWith('.css') && !file.startsWith('vendor/')))].sort()
+  }).split('\0').map(file => file.replaceAll('\\', '/'))
+    .filter(file => file.endsWith('.css') && !file.startsWith('vendor/') && !isVendoredVibeOfficeAsset(file)))].sort()
   const present = files.filter((file) => {
     const stat = lstatSync(resolve(repoRoot, file), { throwIfNoEntry: false })
     if (stat?.isSymbolicLink()) throw new Error(`${GATE}: stylesheet symlink is unsupported: ${file}`)
@@ -429,7 +432,8 @@ export function parseBaseline(value: unknown): CssSelectorBaseline {
   if (!isRecord(value)) throw new Error(`${GATE}: ${BASELINE_PATH} must be a file-to-defects object`)
   const baseline: CssSelectorBaseline = {}
   for (const [file, defects] of Object.entries(value)) {
-    if (!file.endsWith('.css') || file.startsWith('vendor/') || file.startsWith('/') || file.includes('\\')
+    if (!file.endsWith('.css') || file.startsWith('vendor/') || isVendoredVibeOfficeAsset(file)
+      || file.startsWith('/') || file.includes('\\')
       || file.split('/').includes('..') || !isRecord(defects) || Object.keys(defects).length === 0) {
       throw new Error(`${GATE}: invalid baseline file: ${file}`)
     }

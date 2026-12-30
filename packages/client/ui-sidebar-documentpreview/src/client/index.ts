@@ -34,11 +34,12 @@ import { apply as registerVideo } from './video/index.ts'
 import { apply as registerPdf } from './pdf/index.ts'
 import { apply as registerCode } from './code/index.ts'
 import { apply as registerOffice } from './office/index.ts'
+import { apply as registerVibeOffice } from './vibeoffice/index.ts'
 import { apply as registerExcel } from './excel/index.ts'
 import { apply as registerRich } from './rich/index.ts'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type { DocumentPreviewConfig } from '../types.ts'
-import { EXCEL_DEFAULTS, MARKDOWN_PREVIEW_DEFAULTS, OFFICE_DEFAULTS } from '../defaults.ts'
+import { EXCEL_DEFAULTS, MARKDOWN_PREVIEW_DEFAULTS, OFFICE_DEFAULTS, VIBEOFFICE_DEFAULTS } from '../defaults.ts'
 
 // Values stay package-private unless another package needs them; the plugin
 // surface is `apply`, `inject`, and the store factory another registration may
@@ -137,6 +138,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   registerImage(ctx)
   registerVideo(ctx)
   registerPdf(ctx)
+  const vibeOfficePreview = config.vibeOfficePreview.get() ?? VIBEOFFICE_DEFAULTS
+  if (vibeOfficePreview.enabled) registerVibeOffice(ctx, vibeOfficePreview)
   registerOffice(ctx, config.office.get() ?? OFFICE_DEFAULTS)
   registerExcel(ctx, config.excel.get() ?? EXCEL_DEFAULTS)
   registerCode(ctx)

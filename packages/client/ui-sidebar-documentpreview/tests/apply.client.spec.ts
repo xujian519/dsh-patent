@@ -32,6 +32,8 @@ import { LazyPdfBody } from '../src/client/pdf/LazyPdfBody.tsx'
 import { PdfPageNoticeAction } from '../src/client/pdf/PageNotice.tsx'
 import { LazyExcelBody } from '../src/client/excel/LazyExcelBody.tsx'
 import { PDF_BODY_ID } from '../src/client/pdf/index.ts'
+import { VIBEOFFICE_BODY_ID } from '../src/client/vibeoffice/index.ts'
+import { VibeOfficeBody } from '../src/client/vibeoffice/VibeOfficeBody.tsx'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { LazyRichBody } from '../src/client/rich/LazyRichBody.tsx'
 import { Banner } from '../src/client/rich/Banner.tsx'
@@ -119,6 +121,7 @@ describe('ui-sidebar-documentpreview apply', () => {
       ['sidebar.right.tab.document', VIDEO_BODY_ID, 'sidebarVideo', VideoBody],
       ['sidebar.right.tab.document', PDF_BODY_ID, 'sidebarPdf', LazyPdfBody],
       ['sidebar.right.tab.document.action', PDF_BODY_ID, 'sidebarPdf', PdfPageNoticeAction],
+      ['sidebar.right.tab.document', VIBEOFFICE_BODY_ID, 'sidebarVibeOffice', VibeOfficeBody],
       ['sidebar.right.tab.document.action', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office', 'sidebarOffice', OfficeFontAction],
       ['sidebar.right.tab.document', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office', 'sidebarOffice', OfficeBody],
       ['sidebar.right.tab.document.office.pdf', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office', 'sidebarPdf', LazyPdfBody],
@@ -211,6 +214,9 @@ describe('ui-sidebar-documentpreview apply', () => {
         const earlier = owners.get(extension)
         if (earlier === undefined) {
           expect(winner?.id, `${definition.id} declares .${extension}`).toBe(definition.id)
+        } else if (earlier === VIBEOFFICE_BODY_ID && definition.id === '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office') {
+          // Office stays registered as the explicit fallback for .docx behind the VibeOffice default.
+          expect(winner?.id, `.${extension} keeps the VibeOffice default`).toBe(VIBEOFFICE_BODY_ID)
         } else {
           expect(winner?.id, `.${extension} must stay with the earlier ${earlier}`).toBe(earlier)
           expect([sharedHighlighter, MARKDOWN_BODY_ID], `later body ${definition.id} must not collide on .${extension}`)
@@ -225,6 +231,29 @@ describe('ui-sidebar-documentpreview apply', () => {
     const excel = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel'
     expect(previews.candidates('table.csv').map(candidate => candidate.id)).toEqual([excel, sharedHighlighter])
     expect(previews.candidates('table.tsv')[0]?.id).toBe(excel)
+  })
+
+  it('enables the VibeOffice DOCX renderer by default, allows disabling it, and ranks it before Office', async () => {
+    const officeId = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office'
+    const defaults = await boot()
+    const defaultPreviews = defaults.ctx.get('documentPreviews')
+    if (defaultPreviews === undefined) throw new Error('documentPreviews was not provided')
+    expect(defaultPreviews.candidates('claim.docx').map(candidate => candidate.id)).toEqual([VIBEOFFICE_BODY_ID, officeId])
+    const off = await boot({
+      office: OFFICE_DEFAULTS, excel: EXCEL_DEFAULTS, markdown: MARKDOWN_PREVIEW_DEFAULTS,
+      vibeOfficePreview: { enabled: false, timeoutMs: 60_000 },
+    })
+    const offPreviews = off.ctx.get('documentPreviews')
+    if (offPreviews === undefined) throw new Error('documentPreviews was not provided')
+    expect(offPreviews.candidates('claim.docx').map(candidate => candidate.id)).toEqual([officeId])
+    const on = await boot({
+      office: OFFICE_DEFAULTS, excel: EXCEL_DEFAULTS, markdown: MARKDOWN_PREVIEW_DEFAULTS,
+      vibeOfficePreview: { enabled: true, timeoutMs: 60_000 },
+    })
+    const onPreviews = on.ctx.get('documentPreviews')
+    if (onPreviews === undefined) throw new Error('documentPreviews was not provided')
+    expect(onPreviews.candidates('claim.docx').map(candidate => candidate.id)).toEqual([VIBEOFFICE_BODY_ID, officeId])
+    expect(onPreviews.candidates('deck.pptx').map(candidate => candidate.id)).toEqual([officeId])
   })
 
   it('injects the synced Rich thresholds and blocks closing while a draft is dirty', async () => {

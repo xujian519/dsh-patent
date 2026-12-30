@@ -1,8 +1,8 @@
 /** Host Loader entry declaring the browser document preview limits; previews belong to the Client. */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { EXCEL_DEFAULTS, MARKDOWN_PREVIEW_DEFAULTS, OFFICE_DEFAULTS, RICH_MARKDOWN_DEFAULTS } from './defaults.ts'
-import type { DocumentPreviewConfig, ExcelLimits, MarkdownPreviewLimits, OfficeLimits, RichMarkdownLimits } from './types.ts'
+import { EXCEL_DEFAULTS, MARKDOWN_PREVIEW_DEFAULTS, OFFICE_DEFAULTS, RICH_MARKDOWN_DEFAULTS, VIBEOFFICE_DEFAULTS } from './defaults.ts'
+import type { DocumentPreviewConfig, ExcelLimits, MarkdownPreviewLimits, OfficeLimits, RichMarkdownLimits, VibeOfficePreviewLimits } from './types.ts'
 
 /** Preview limits synced to the browser. */
 export type Config = DocumentPreviewConfig
@@ -14,6 +14,7 @@ export const Config: z<{
   markdown?: Partial<MarkdownPreviewLimits>
   newFilePreview?: boolean
   richMarkdown?: Partial<RichMarkdownLimits>
+  vibeOfficePreview?: Partial<VibeOfficePreviewLimits>
 }, Config> = z.object({
   office: z.object({
     maxCachedEntries: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(OFFICE_DEFAULTS.maxCachedEntries),
@@ -37,6 +38,10 @@ export const Config: z<{
   richMarkdown: z.object({
     maxBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(RICH_MARKDOWN_DEFAULTS.maxBytes),
     maxOverrideBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(RICH_MARKDOWN_DEFAULTS.maxOverrideBytes),
+  }).default({}).volatile(),
+  vibeOfficePreview: z.object({
+    enabled: z.boolean().default(VIBEOFFICE_DEFAULTS.enabled),
+    timeoutMs: z.natural().min(1).max(2_147_483_647).default(VIBEOFFICE_DEFAULTS.timeoutMs),
   }).default({}).volatile(),
 })
 

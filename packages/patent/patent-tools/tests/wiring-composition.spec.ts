@@ -547,6 +547,7 @@ describe('registerPatentTools 缺省配置', () => {
     expect(mock.preview.at(-1)?.workspaceRoot).toBe(workspace())
     expect(mock.preview.at(-1)?.resolveImageInputModalities).toBeUndefined()
     const renderCad = mock.renderCad.at(-1)
+    expect(renderCad?.enabled).toBeUndefined()
     expect(renderCad?.executable).toBeUndefined()
     expect(renderCad?.renderTimeoutMs).toBe(DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS)
     expect(renderCad?.plotConfig).toEqual({})
@@ -686,6 +687,7 @@ describe('registerPatentTools 显式部署配置', () => {
       figureTextToPath: true,
       inkscapeExecutable: fakeExecutable('inkscape'),
       freecadExecutable: fakeExecutable('freecadcmd'),
+      cadBaseDrawingEnabled: true,
       openCadStudioExecutable: fakeExecutable('OpenCADStudio'),
       openCadStudioRenderTimeoutMs: 4_567,
       cadBaseDrawingPaper: 'ISO_A3_(297.00_x_420.00_MM)',
@@ -824,6 +826,7 @@ describe('registerPatentTools 显式部署配置', () => {
     expect(assembly?.defaultOutputDir).toBe(join(workspace(), 'figures'))
     expect(mock.preview.at(-1)?.exportFigure).toBeDefined()
     const renderCad = mock.renderCad.at(-1)
+    expect(renderCad?.enabled).toBe(true)
     expect(renderCad?.executable).toBe(join(workspace(), 'OpenCADStudio'))
     expect(renderCad?.renderTimeoutMs).toBe(4_567)
     expect(renderCad?.plotConfig).toEqual({

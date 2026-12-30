@@ -22,7 +22,7 @@ function publishWorkspace(ctx: Context): void {
 const PLUGIN_CONFIG = { workflowStageBudget: 32 } as const
 
 /**
- * The 44 always-registered tools (render_patent_document is owned by dsh-patent-document;
+ * The 45 always-registered tools (render_patent_document is owned by dsh-patent-document;
  * patent_case_anchors is added only while patentKnowledge is mounted).
  */
 const EXPECTED_TOOLS = [
@@ -64,6 +64,7 @@ const EXPECTED_TOOLS = [
   'add_patent_figure_references',
   'verify_patent_figure',
   'preview_patent_figure',
+  'render_cad_base_drawing',
   'record_figure_review',
   'patent_pdf_download',
   'knowledge_note_save',
@@ -138,7 +139,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     expect(typeof tool.apply).toBe('function')
   })
 
-  it('registers all 44 always-on tools via ctx.plugin (direct mount)', async () => {
+  it('registers all 45 always-on tools via ctx.plugin (direct mount)', async () => {
     const ctx = trackContext(new Context())
     await ctx.use(MemorySessionDataService)
     await ctx.use(SessionProjectionRegistry)

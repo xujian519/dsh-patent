@@ -33,6 +33,7 @@ describe('CAD base drawing adapter plot defaults', () => {
     expect(() => resolveCadBaseDrawingPlotConfig({ layout: ' ' })).toThrow(/layout/)
     expect(() => resolveCadBaseDrawingPlotConfig({ paper: '' })).toThrow(/paper/)
     expect(() => resolveCadBaseDrawingPlotConfig({ plotStyle: '' })).toThrow(/plotStyle/)
+    expect(() => resolveCadBaseDrawingPlotConfig({ windowPaddingRatio: 0 })).toThrow(/windowPaddingRatio/)
     expect(() => resolveCadBaseDrawingPlotConfig({ windowPaddingRatio: -0.01 })).toThrow(/windowPaddingRatio/)
     expect(() => resolveCadBaseDrawingPlotConfig({ windowPaddingRatio: 1.01 })).toThrow(/windowPaddingRatio/)
     expect(() => resolveCadBaseDrawingPlotConfig({ windowPaddingRatio: Number.NaN })).toThrow(/windowPaddingRatio/)
@@ -44,15 +45,16 @@ describe('CAD base drawing adapter plot defaults', () => {
     expect(window[1]).toBeCloseTo(33.0 - 95.2 * 0.05, 6)
     expect(window[2]).toBeCloseTo(255.64 + 246.64 * 0.05, 6)
     expect(window[3]).toBeCloseTo(128.2 + 95.2 * 0.05, 6)
-    expect(paddedPlotWindow(S1_BOUNDS, 0)).toEqual(S1_BOUNDS)
   })
 
   it('rejects degenerate or non-finite bounds and invalid padding ratios', () => {
     expect(() => paddedPlotWindow([0, 0, 0, 10], 0.05)).toThrow(/xMax > xMin/)
     expect(() => paddedPlotWindow([0, 10, 10, 10], 0.05)).toThrow(/xMax > xMin/)
     expect(() => paddedPlotWindow([0, 0, 10, Number.POSITIVE_INFINITY], 0.05)).toThrow(/有限数值/)
+    expect(() => paddedPlotWindow([0, 0, 10, 10], 0)).toThrow(/windowPaddingRatio/)
     expect(() => paddedPlotWindow([0, 0, 10, 10], -0.1)).toThrow(/windowPaddingRatio/)
     expect(() => paddedPlotWindow([0, 0, 10, 10], 1.2)).toThrow(/windowPaddingRatio/)
+    expect(() => paddedPlotWindow([-1e308, 0, 1e308, 10], 0.5)).toThrow(/有限数值范围/)
   })
 
   it('builds the SVG plot request with window padding, monochrome style, and outlined text', () => {
@@ -131,13 +133,13 @@ describe('CAD base drawing plot output inspection', () => {
     expect(result.checks.map(check => check.name)).toEqual([
       'svg-text-outlined', 'svg-vector-only', 'svg-monochrome', 'svg-inside-page', 'svg-margins',
     ])
-    expect(result.checks.find(check => check.name === 'svg-margins')?.detail).toContain('左 20 / 上 20 / 右 237 / 下 170')
+    expect(result.checks.find(check => check.name === 'svg-margins')?.detail).toContain('左 19.75 / 上 19.75 / 右 236.75 / 下 169.75')
   })
 
   it('flags remaining text, raster images, and non-monochrome paints', () => {
     const result = inspectCadBaseDrawingPlotSvg(svgOutlined(
       '<text x="10" y="10">图1</text><textPath href="#p">x</textPath><image href="a.png"/>'
-      + '<path d="M 20 20 L 30 20" stroke=\'#808080\' fill="url(#grad)"/>',
+      + '<path d="M 20 20 L 30 20" stroke=\'#808080\' fill="#00ff00"/>',
     ))
     expect(result.ok).toBe(false)
     expect(result.checks.find(check => check.name === 'svg-text-outlined')?.ok).toBe(false)
@@ -145,8 +147,7 @@ describe('CAD base drawing plot output inspection', () => {
     const mono = result.checks.find(check => check.name === 'svg-monochrome')
     expect(mono?.ok).toBe(false)
     expect(mono?.detail).toContain('#808080')
-    expect(mono?.detail).toContain('url(#grad)')
-    expect(result.checks.find(check => check.name === 'svg-inside-page')?.ok).toBe(true)
+    expect(mono?.detail).toContain('#00ff00')
   })
 
   it('requires parseable page dimensions in millimetres', () => {
@@ -172,7 +173,7 @@ describe('CAD base drawing plot output inspection', () => {
     expect(outside.checks.find(check => check.name === 'svg-inside-page')?.ok).toBe(false)
     expect(outside.checks.find(check => check.name === 'svg-margins')?.ok).toBe(false)
 
-    const touching = inspectCadBaseDrawingPlotSvg(svgOutlined('<path d="M 0 0 L 50 50" stroke="#000000" fill="none"/>'))
+    const touching = inspectCadBaseDrawingPlotSvg(svgOutlined('<path d="M 0 0 L 50 50" stroke="#000000" stroke-width="0.01" fill="none"/>'))
     expect(touching.checks.find(check => check.name === 'svg-inside-page')?.ok).toBe(true)
     expect(touching.checks.find(check => check.name === 'svg-margins')?.ok).toBe(false)
   })
@@ -191,5 +192,54 @@ describe('CAD base drawing plot SVG inspection edge cases', () => {
     const result = inspectCadBaseDrawingPlotSvg('plain text without any svg element')
     expect(result.ok).toBe(false)
     expect(result.checks.find(check => check.name === 'svg-inside-page')?.detail).toContain('width/height')
+  })
+})
+
+
+describe('CAD base drawing plot SVG inspection paint and viewport edge cases', () => {
+  it('accepts monochrome paints in style attributes, style blocks, and rgb/currentColor/transparent spellings', () => {
+    const styleAttr = inspectCadBaseDrawingPlotSvg(svgOutlined(
+      '<path style="fill: rgb(0, 0, 0); stroke: currentColor; opacity: .5" d="M 20 20 L 60 20" stroke-width="0.5"/>'
+      + '<path d="M 20 30 L 60 30" fill="transparent" stroke="#fff" data-fill="red"/>'
+      + "<path style='fill:#000000;stroke:none' d='M 20 40 L 60 40'/>",
+    ))
+    expect(styleAttr.ok).toBe(true)
+    const styleBlock = inspectCadBaseDrawingPlotSvg(svgOutlined(
+      '<style>.a{fill:#000000;stroke:rgb(255, 255, 255)}</style><path class="a" d="M 20 20 L 60 20"/>',
+    ))
+    expect(styleBlock.checks.find(check => check.name === 'svg-monochrome')?.ok).toBe(true)
+  })
+
+  it('flags non-monochrome paints declared in style attributes and style blocks', () => {
+    const styleAttr = inspectCadBaseDrawingPlotSvg(svgOutlined(
+      '<path style="fill:#ff0000;stroke:none" d="M 20 20 L 60 20"/>',
+    ))
+    expect(styleAttr.checks.find(check => check.name === 'svg-monochrome')?.ok).toBe(false)
+    expect(styleAttr.checks.find(check => check.name === 'svg-monochrome')?.detail).toContain('#ff0000')
+
+    const styleBlock = inspectCadBaseDrawingPlotSvg(svgOutlined(
+      '<style>.bad{fill:#00ff00 !important;}</style><path class="bad" d="M 20 20 L 60 20"/>',
+    ))
+    expect(styleBlock.checks.find(check => check.name === 'svg-monochrome')?.ok).toBe(false)
+    expect(styleBlock.checks.find(check => check.name === 'svg-monochrome')?.detail).toContain('#00ff00')
+  })
+
+  it('ignores an svg open tag inside a leading comment', () => {
+    const svg = `<!-- <svg width="1mm" height="1mm" viewBox="0 0 1 1"></svg> -->${svgOutlined(
+      '<path d="M 20 20 L 60 20 L 60 40 Z" fill="none" stroke="#000000" stroke-width="0.5"/>',
+    )}`
+    const result = inspectCadBaseDrawingPlotSvg(svg)
+    expect(result.ok).toBe(true)
+    expect(result.checks.find(check => check.name === 'svg-inside-page')?.detail).toContain('297×210')
+  })
+
+  it('fails closed on unmeasured SVG content and inflates bounds by half the stroke width', () => {
+    const unmeasured = inspectCadBaseDrawingPlotSvg(svgOutlined('<use href="#missing"/>'))
+    expect(unmeasured.checks.find(check => check.name === 'svg-inside-page')?.detail).toContain('未量测')
+
+    const thick = inspectCadBaseDrawingPlotSvg(svgOutlined(
+      '<path d="M 0.5 0.5 L 50 50" stroke="#000000" stroke-width="2" fill="none"/>',
+    ))
+    expect(thick.checks.find(check => check.name === 'svg-inside-page')?.ok).toBe(false)
   })
 })

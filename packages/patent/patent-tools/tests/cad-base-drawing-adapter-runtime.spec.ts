@@ -1,10 +1,10 @@
-import { writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, truncateSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import {
   DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS,
@@ -17,6 +17,8 @@ import type {
   CadBaseDrawingRenderSpec,
 } from '../src/figure/cad-base-drawing-adapter-runtime.ts'
 import type { SubprocessSpawner } from '../src/figure/subprocess-render.ts'
+import { MAX_PLOT_SVG_BYTES } from '../src/figure/cad-base-drawing-adapter.ts'
+import { MAX_PLOT_RESPONSE_BYTES } from '../src/figure/cad-base-drawing-adapter-runtime.ts'
 
 /** 存在的可执行文件占位（findOpenCadStudio 只做 existsSync 检查，测试不真的执行它）。 */
 const EXECUTABLE = fileURLToPath(import.meta.url)
@@ -43,8 +45,11 @@ type ServeContext = {
 
 type ExportResult = {
   exitCode: number | null
+  signal?: NodeJS.Signals | null
   stderr?: string
   write?: 'dxf' | 'empty' | 'none'
+  /** 挂起直到子进程信号中止再以 SIGTERM 结算，用于覆盖导出期间超时/取消。 */
+  hang?: boolean
 }
 
 type FakeBehaviour = {
@@ -57,6 +62,7 @@ type FakeBehaviour = {
   spawnThrows?: boolean
   emitStdinError?: boolean
   serveDoneRejects?: boolean
+  serveDoneRejectsImmediately?: boolean
   delayedWriteErrorMs?: number
   onServeSpawn?: () => void
 }
@@ -65,9 +71,11 @@ function fakeSubprocess(behaviour: FakeBehaviour = {}): {
   spawner: SubprocessSpawner
   spawns: SubprocessSpawnSpec[]
   requests: Record<string, unknown>[]
+  terminations: { count: number }
 } {
   const spawns: SubprocessSpawnSpec[] = []
   const requests: Record<string, unknown>[] = []
+  const terminations = { count: 0 }
   const spawner: SubprocessSpawner = {
     spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
       if (behaviour.spawnThrows === true) throw new Error('spawn exploded')
@@ -78,13 +86,20 @@ function fakeSubprocess(behaviour: FakeBehaviour = {}): {
         if (result.write === 'dxf') writeFileSync(target, 'DXF')
         if (result.write === 'empty') writeFileSync(target, '')
         const stderr = result.stderr ?? ''
+        const done = result.hang === true
+          ? new Promise<SubprocessOutcome>((resolve) => {
+            const finish = (): void => { resolve({ exitCode: null, signal: 'SIGTERM' }) }
+            if (spec.signal?.aborted === true) finish()
+            else spec.signal?.addEventListener('abort', finish, { once: true })
+          })
+          : Promise.resolve({ exitCode: result.exitCode, signal: result.signal ?? null })
         return {
           stdin: undefined,
           stdout: undefined,
           stderr: undefined,
           control: undefined,
           collected: { stderr: { readFrom: () => ({ text: stderr, nextOffset: stderr.length, lossy: false }) } },
-          done: Promise.resolve({ exitCode: result.exitCode, signal: null }),
+          done,
           terminate() {},
           waitForExit: () => Promise.resolve(true),
         }
@@ -102,13 +117,15 @@ function fakeSubprocess(behaviour: FakeBehaviour = {}): {
       let ended = false
       let settle: (outcome: SubprocessOutcome) => void = () => undefined
       let rejectDone: (reason: Error) => void = () => undefined
-      const done = new Promise<SubprocessOutcome>((resolve, reject) => { settle = resolve; rejectDone = reject })
+      const done = behaviour.serveDoneRejectsImmediately === true
+        ? Promise.reject(new Error('spawn exploded'))
+        : new Promise<SubprocessOutcome>((resolve, reject) => { settle = resolve; rejectDone = reject })
       const close = (outcome: SubprocessOutcome): void => {
         if (ended) return
         ended = true
         stdout.end()
         if (behaviour.serveDoneRejects === true) rejectDone(new Error('cleanup failed'))
-        else settle(outcome)
+        else if (behaviour.serveDoneRejectsImmediately !== true) settle(outcome)
       }
       const ctx: ServeContext = {
         respond(value) { ctx.raw(JSON.stringify(value)) },
@@ -154,12 +171,12 @@ function fakeSubprocess(behaviour: FakeBehaviour = {}): {
         control: undefined,
         collected: { stderr: { readFrom: () => ({ text: stderrText, nextOffset: stderrText.length, lossy: false }) } },
         done,
-        terminate() { close({ exitCode: 0, signal: null }) },
+        terminate() { terminations.count += 1; close({ exitCode: 0, signal: null }) },
         waitForExit: () => Promise.resolve(true),
       }
     },
   }
-  return { spawner, spawns, requests }
+  return { spawner, spawns, requests, terminations }
 }
 
 type StandardOptions = {
@@ -195,6 +212,7 @@ const OPTIONS: CadBaseDrawingRenderOptions = { executable: EXECUTABLE, renderTim
 let tempDirs: string[] = []
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   for (const dir of tempDirs) await rm(dir, { recursive: true, force: true })
   tempDirs = []
 })
@@ -221,8 +239,11 @@ async function run(
 describe('CAD base drawing adapter runtime', () => {
   it('renders an outlined monochrome SVG through the serve protocol', async () => {
     const dir = await workDir()
-    const { spawner, spawns, requests } = fakeSubprocess({ serve: standardServe() })
+    const { spawner, spawns, requests, terminations } = fakeSubprocess({ serve: standardServe() })
     const outcome = await run(spawner, dir)
+    expect(terminations.count).toBeGreaterThanOrEqual(1)
+    expect(readFileSync(join(dir, 'out.svg'), 'utf8')).toContain('stroke="#000000"')
+    expect(readdirSync(dir).filter(name => name.includes('.tmp'))).toEqual([])
     expect(outcome).toMatchObject({
       ok: true,
       path: join(dir, 'out.svg'),
@@ -241,11 +262,11 @@ describe('CAD base drawing adapter runtime', () => {
     expect(spawns[0]?.argv).toEqual([EXECUTABLE, '--serve'])
     expect(spawns[0]?.stdio).toEqual({ stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 100_000 } })
     expect(requests.map(request => request['op'])).toEqual(['open', 'audit', 'plot'])
+    expect(String(requests[2]?.['path'])).toMatch(/\.tmp\.svg$/)
     expect(requests[2]).toMatchObject({
       protocol: 1,
       op: 'plot',
       document_id: 1,
-      path: join(dir, 'out.svg'),
       layout: 'Model',
       area: 'window',
       window: [5, 17.5, 115, 72.5],
@@ -276,12 +297,14 @@ describe('CAD base drawing adapter runtime', () => {
 
   it('tolerates plot results without pages or page sizes and banners without a version', async () => {
     const dir = await workDir()
-    const { spawner } = fakeSubprocess({
-      banner: JSON.stringify({ ok: true, ready: true }),
-      serve: standardServe({ plotResponse: { ok: true, result: {} } }),
-    })
-    const outcome = await run(spawner, dir)
-    expect(outcome).toMatchObject({ ok: true, pages: 0, pageSizesMm: [], serverVersion: 'unknown' })
+    for (const plotResponse of [{ ok: true, result: {} }, { ok: true }]) {
+      const { spawner } = fakeSubprocess({
+        banner: JSON.stringify({ ok: true, ready: true }),
+        serve: standardServe({ plotResponse }),
+      })
+      const outcome = await run(spawner, dir)
+      expect(outcome).toMatchObject({ ok: true, pages: 0, pageSizesMm: [], serverVersion: 'unknown' })
+    }
   })
 
   it('falls back to a temporary DXF when serve cannot open the DWG', async () => {
@@ -300,8 +323,11 @@ describe('CAD base drawing adapter runtime', () => {
         standard(request, ctx)
       },
     })
+    const before = new Set(readdirSync(tmpdir()).filter(name => name.startsWith('dsh-cad-base-')))
     const outcome = await run(spawner, dir)
     expect(outcome).toMatchObject({ ok: true, usedDxfFallback: true })
+    const leftover = readdirSync(tmpdir()).filter(name => name.startsWith('dsh-cad-base-') && !before.has(name))
+    expect(leftover).toEqual([])
     const exportSpawn = spawns.find(spec => spec.argv.includes('--export'))
     expect(exportSpawn?.argv.slice(0, 3)).toEqual([EXECUTABLE, '--export', join(dir, 'source.dwg')])
     expect(exportSpawn?.argv[3]).toMatch(/source\.dxf$/)
@@ -314,7 +340,7 @@ describe('CAD base drawing adapter runtime', () => {
     const dir = await workDir()
     const serve = standardServe({ openResponse: { ok: false, error: 'open failed' } })
     const cases: Array<{ result: ExportResult; expected: string }> = [
-      { result: { exitCode: 3, stderr: 'export: would lose MTEXT' }, expected: '--export：export: would lose MTEXT' },
+      { result: { exitCode: 3, stderr: 'export: would lose MTEXT' }, expected: '--export 退出码 3：export: would lose MTEXT' },
       { result: { exitCode: 1 }, expected: '--export 退出码 1' },
       { result: { exitCode: 0, write: 'empty' }, expected: '--export 未写出非空 DXF' },
       { result: { exitCode: 0, write: 'none' }, expected: '--export 产物不可读' },
@@ -497,6 +523,9 @@ describe('CAD base drawing adapter runtime', () => {
     expect(findOpenCadStudio(EXECUTABLE)).toBe(EXECUTABLE)
     expect(findOpenCadStudio('/definitely/missing/OpenCADStudio')).toBeUndefined()
     expect(() => findOpenCadStudio()).not.toThrow()
+    vi.stubEnv('DSH_OPEN_CAD_STUDIO', EXECUTABLE)
+    expect(findOpenCadStudio()).toBe(EXECUTABLE)
+    expect(findOpenCadStudio('/definitely/missing/OpenCADStudio')).toBeUndefined()
     const dir = await workDir()
     const outcome = await run(
       fakeSubprocess().spawner,
@@ -650,5 +679,145 @@ describe('CAD base drawing adapter runtime edge cases', () => {
     const outcome = await run(spawner, dir)
     expect(outcome).toMatchObject({ ok: false, code: 'render_failed' })
     if (!outcome.ok) expect(outcome.error).toContain('意外结束')
+  })
+})
+
+
+describe('CAD base drawing adapter runtime review fixes', () => {
+  it('handles a rejected done promise when the handle exposes no pipes', async () => {
+    const dir = await workDir()
+    const { spawner } = fakeSubprocess({ omitPipes: true, serveDoneRejectsImmediately: true, serve: standardServe() })
+    const outcome = await run(spawner, dir)
+    expect(outcome).toMatchObject({ ok: false, code: 'render_failed' })
+    if (!outcome.ok) expect(outcome.error).toContain('未提供可用 stdin/stdout 管道')
+  })
+
+  it('classifies an immediate serve.done rejection as a startup failure', async () => {
+    const dir = await workDir()
+    const { spawner, terminations } = fakeSubprocess({ serveDoneRejectsImmediately: true, serve: standardServe() })
+    const outcome = await run(spawner, dir, {}, { executable: EXECUTABLE, renderTimeoutMs: 5_000 })
+    expect(outcome).toMatchObject({ ok: false, code: 'render_failed' })
+    if (!outcome.ok) expect(outcome.error).toContain('启动或运行失败：spawn exploded')
+    expect(terminations.count).toBeGreaterThanOrEqual(1)
+  })
+
+  it('reports export timeout and caller abort instead of an export exit code', async () => {
+    const dir = await workDir()
+    const serve = standardServe({ openResponse: { ok: false, error: 'open failed' } })
+    const timed = fakeSubprocess({ serve, export: () => ({ exitCode: null, hang: true }) })
+    const timeoutOutcome = await run(timed.spawner, dir, {}, { executable: EXECUTABLE, renderTimeoutMs: 30 })
+    expect(timeoutOutcome).toEqual({ ok: false, code: 'render_failed', error: 'OpenCADStudio 底图适配超时' })
+
+    const controller = new AbortController()
+    const aborted = fakeSubprocess({ serve, export: () => ({ exitCode: null, hang: true }) })
+    setTimeout(() => { controller.abort() }, 15)
+    const abortOutcome = await run(aborted.spawner, dir, { signal: controller.signal })
+    expect(abortOutcome).toMatchObject({ ok: false, code: 'aborted' })
+    if (!abortOutcome.ok) expect(abortOutcome.error).toContain('被调用方取消')
+  })
+
+  it('validates configuration before probing the executable', async () => {
+    const dir = await workDir()
+    const { spawner } = fakeSubprocess({ serve: standardServe() })
+    const outcome = await run(spawner, dir, { config: { windowPaddingRatio: 0 } }, {
+      executable: '/definitely/missing/OpenCADStudio',
+      renderTimeoutMs: 1_000,
+    })
+    expect(outcome).toMatchObject({ ok: false, code: 'render_failed' })
+    if (!outcome.ok) expect(outcome.error).toContain('windowPaddingRatio')
+  })
+
+  it('normalizes non-integer pages and non-positive page sizes from the plot response', async () => {
+    const dir = await workDir()
+    const base = standardServe()
+    const { spawner } = fakeSubprocess({
+      serve: (request, ctx) => {
+        if (request['protocol'] === 1 && request['op'] === 'plot') {
+          writeFileSync(String(request['path']), OUTLINED_SVG)
+          ctx.raw('{"ok":true,"result":{"pages":1e999,"page_sizes":[[297,210],[-1,2],[0,0],"x"]}}')
+          return
+        }
+        base(request, ctx)
+      },
+    })
+    const outcome = await run(spawner, dir)
+    expect(outcome).toMatchObject({ ok: true, pages: 0, pageSizesMm: [[297, 210]] })
+  })
+
+  it('never validates a stale pre-existing target and cleans up staging files', async () => {
+    const dir = await workDir()
+    const target = join(dir, 'out.svg')
+    writeFileSync(target, 'OLD')
+    const { spawner, terminations } = fakeSubprocess({
+      serve: standardServe({ outputContent: '<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210"><text x="10" y="10">旧</text></svg>' }),
+    })
+    const outcome = await run(spawner, dir)
+    expect(outcome).toMatchObject({ ok: false, code: 'output_invalid' })
+    expect(readFileSync(target, 'utf8')).toBe('OLD')
+    expect(readdirSync(dir).filter(name => name.includes('.tmp'))).toEqual([])
+    expect(terminations.count).toBeGreaterThanOrEqual(1)
+  })
+
+  it('rejects SVG outputs over the size cap before reading them', async () => {
+    const dir = await workDir()
+    const base = standardServe()
+    const { spawner } = fakeSubprocess({
+      serve: (request, ctx) => {
+        if (request['protocol'] === 1 && request['op'] === 'plot') {
+          const path = String(request['path'])
+          writeFileSync(path, '')
+          truncateSync(path, MAX_PLOT_SVG_BYTES + 1)
+          ctx.respond({ ok: true, result: { path, pages: 1, page_sizes: [[297, 210]] } })
+          return
+        }
+        base(request, ctx)
+      },
+    })
+    const outcome = await run(spawner, dir)
+    expect(outcome).toMatchObject({ ok: false, code: 'output_invalid' })
+    if (!outcome.ok) expect(outcome.error).toContain('SVG 超过大小上限')
+  })
+
+  it('drops a partial line at timeout and ends on an oversized unterminated line', async () => {
+    const dir = await workDir()
+    const base = standardServe()
+    const partial = fakeSubprocess({
+      serve: (request, ctx) => {
+        if (request['op'] === 'open') {
+          ctx.write('{"ok":')
+          return
+        }
+        base(request, ctx)
+      },
+    })
+    const timedOut = await run(partial.spawner, dir, {}, { executable: EXECUTABLE, renderTimeoutMs: 30 })
+    expect(timedOut).toMatchObject({ ok: false, code: 'render_failed' })
+    if (!timedOut.ok) {
+      expect(timedOut.error).toContain('超时')
+      expect(timedOut.error).not.toContain('非 JSON')
+    }
+
+    const huge = fakeSubprocess({
+      serve: (request, ctx) => {
+        if (request['op'] === 'open') {
+          ctx.write('x'.repeat(MAX_PLOT_RESPONSE_BYTES + 1))
+          ctx.end()
+          return
+        }
+        base(request, ctx)
+      },
+    })
+    const overflow = await run(huge.spawner, dir)
+    expect(overflow).toMatchObject({ ok: false, code: 'render_failed' })
+    if (!overflow.ok) expect(overflow.error).toContain('意外结束')
+  })
+
+  it('reports output directory creation failures', async () => {
+    const dir = await workDir()
+    writeFileSync(join(dir, 'blocker'), 'x')
+    const { spawner } = fakeSubprocess({ serve: standardServe() })
+    const outcome = await run(spawner, dir, { outputPath: join(dir, 'blocker', 'out.svg') })
+    expect(outcome).toMatchObject({ ok: false, code: 'render_failed' })
+    if (!outcome.ok) expect(outcome.error).toContain('输出目录不可用')
   })
 })

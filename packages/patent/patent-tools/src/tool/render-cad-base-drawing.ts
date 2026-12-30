@@ -9,7 +9,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/render-cad-base-drawing
  */
 
-import { mkdir, stat } from 'node:fs/promises'
+import { lstat, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -29,6 +29,9 @@ const INSTALL_MESSAGE = '底图出图需要本机安装 OpenCADStudio（https://
 
 /** 宿主未挂载 subprocess 服务时的引导文案。 */
 const SUBPROCESS_MESSAGE = '底图出图需要 subprocess 服务（宿主未挂载 @deepseek-ai/dsh-subprocess），无法调用 OpenCADStudio。'
+
+/** 部署未开启底图出图时的引导文案。 */
+const DISABLED_MESSAGE = '底图出图未启用：请在部署配置中设置 Config.cadBaseDrawingEnabled: true 后重试。'
 
 /** Input for the render_cad_base_drawing tool. */
 export type RenderCadBaseDrawingInput = {
@@ -79,6 +82,8 @@ export type RenderCadBaseDrawingOutput = {
 
 /** Injected dependencies for render_cad_base_drawing. */
 export type RenderCadBaseDrawingDeps = {
+  /** 是否启用底图出图（Config.cadBaseDrawingEnabled）；缺省或 false 时按 setup_required 失败。 */
+  enabled?: boolean
   /** 相对路径基准；装配层通常用 resolveCwd 逐调用解析。 */
   resolveCwd?: ToolCwdResolver
   /** 工作区根；给出时输出路径必须留在其中。 */
@@ -148,6 +153,24 @@ function aborted(): PatentToolError {
   return new PatentToolError('tool_aborted', `${TOOL} aborted`, { tool: TOOL })
 }
 
+/**
+ * 拒绝指向符号链接的输出目标：悬空链接会让写出穿过链接落到工作区外，`resolveConfinedPath`
+ * 的 realpath 检查对不存在的最终组件无法识别。
+ * @param target - 已解析并限制在工作区内的输出绝对路径。
+ * @param label - 报错中的参数名。
+ */
+async function rejectSymlinkTarget(target: string, label: string): Promise<void> {
+  let info
+  try {
+    info = await lstat(target)
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : /* v8 ignore next -- fs lstat 抛出的均为带 code 的 Error */ undefined
+    if (code === 'ENOENT' || code === 'ENOTDIR') return
+    throw inputError(`${label} 不可访问：${target}（${errorMessage(error)}）`)
+  }
+  if (info.isSymbolicLink()) throw inputError(`${label} 不能是符号链接：${target}`)
+}
+
 const CHECK_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -161,11 +184,10 @@ const CHECK_SCHEMA = {
 const DESCRIPTION = [
   '把客户 DWG/DXF 底图经本机 OpenCADStudio 渲染为说明书附图页面（SVG 或 PDF）。默认输出到源文件同目录 <stem>.figure.svg；output_path 以 .svg 或 .pdf 结尾决定格式，相对路径按当前工作目录解析并限制在工作区内（源在工作区外时必须显式给出）。',
   '',
-  '出图固定使用 A4 横向、绘图范围每边外扩（默认 5%）产生页边距、居中适配与 monochrome.ctb 黑白打印样式；SVG 默认文字转曲，不依赖查看器字体。纸张、打印样式与外扩比例由部署配置覆盖。出图后会校验 SVG（无 <text>、无栅格图、仅黑白、墨迹不越页且有留白）或 PDF 文件头，校验不通过按失败返回。',
+  '默认使用 A4 横向、绘图范围每边外扩 5% 产生页边距、居中适配与 monochrome.ctb 黑白打印样式，SVG 文字转曲；纸张、打印样式与外扩比例可由部署配置调整。出图后会校验 SVG（无 <text>、无栅格图、仅黑白、墨迹不越页且有留白）或 PDF 文件头，校验不通过按失败返回。',
   '',
-  '需要宿主 subprocess 服务与本机 OpenCADStudio；缺失时返回 setup_required 并给出安装/配置指引。个别 AC1032 文件 --serve 打不开时会自动经 --export 导临时 DXF 回退出图，并在 used_dxf_fallback 与 warnings 中说明；回退导出不启用有损转换。PDF 仅校验文件头，文字越页与中文完整性请用 pdftotext 复核。',
+  '需要启用宿主子进程能力并安装本机 OpenCADStudio；未启用或缺失时返回 setup_required 并给出配置/安装指引。底图无法直接打开时会自动转换为临时 DXF 后重试出图，并在 used_dxf_fallback 与 warnings 中说明；转换不启用有损模式。PDF 仅校验文件头，文字越页与中文完整性请用 pdftotext 复核。',
 ].join('\n')
-
 /**
  * Build the `render_cad_base_drawing` tool over the injected subprocess service and adapter runtime.
  * @param deps - workspace root, subprocess accessor, OpenCADStudio executable/timeout and plot config overrides.
@@ -216,20 +238,17 @@ export function createRenderCadBaseDrawingTool(deps: RenderCadBaseDrawingDeps): 
       },
     },
     async execute(args, exec: ToolRunContext) {
+      if (deps.enabled !== true) {
+        throw new PatentToolError('setup_required', DISABLED_MESSAGE, { tool: TOOL })
+      }
       const cwd = await callCwd(deps, exec)
       const root = deps.workspaceRoot ?? cwd
       const source = await resolveSourcePath(args.source_path, cwd)
       const outputAbs = resolveOutputPath(args, source.absolutePath, cwd, root)
+      await rejectSymlinkTarget(outputAbs, 'output_path')
       const subprocess = deps.subprocess?.()
       if (subprocess === undefined) {
         throw new PatentToolError('setup_required', SUBPROCESS_MESSAGE, { tool: TOOL })
-      }
-      try {
-        exec.signal.throwIfAborted()
-        await mkdir(dirname(outputAbs), { recursive: true })
-      } catch (error) {
-        if (exec.signal.aborted) throw aborted()
-        throw new PatentToolError('tool_execution_failed', `底图出图输出目录不可用：${errorMessage(error)}`, { tool: TOOL })
       }
       const outcome = await renderCadBaseDrawingPlot(subprocess, {
         sourcePath: source.absolutePath,
@@ -246,7 +265,7 @@ export function createRenderCadBaseDrawingTool(deps: RenderCadBaseDrawingDeps): 
           throw new PatentToolError('setup_required', INSTALL_MESSAGE, { tool: TOOL })
         }
         if (outcome.code === 'output_invalid') {
-          throw new PatentToolError('tool_execution_failed', `底图出图后置校验未通过：${outcome.error}`, { tool: TOOL })
+          throw new PatentToolError('tool_execution_failed', outcome.error, { tool: TOOL })
         }
         throw new PatentToolError('tool_execution_failed', `底图出图失败：${outcome.error}`, { tool: TOOL })
       }

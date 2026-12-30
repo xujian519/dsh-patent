@@ -9,8 +9,9 @@
  * - `text_as_outlines: true`（仅 SVG）：默认 SVG 文本带请求字体名，渲染依赖主机字体，且本机
  *   Inkscape 1.4.4 导出含 `<text>` 的 SVG 为损坏 PDF；转曲后无字体依赖且导出 PDF 有效。
  *
- * 出图后的验收（宿主侧执行）：文字 bbox 不越页、四边留白达到目标值、SVG 无 `<text>`、
- * 颜色仅黑/白、PDF 路径用 `pdftotext` 核对中文齐全（见 `DEFAULT_CAD_BASE_DRAWING_PLOT_CONFIG`）。
+ * 出图后的验收（宿主侧执行）：SVG 检查无 `<text>`、无 `<image>`、颜色仅黑/白、墨迹不越出画布
+ * 且四边留白大于容差；PDF 只检查 `%PDF-` 文件头，文字越页与中文完整性由宿主按需用
+ * `pdftotext` 复核（本模块不解析 PDF）。
  * @module @deepseek-ai/dsh-patent-tools/figure/cad-base-drawing-adapter
  */
 
@@ -37,7 +38,7 @@ export type CadBaseDrawingPlotConfig = {
   readonly plotStyle: string
   /** SVG 输出是否把文字转为字形轮廓；默认 `true`，PDF 输出忽略该值。 */
   readonly textAsOutlines: boolean
-  /** 绘图范围每边外扩比例，作为页边距来源；默认 `0.05`（实测 A4 下约 9–13mm 留白）。 */
+  /** 绘图范围每边外扩比例（大于 0 且不大于 1），作为页边距来源；默认 `0.05`（实测 A4 下约 9–13mm 留白）。 */
   readonly windowPaddingRatio: number
 }
 
@@ -116,8 +117,8 @@ export function resolveCadBaseDrawingPlotConfig(
   if (resolved.layout.trim() === '') throw invalid('底图出图配置 layout 不能为空')
   if (resolved.paper.trim() === '') throw invalid('底图出图配置 paper 不能为空')
   if (resolved.plotStyle.trim() === '') throw invalid('底图出图配置 plotStyle 不能为空')
-  if (!finite(resolved.windowPaddingRatio) || resolved.windowPaddingRatio < 0 || resolved.windowPaddingRatio > 1) {
-    throw invalid('底图出图配置 windowPaddingRatio 必须在 0 与 1 之间')
+  if (!finite(resolved.windowPaddingRatio) || resolved.windowPaddingRatio <= 0 || resolved.windowPaddingRatio > 1) {
+    throw invalid('底图出图配置 windowPaddingRatio 必须大于 0 且不大于 1')
   }
   return resolved
 }
@@ -128,19 +129,21 @@ export function resolveCadBaseDrawingPlotConfig(
  * 外扩量按各轴跨度乘 `paddingRatio` 计算；配合 `fit: true` 时，留白会随之缩放进纸张，
  * 从而避免图形/文字贴纸边被裁。
  * @param bounds - 原始绘图范围 `[xMin, yMin, xMax, yMax]`。
- * @param paddingRatio - 每边外扩比例（0 表示不外扩）。
+ * @param paddingRatio - 每边外扩比例（必须大于 0 且不大于 1）。
  * @returns 外扩后的窗口 `[xMin, yMin, xMax, yMax]`。
  */
 export function paddedPlotWindow(bounds: PlotBounds, paddingRatio: number): PlotBounds {
   const [xMin, yMin, xMax, yMax] = bounds
   if (![xMin, yMin, xMax, yMax].every(finite)) throw invalid('绘图范围必须全部为有限数值')
   if (xMax <= xMin || yMax <= yMin) throw invalid('绘图范围必须满足 xMax > xMin 且 yMax > yMin')
-  if (!finite(paddingRatio) || paddingRatio < 0 || paddingRatio > 1) {
-    throw invalid('windowPaddingRatio 必须在 0 与 1 之间')
+  if (!finite(paddingRatio) || paddingRatio <= 0 || paddingRatio > 1) {
+    throw invalid('windowPaddingRatio 必须大于 0 且不大于 1')
   }
   const padX = (xMax - xMin) * paddingRatio
   const padY = (yMax - yMin) * paddingRatio
-  return [xMin - padX, yMin - padY, xMax + padX, yMax + padY]
+  const window: PlotBounds = [xMin - padX, yMin - padY, xMax + padX, yMax + padY]
+  if (!window.every(finite)) throw invalid('外扩后的绘图范围超出有限数值范围')
+  return window
 }
 
 /**
@@ -208,20 +211,26 @@ export type CadBaseDrawingPlotOutputInspection = {
 }
 
 /** 后置校验允许读取的 SVG 上限（字节）；防止对异常巨大的产物做全量解析。 */
-const MAX_PLOT_SVG_BYTES = 64 * 1024 * 1024
+export const MAX_PLOT_SVG_BYTES = 64 * 1024 * 1024
 
 /** 留白与越界的量测容差（毫米）。 */
 const PAGE_MARGIN_TOLERANCE_MM = 0.05
 
-/** 允许出现的描边/填充颜色：黑、白与无色（none/transparent 之外仅接受黑白写法）。 */
+/** 允许出现的描边/填充颜色：黑、白、无色及继承色；先按小写去空白归一化后比较。 */
 const ALLOWED_PAINTS: ReadonlySet<string> = new Set([
   'none',
+  'transparent',
+  'currentcolor',
   '#000',
   '#000000',
   'black',
   '#fff',
   '#ffffff',
   'white',
+  'rgb(0,0,0)',
+  'rgb(255,255,255)',
+  'rgba(0,0,0,1)',
+  'rgba(255,255,255,1)',
 ])
 
 /** PDF 文件头 `%PDF-` 的字节。 */
@@ -232,12 +241,39 @@ function countElements(source: string, names: string): number {
   return matches === null ? 0 : matches.length
 }
 
+function normalizePaint(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, '')
+}
+
+/**
+ * 收集非黑白的绘制颜色：检查 `fill`/`stroke` 属性、`style` 属性里的声明与 `<style>` 块中的规则。
+ * 属性名须在空白之后（避免把 `data-fill`、带命名空间前缀的属性当成绘制颜色）。
+ */
 function disallowedPaints(source: string): readonly string[] {
   const disallowed = new Set<string>()
-  const pattern = /\b(?:fill|stroke)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
-  for (const match of source.matchAll(pattern)) {
-    const paint = ((match[1] ?? match[2]) as string).trim().toLowerCase()
+  const record = (raw: string): void => {
+    const paint = normalizePaint(raw)
     if (!ALLOWED_PAINTS.has(paint)) disallowed.add(paint)
+  }
+  const attribute = /(?<=\s)(?:fill|stroke)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
+  for (const match of source.matchAll(attribute)) {
+    record(String(match[1] ?? match[2]))
+  }
+  const styleAttribute = /(?<=\s)style\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
+  for (const match of source.matchAll(styleAttribute)) {
+    const style = String(match[1] ?? match[2])
+    for (const declaration of style.split(';')) {
+      const property = /^\s*(?:fill|stroke)\s*:\s*(.+?)\s*$/i.exec(declaration)
+      if (property?.[1] !== undefined) record(property[1].replace(/\s*!important\s*$/i, ''))
+    }
+  }
+  const styleBlock = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  for (const block of source.matchAll(styleBlock)) {
+    const css = String(block[1])
+    const declaration = /(?:^|[;{])\s*(?:fill|stroke)\s*:\s*([^;}]+)/gi
+    for (const match of css.matchAll(declaration)) {
+      record(String(match[1]))
+    }
   }
   return [...disallowed].sort()
 }
@@ -253,12 +289,25 @@ function inkBoundsOf(svg: string): InkBoundsResult {
     return { error: error instanceof Error ? error.message : /* v8 ignore next -- assertSafeSvg 只抛 SvgAnnotateError */ String(error) }
   }
   const scan = scanSvg(svg, { curveToleranceMm: RENDER_CURVE_TOLERANCE_MM })
+  if (scan.unmeasured.length > 0) {
+    return { error: `含未量测的 SVG 内容：${scan.unmeasured.slice(0, 3).join('；')}` }
+  }
   // 白填充且不描边的图元是背景遮挡（OpenCADStudio 在 SVG 首部铺一张整页白底），
-  // 不算墨迹；其余描边或非遮挡填充都参与落版范围量测。
-  const points = scan.shapes
-    .filter(shape => shape.stroked || !shape.occludes)
-    .flatMap(shape => shape.subpaths.flatMap(subpath => subpath.points))
-  return points.length === 0 ? {} : { bounds: polyBounds(points) }
+  // 不算墨迹；其余描边或非遮挡填充都参与落版范围量测。描边以中心线量测，再向四周
+  // 外扩最大描边半宽，避免粗线把墨迹推出画布或压掉留白却被判通过。
+  const visible = scan.shapes.filter(shape => shape.stroked || !shape.occludes)
+  const points = visible.flatMap(shape => shape.subpaths.flatMap(subpath => subpath.points))
+  if (points.length === 0) return {}
+  const bounds = polyBounds(points)
+  const halfStroke = scan.shapes.reduce((max, shape) => shape.stroked ? Math.max(max, shape.strokeWidthMm / 2) : max, 0)
+  return {
+    bounds: {
+      minX: bounds.minX - halfStroke,
+      minY: bounds.minY - halfStroke,
+      maxX: bounds.maxX + halfStroke,
+      maxY: bounds.maxY + halfStroke,
+    },
+  }
 }
 
 function toNumber(value: number): number {
@@ -293,7 +342,7 @@ export function inspectCadBaseDrawingPlotSvg(svg: string): CadBaseDrawingPlotOut
       detail: paints.length === 0 ? '颜色仅黑/白/无色' : `含非黑白颜色：${paints.join(', ')}`,
     },
   ]
-  const openTag = /<svg\b[^>]*>/i.exec(svg)?.[0]
+  const openTag = /<svg\b[^>]*>/i.exec(body)?.[0]
   const viewport = openTag === undefined ? undefined : resolveSvgViewport(openTag)
   const widthMm = viewport?.widthMm
   const heightMm = viewport?.heightMm

@@ -42,7 +42,12 @@ function pipeSubprocess(): SubprocessSpawner {
       const stdout = stdoutMode === 'pipe' ? child.stdout : undefined
       if (stdout === undefined) child.stdout.resume()
       if (stdoutMode === 'pipe') child.stderr.resume()
-      const abort = (): void => { child.kill('SIGTERM') }
+      const abort = (): void => {
+        child.kill('SIGTERM')
+        const killTimer = setTimeout(() => { child.kill('SIGKILL') }, 3_000)
+        killTimer.unref()
+        child.once('close', () => { clearTimeout(killTimer) })
+      }
       if (spec.signal?.aborted === true) abort()
       else spec.signal?.addEventListener('abort', abort, { once: true })
       return {
@@ -86,7 +91,7 @@ describe.skipIf(!hasOpenCadStudio)('real OpenCADStudio base drawing adapter (nee
     const outcome = await renderCadBaseDrawingPlot(
       pipeSubprocess(),
       { sourcePath: sourceDxf, outputPath },
-      { renderTimeoutMs: 60_000 },
+      { renderTimeoutMs: 20_000 },
     )
     expect(outcome).toMatchObject({ ok: true, path: outputPath, usedDxfFallback: false })
     if (!outcome.ok) return
@@ -94,19 +99,19 @@ describe.skipIf(!hasOpenCadStudio)('real OpenCADStudio base drawing adapter (nee
     expect(outcome.pages).toBeGreaterThanOrEqual(1)
     expect(outcome.checks.every(check => check.ok)).toBe(true)
     expect(outcome.checks.map(check => check.name)).toContain('svg-text-outlined')
-  })
+  }, 60_000)
 
   it('renders the DXF to a PDF with a valid header', async () => {
     const outputPath = join(outDir, 'out.pdf')
     const outcome = await renderCadBaseDrawingPlot(
       pipeSubprocess(),
       { sourcePath: sourceDxf, outputPath },
-      { renderTimeoutMs: 60_000 },
+      { renderTimeoutMs: 20_000 },
     )
     expect(outcome).toMatchObject({ ok: true, path: outputPath })
     if (!outcome.ok) return
     expect(outcome.checks).toEqual([
       expect.objectContaining({ name: 'pdf-signature', ok: true }),
     ])
-  })
+  }, 60_000)
 })

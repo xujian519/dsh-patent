@@ -215,6 +215,7 @@ export function patentToolDeclarations(config: Config): readonly ManagedToolDecl
     denied('add_patent_figure_references', '直接改写 SVG 文件，未接入受管案件作用域', 'write'),
     denied('assemble_patent_figures', '直接写拼版输出文件，未接入受管案件作用域', 'write'),
     denied('preview_patent_figure', '写预览文件并调用图像模型，未接入受管案件作用域', 'write'),
+    denied('render_cad_base_drawing', '写底图出图输出并调用外部 OpenCADStudio 进程，未接入受管案件作用域', 'write'),
     denied('build_pdir_figure_artifact', '旧路径直接写 PDIR 制品到案卷目录，未接入受管作用域', 'write'),
     denied('analyze_patent_figure', '图像模型调用与落盘未接入受管案件作用域', 'write'),
     denied('claim_chart_build', '模型分析与旧案卷路径读写未接入受管案件作用域', 'write'),

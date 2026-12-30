@@ -9172,9 +9172,9 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 把客户 DWG/DXF 底图经本机 OpenCADStudio 渲染为说明书附图页面（SVG 或 PDF）。默认输出到源文件同目录 &lt;stem&gt;.figure.svg；output_path 以 .svg 或 .pdf 结尾决定格式，相对路径按当前工作目录解析并限制在工作区内（源在工作区外时必须显式给出）。
 
-出图固定使用 A4 横向、绘图范围每边外扩（默认 5%）产生页边距、居中适配与 monochrome.ctb 黑白打印样式；SVG 默认文字转曲，不依赖查看器字体。纸张、打印样式与外扩比例由部署配置覆盖。出图后会校验 SVG（无 &lt;text&gt;、无栅格图、仅黑白、墨迹不越页且有留白）或 PDF 文件头，校验不通过按失败返回。
+默认使用 A4 横向、绘图范围每边外扩 5% 产生页边距、居中适配与 monochrome.ctb 黑白打印样式，SVG 文字转曲；纸张、打印样式与外扩比例可由部署配置调整。出图后会校验 SVG（无 &lt;text&gt;、无栅格图、仅黑白、墨迹不越页且有留白）或 PDF 文件头，校验不通过按失败返回。
 
-需要宿主 subprocess 服务与本机 OpenCADStudio；缺失时返回 setup_required 并给出安装/配置指引。个别 AC1032 文件 --serve 打不开时会自动经 --export 导临时 DXF 回退出图，并在 used_dxf_fallback 与 warnings 中说明；回退导出不启用有损转换。PDF 仅校验文件头，文字越页与中文完整性请用 pdftotext 复核。
+需要启用宿主子进程能力并安装本机 OpenCADStudio；未启用或缺失时返回 setup_required 并给出配置/安装指引。底图无法直接打开时会自动转换为临时 DXF 后重试出图，并在 used_dxf_fallback 与 warnings 中说明；转换不启用有损模式。PDF 仅校验文件头，文字越页与中文完整性请用 pdftotext 复核。
 
 ```json
 {

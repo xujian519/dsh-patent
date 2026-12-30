@@ -8,25 +8,27 @@
  * 2. `{op:"open", path}` → 失败且源为 `.dwg`/`.dwt` 时先 `--export` 到临时 `.dxf` 再 open；
  * 3. `{op:"audit"}` 取 `bounds.min/max` 与 `document_id`；
  * 4. 按默认配置构造 `plot` 协议请求（`area:"window"` + 外扩窗口 + `monochrome.ctb` + SVG 转曲）；
- * 5. 关闭会话、清理临时目录，再读产物做后置校验。
+ * 5. 关闭会话后校验暂存产物，校验通过再原子替换到目标路径；退出时清理临时目录。
  *
- * `--serve` 打开个别 AC1032 文件时会报 `Parse error: Ignored a record of unused DWG object type ...`
- * 而同一文件 `--export` 可正常导出（实测 `复合绝缘子/说明书附图_recover.dwg` 两步均成立），
- * 故回退只对 `.dwg`/`.dwt` 生效；回退导出同样不带 `--allow-lossy`，有损转换仍会明确失败。
+ * `--serve` 打开个别 DWG 文件时会报 `Parse error: Ignored a record of unused DWG object type ...`
+ * 而同一文件 `--export` 可正常导出，故回退只对 `.dwg`/`.dwt` 生效；回退导出同样不带
+ * `--allow-lossy`，有损转换仍会明确失败。
  * @module @deepseek-ai/dsh-patent-tools/figure/cad-base-drawing-adapter-runtime
  */
 
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
-import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
+import type { SubprocessHandle, SubprocessOutcome } from '@deepseek-ai/dsh-subprocess'
 import { startSpawnDeadline } from '@deepseek-ai/dsh-patent-core'
 import type { SpawnDeadline } from '@deepseek-ai/dsh-patent-core'
 import {
   buildCadBaseDrawingPlotRequest,
   inspectCadBaseDrawingPlotPdf,
   inspectCadBaseDrawingPlotSvg,
+  MAX_PLOT_SVG_BYTES,
   resolveCadBaseDrawingPlotConfig,
 } from './cad-base-drawing-adapter.ts'
 import type {
@@ -35,11 +37,19 @@ import type {
   OpenCadStudioPlotRequest,
   PlotBounds,
 } from './cad-base-drawing-adapter.ts'
-import { describeRenderThrow, findExecutable, quietStdio, renderStderr } from './subprocess-render.ts'
+import {
+  MAX_OUTPUT_BYTES,
+  SPAWN_GRACE_MS,
+  describeRenderFailure,
+  describeRenderThrow,
+  findExecutable,
+  quietStdio,
+  renderStderr,
+} from './subprocess-render.ts'
 import type { SubprocessSpawner } from './subprocess-render.ts'
 
 /** 各平台常见 OpenCADStudio 可执行路径。 */
-export const OPEN_CAD_STUDIO_CANDIDATES: readonly string[] = [
+const OPEN_CAD_STUDIO_CANDIDATES: readonly string[] = [
   '/Applications/OpenCADStudio.app/Contents/MacOS/OpenCADStudio',
   '/usr/local/bin/OpenCADStudio',
   '/usr/bin/OpenCADStudio',
@@ -54,11 +64,8 @@ const OPEN_CAD_STUDIO_ENV = 'DSH_OPEN_CAD_STUDIO'
 /** 默认单次适配超时（毫秒）：覆盖整个 `--serve` 会话与回退导出。 */
 export const DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS = 120_000
 
-/** 子进程 SIGTERM → SIGKILL 宽限（与 subprocess-render 一致）。 */
-const SPAWN_GRACE_MS = 3_000
-
-/** 单流输出收集上限（字节）。 */
-const STREAM_MAX_BYTES = 100_000
+/** 单行 stdout 响应上限（字节）：OpenCADStudio 的 `plot` 响应携带完整 state（实测约 2 MB）。 */
+export const MAX_PLOT_RESPONSE_BYTES = 16 * 1024 * 1024
 
 /** 适配器运行时错误码。 */
 export type CadBaseDrawingAdapterErrorCode = 'not_installed' | 'render_failed' | 'aborted' | 'output_invalid'
@@ -131,6 +138,10 @@ function failure(code: CadBaseDrawingAdapterErrorCode, error: string): CadBaseDr
   return { ok: false, code, error }
 }
 
+function signalAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true
+}
+
 function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -147,6 +158,8 @@ function numericPair(value: unknown): readonly [number, number] | undefined {
 /** 按行读取子进程 stdout；遇到结束、错误或期限中止时返回 null。 */
 type LineReader = {
   next(): Promise<string | null>
+  /** 立即结束读取并唤醒挂起调用（子进程启动/运行失败时由拒绝处理调用）。 */
+  close(): void
   dispose(): void
 }
 
@@ -163,11 +176,12 @@ function createLineReader(stream: Readable, signal: AbortSignal): LineReader {
   const end = (): void => {
     if (ended) return
     ended = true
-    if (buffer.trim() !== '') {
+    // 期限/取消中止时丢弃未以换行结束的半截行，避免把中断的响应误报为“非 JSON 行”。
+    if (!signal.aborted && buffer.trim() !== '') {
       const last = buffer.trim()
-      buffer = ''
       deliver(last)
     }
+    buffer = ''
     for (let waiter = waiters.shift(); waiter !== undefined; waiter = waiters.shift()) waiter(null)
   }
   const onData = (chunk: string): void => {
@@ -178,6 +192,10 @@ function createLineReader(stream: Readable, signal: AbortSignal): LineReader {
       buffer = buffer.slice(newline + 1)
       if (line !== '') deliver(line)
       newline = buffer.indexOf('\n')
+    }
+    if (buffer.length > MAX_PLOT_RESPONSE_BYTES) {
+      buffer = ''
+      end()
     }
   }
   stream.setEncoding('utf8')
@@ -194,6 +212,7 @@ function createLineReader(stream: Readable, signal: AbortSignal): LineReader {
       if (ended) return Promise.resolve(null)
       return new Promise((resolve) => { waiters.push(resolve) })
     },
+    close(): void { end() },
     dispose(): void {
       signal.removeEventListener('abort', end)
       stream.off('data', onData)
@@ -234,10 +253,13 @@ async function readResponse(reader: LineReader): Promise<ResponseRead> {
 /** 一次请求的结果：JSON 对象或已分类失败。 */
 type Asked = { readonly value: JsonObject } | { readonly failure: CadBaseDrawingRenderOutcome }
 
+/** 子进程句柄 `done` 的结算结果：退出事实或启动/提供方失败。 */
+type ServeDone = { readonly ok: true; readonly outcome: SubprocessOutcome } | { readonly ok: false; readonly error: unknown }
+
 /** 就绪横幅之后的行协议会话：`ask` 发一行请求并读一行响应。 */
 type ServeProtocol = {
   readonly ask: (payload: unknown, step: string) => Promise<Asked>
-  readonly ended: (step: string) => CadBaseDrawingRenderOutcome
+  readonly ended: (step: string) => Promise<CadBaseDrawingRenderOutcome>
 }
 
 function createServeProtocol(
@@ -246,10 +268,18 @@ function createServeProtocol(
   reader: LineReader,
   deadline: SpawnDeadline,
   signal: AbortSignal | undefined,
+  serverDone: Promise<ServeDone>,
 ): ServeProtocol {
-  const ended = (step: string): CadBaseDrawingRenderOutcome => {
+  const ended = async (step: string): Promise<CadBaseDrawingRenderOutcome> => {
     if (deadline.timedOut()) return failure('render_failed', `OpenCADStudio --serve 在${step}超时`)
     if (signal?.aborted === true) return failure('aborted', 'OpenCADStudio 底图适配被调用方取消')
+    const result = await serverDone
+    if (!result.ok) {
+      const reason = result.error instanceof Error
+        ? result.error.message
+        : /* v8 ignore next -- provider 拒绝值均为 Error */ String(result.error)
+      return failure('render_failed', `OpenCADStudio --serve 启动或运行失败：${reason}`)
+    }
     const stderr = renderStderr(server)
     const suffix = stderr === '' ? '' : `：${stderr.slice(-400)}`
     return failure('render_failed', `OpenCADStudio --serve 在${step}意外结束${suffix}`)
@@ -257,7 +287,7 @@ function createServeProtocol(
   const ask = async (payload: unknown, step: string): Promise<Asked> => {
     await writeJsonLine(stdin, payload)
     const response = await readResponse(reader)
-    if (response.kind === 'ended') return { failure: ended(step) }
+    if (response.kind === 'ended') return { failure: await ended(step) }
     if (response.kind === 'invalid') {
       return { failure: failure('render_failed', `OpenCADStudio --serve 在${step}返回了非 JSON 行：${response.raw.slice(0, 200)}`) }
     }
@@ -292,12 +322,13 @@ function parseAudit(audit: JsonObject): { readonly documentId: number; readonly 
 /** 从 plot 响应取页数与纸张尺寸；字段缺失或畸形时按空值降级。 */
 function parsePlotResult(value: JsonObject): { readonly pages: number; readonly pageSizesMm: readonly (readonly [number, number])[] } {
   const result = value['result']
-  const pages = isJsonObject(result) && typeof result['pages'] === 'number' ? result['pages'] : 0
+  const rawPages = isJsonObject(result) ? result['pages'] : undefined
+  const pages = typeof rawPages === 'number' && Number.isInteger(rawPages) && rawPages >= 0 ? rawPages : 0
   const pageSizesMm: Array<readonly [number, number]> = []
   if (isJsonObject(result) && Array.isArray(result['page_sizes'])) {
     for (const entry of result['page_sizes']) {
       const pair = numericPair(entry)
-      if (pair !== undefined) pageSizesMm.push(pair)
+      if (pair !== undefined && pair[0] > 0 && pair[1] > 0) pageSizesMm.push(pair)
     }
   }
   return { pages, pageSizesMm }
@@ -307,13 +338,17 @@ type ConfirmPlotOutput =
   | { readonly ok: true; readonly checks: readonly CadBaseDrawingPlotCheck[] }
   | { readonly ok: false; readonly error: CadBaseDrawingRenderOutcome }
 
-/** 校验出图产物存在、非空并通过后置校验。 */
-async function confirmPlotOutput(path: string): Promise<ConfirmPlotOutput> {
+/** 校验暂存产物存在、未超大小上限、非空并通过后置校验；`label` 用于面向调用方的报错路径。 */
+async function confirmPlotOutput(path: string, label: string): Promise<ConfirmPlotOutput> {
+  let info
   try {
-    const info = await stat(path)
-    if (info.size === 0) return { ok: false, error: failure('render_failed', `OpenCADStudio 生成的输出文件为空：${path}`) }
+    info = await stat(path)
   } catch (error) {
-    return { ok: false, error: failure('render_failed', `OpenCADStudio 未生成输出文件 ${path}：${error instanceof Error ? error.message : /* v8 ignore next -- fs stat 抛出的均为 Error */ String(error)}`) }
+    return { ok: false, error: failure('render_failed', `OpenCADStudio 未生成输出文件 ${label}：${error instanceof Error ? error.message : /* v8 ignore next -- fs stat 抛出的均为 Error */ String(error)}`) }
+  }
+  if (info.size === 0) return { ok: false, error: failure('render_failed', `OpenCADStudio 生成的输出文件为空：${label}`) }
+  if (path.toLowerCase().endsWith('.svg') && info.size > MAX_PLOT_SVG_BYTES) {
+    return { ok: false, error: failure('output_invalid', `SVG 超过大小上限 ${String(MAX_PLOT_SVG_BYTES)} 字节：${label}`) }
   }
   const inspection = await inspectOutputFile(path)
   if (!inspection.ok) {
@@ -329,6 +364,7 @@ async function exportDxfFallback(
   sourcePath: string,
   dxfPath: string,
   deadline: SpawnDeadline,
+  signal: AbortSignal | undefined,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly detail: string }> {
   const handle = subprocess.spawn({
     argv: [executable, '--export', sourcePath, dxfPath],
@@ -340,7 +376,8 @@ async function exportDxfFallback(
   const outcome = await handle.done
   if (outcome.exitCode !== 0) {
     const stderr = renderStderr(handle)
-    const detail = stderr === '' ? `--export 退出码 ${String(outcome.exitCode)}` : `--export：${stderr.slice(-300)}`
+    const reason = describeRenderFailure(outcome, deadline.timedOut(), signal)
+    const detail = stderr === '' ? `--export ${reason}` : `--export ${reason}：${stderr.slice(-300)}`
     return { ok: false, detail }
   }
   try {
@@ -375,7 +412,17 @@ export async function renderCadBaseDrawingPlot(
   spec: CadBaseDrawingRenderSpec,
   options: CadBaseDrawingRenderOptions,
 ): Promise<CadBaseDrawingRenderOutcome> {
-  if (spec.signal?.aborted === true) return failure('aborted', 'OpenCADStudio 底图适配被调用方取消')
+  if (signalAborted(spec.signal)) return failure('aborted', 'OpenCADStudio 底图适配被调用方取消')
+  let config: CadBaseDrawingPlotConfig
+  try {
+    config = resolveCadBaseDrawingPlotConfig(spec.config)
+  } catch (error) {
+    return failure('render_failed', error instanceof Error ? error.message : /* v8 ignore next -- resolveCadBaseDrawingPlotConfig 只抛 PatentToolError */ String(error))
+  }
+  const extension = extname(spec.outputPath)
+  if (!/^\.(?:svg|pdf)$/i.test(extension)) {
+    return failure('render_failed', `输出路径必须以 .svg 或 .pdf 结尾：${spec.outputPath}`)
+  }
   const executable = findOpenCadStudio(options.executable)
   if (executable === undefined) {
     return failure(
@@ -386,20 +433,38 @@ export async function renderCadBaseDrawingPlot(
   const deadline = startSpawnDeadline(options.renderTimeoutMs, spec.signal)
   let serve: SubprocessHandle | undefined
   let reader: LineReader | undefined
+  let serverDone: Promise<ServeDone> | undefined
   let tempDir: string | undefined
+  let stagingPath: string | undefined
+  let renamed = false
   try {
-    resolveCadBaseDrawingPlotConfig(spec.config)
-    if (!/\.(?:svg|pdf)$/i.test(spec.outputPath)) {
-      return failure('render_failed', `输出路径必须以 .svg 或 .pdf 结尾：${spec.outputPath}`)
+    try {
+      await mkdir(dirname(spec.outputPath), { recursive: true })
+    } catch (error) {
+      return failure('render_failed', `底图出图输出目录不可用：${error instanceof Error ? error.message : /* v8 ignore next -- fs mkdir 抛出的均为 Error */ String(error)}`)
     }
+    stagingPath = join(
+      dirname(spec.outputPath),
+      `.${basename(spec.outputPath, extension)}.${randomUUID()}.tmp${extension}`,
+    )
     const server = subprocess.spawn({
       argv: [executable, '--serve'],
       cwd: dirname(executable),
-      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: STREAM_MAX_BYTES } },
+      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: MAX_OUTPUT_BYTES } },
       graceMs: SPAWN_GRACE_MS,
       signal: deadline.signal,
     })
     serve = server
+    const readerControl: { close?: () => void } = {}
+    // `done` 契约允许在 spawn/提供方失败时拒绝；立即挂上处理，避免未处理拒绝终止宿主进程。
+    const done = server.done.then(
+      (outcome): ServeDone => ({ ok: true, outcome }),
+      (error: unknown): ServeDone => {
+        readerControl.close?.()
+        return { ok: false, error }
+      },
+    )
+    serverDone = done
     const stdin = server.stdin
     const stdout = server.stdout
     if (stdin === undefined || stdout === undefined) {
@@ -409,11 +474,12 @@ export async function renderCadBaseDrawingPlot(
     stdin.on('error', (error: Error) => { void error })
     const lineReader = createLineReader(stdout, deadline.signal)
     reader = lineReader
+    readerControl.close = () => { lineReader.close() }
 
-    const { ask, ended } = createServeProtocol(server, stdin, lineReader, deadline, spec.signal)
+    const { ask, ended } = createServeProtocol(server, stdin, lineReader, deadline, spec.signal, done)
 
     const bannerRead = await readResponse(lineReader)
-    if (bannerRead.kind === 'ended') return ended('等待就绪横幅时')
+    if (bannerRead.kind === 'ended') return await ended('等待就绪横幅时')
     if (bannerRead.kind === 'invalid') {
       return failure('render_failed', `OpenCADStudio --serve 就绪横幅不是 JSON：${bannerRead.raw.slice(0, 200)}`)
     }
@@ -432,8 +498,10 @@ export async function renderCadBaseDrawingPlot(
       }
       tempDir = await mkdtemp(join(tmpdir(), 'dsh-cad-base-'))
       const dxfPath = join(tempDir, 'source.dxf')
-      const exported = await exportDxfFallback(subprocess, executable, spec.sourcePath, dxfPath, deadline)
+      const exported = await exportDxfFallback(subprocess, executable, spec.sourcePath, dxfPath, deadline, spec.signal)
       if (!exported.ok) {
+        if (deadline.timedOut()) return failure('render_failed', 'OpenCADStudio 底图适配超时')
+        if (signalAborted(spec.signal)) return failure('aborted', 'OpenCADStudio 底图适配被调用方取消')
         return failure('render_failed', `OpenCADStudio 无法打开 ${spec.sourcePath}（${firstError}），DXF 回退导出也失败（${exported.detail}）`)
       }
       const retried = await ask({ op: 'open', path: dxfPath }, '打开 DXF 回退文件阶段')
@@ -457,9 +525,9 @@ export async function renderCadBaseDrawingPlot(
       plotRequest = buildCadBaseDrawingPlotRequest({
         documentId,
         requestId: 'cad-base-plot-1',
-        outputPath: spec.outputPath,
+        outputPath: stagingPath,
         bounds,
-        ...(spec.config === undefined ? {} : { config: spec.config }),
+        config,
       })
     } catch (error) {
       return failure('render_failed', error instanceof Error ? error.message : /* v8 ignore next -- buildCadBaseDrawingPlotRequest 只抛 PatentToolError */ String(error))
@@ -472,8 +540,13 @@ export async function renderCadBaseDrawingPlot(
       return failure('render_failed', `OpenCADStudio plot 失败：${detail}`)
     }
     const { pages, pageSizesMm } = parsePlotResult(plotted.value)
-    const confirmed = await confirmPlotOutput(spec.outputPath)
+    // 出图响应返回后再关闭会话，确保服务端已写出暂存产物；校验与原子替换都在会话结束后进行。
+    serve.terminate()
+    await done
+    const confirmed = await confirmPlotOutput(stagingPath, spec.outputPath)
     if (!confirmed.ok) return confirmed.error
+    await rename(stagingPath, spec.outputPath)
+    renamed = true
     return {
       ok: true,
       path: spec.outputPath,
@@ -491,11 +564,10 @@ export async function renderCadBaseDrawingPlot(
     return failure(classified.code, classified.error)
   } finally {
     reader?.dispose()
-    if (serve !== undefined) {
-      serve.terminate()
-      // 子进程可能已被期限信号终止；这里只等待收尾，失败原因已由上一步分类。
-      await serve.done.catch(() => undefined)
-    }
+    if (serve !== undefined) serve.terminate()
+    if (serverDone !== undefined) await serverDone
+    /* v8 ignore next -- 暂存产物清理失败只来自宿主异常，不能把已分类的结果顶掉。 */
+    if (stagingPath !== undefined && !renamed) await rm(stagingPath, { force: true }).catch(() => undefined)
     /* v8 ignore next -- 临时目录清理失败只来自宿主异常，不能把已分类的适配结果顶掉。 */
     if (tempDir !== undefined) await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
     deadline.dispose()

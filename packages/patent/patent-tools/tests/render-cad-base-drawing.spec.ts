@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -154,6 +154,7 @@ function sourceFile(dir: string, name = 'source.dwg'): string {
 
 function depsFor(dir: string, spawner: SubprocessSpawner, extra: Partial<RenderCadBaseDrawingDeps> = {}): RenderCadBaseDrawingDeps {
   return {
+    enabled: true,
     resolveCwd: async () => dir,
     workspaceRoot: dir,
     executable: EXECUTABLE,
@@ -211,6 +212,7 @@ describe('render_cad_base_drawing tool', () => {
       plot_style: 'monochrome.ctb',
       text_as_outlines: true,
     })
+    expect(readdirSync(dir).filter(name => name.includes('.tmp'))).toEqual([])
     const text = tool.output.render({}, value).map(block => block.type === 'text' ? block.text : '').join('\n')
     expect(text).toContain('底图出图：source.dwg → source.figure.svg（svg，1 页）')
     expect(text).toContain('后置校验：5/5 项通过')
@@ -275,6 +277,7 @@ describe('render_cad_base_drawing tool', () => {
     vi.stubEnv('DSH_OPEN_CAD_STUDIO', EXECUTABLE)
     const { spawner, spawns } = fakeSpawner({ serve: standardServe() })
     const outcome = await runTool({
+      enabled: true,
       resolveCwd: async () => dir,
       workspaceRoot: dir,
       renderTimeoutMs: 5_000,
@@ -315,8 +318,13 @@ describe('render_cad_base_drawing tool', () => {
     const escaping = await toolError(runTool(deps, { source_path: 'source.dwg', output_path: '../escape.svg' }))
     expect(escaping.code).toBe('invalid_tool_input')
     expect(escaping.message).toContain('越出工作区')
-    const inside = await runTool(deps, { source_path: 'source.dwg', output_path: 'ws/out.svg' })
-    expect(inside.value.output_path).toBe('ws/out.svg')
+    const inside = await runTool(deps, { source_path: 'source.dwg', output_path: join('ws', 'out.svg') })
+    expect(inside.value.output_path).toBe(join('ws', 'out.svg'))
+    expect(readFileSync(join(ws, 'out.svg'), 'utf8')).toContain('stroke="#000000"')
+    writeFileSync(join(ws, 'existing.svg'), 'OLD')
+    const replaced = await runTool(deps, { source_path: 'source.dwg', output_path: join('ws', 'existing.svg') })
+    expect(replaced.value.output_path).toBe(join('ws', 'existing.svg'))
+    expect(readFileSync(join(ws, 'existing.svg'), 'utf8')).toContain('stroke="#000000"')
   })
 
   it('falls back to the call directory as the workspace root when none is configured', async () => {
@@ -324,6 +332,7 @@ describe('render_cad_base_drawing tool', () => {
     sourceFile(dir)
     const { spawner } = fakeSpawner({ serve: standardServe() })
     const { value } = await runTool({
+      enabled: true,
       resolveCwd: async () => dir,
       executable: EXECUTABLE,
       renderTimeoutMs: 5_000,
@@ -337,6 +346,7 @@ describe('render_cad_base_drawing tool', () => {
     sourceFile(dir)
     const { spawner } = fakeSpawner({ serve: standardServe() })
     const withoutSubprocess: RenderCadBaseDrawingDeps = {
+      enabled: true,
       resolveCwd: async () => dir,
       workspaceRoot: dir,
       renderTimeoutMs: 5_000,
@@ -398,5 +408,52 @@ describe('render_cad_base_drawing tool', () => {
     const rejected = await toolError(runTool(depsFor(dir, invalid.spawner), { source_path: 'source.dwg' }))
     expect(rejected.code).toBe('tool_execution_failed')
     expect(rejected.message).toContain('后置校验未通过')
+  })
+})
+
+
+describe('render_cad_base_drawing tool review fixes', () => {
+  it('fails with setup_required when the deployment gate is off', async () => {
+    const dir = workDir()
+    sourceFile(dir)
+    const { spawner } = fakeSpawner({ serve: standardServe() })
+    const deps = depsFor(dir, spawner, { enabled: false })
+    const disabled = await toolError(runTool(deps, { source_path: 'source.dwg' }))
+    expect(disabled.code).toBe('setup_required')
+    expect(disabled.message).toContain('cadBaseDrawingEnabled')
+    const { enabled: _omit, ...withoutGate } = deps
+    expect(await toolError(runTool(withoutGate, { source_path: 'source.dwg' }))).toMatchObject({ code: 'setup_required' })
+  })
+
+  it('does not create the output directory when OpenCADStudio is missing', async () => {
+    const dir = workDir()
+    sourceFile(dir)
+    const { spawner } = fakeSpawner({ serve: standardServe() })
+    const deps = depsFor(dir, spawner, { executable: '/definitely/missing/OpenCADStudio' })
+    const failed = await toolError(runTool(deps, { source_path: 'source.dwg', output_path: 'newdir/out.svg' }))
+    expect(failed.code).toBe('setup_required')
+    expect(existsSync(join(dir, 'newdir'))).toBe(false)
+  })
+
+  it.skipIf(process.platform === 'win32')('rejects a symlink output target inside the workspace', async () => {
+    const dir = workDir()
+    sourceFile(dir)
+    symlinkSync(join(dir, 'outside-target.svg'), join(dir, 'link.svg'))
+    const { spawner } = fakeSpawner({ serve: standardServe() })
+    const failed = await toolError(runTool(depsFor(dir, spawner), { source_path: 'source.dwg', output_path: 'link.svg' }))
+    expect(failed.code).toBe('invalid_tool_input')
+    expect(failed.message).toContain('符号链接')
+  })
+
+  it('reports an unreadable output target path as invalid input', async () => {
+    const dir = workDir()
+    sourceFile(dir)
+    const { spawner } = fakeSpawner({ serve: standardServe() })
+    const failed = await toolError(runTool(depsFor(dir, spawner), {
+      source_path: 'source.dwg',
+      output_path: 'bad\0.svg',
+    }))
+    expect(failed.code).toBe('invalid_tool_input')
+    expect(failed.message).toContain('不可访问')
   })
 })

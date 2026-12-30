@@ -27,7 +27,7 @@ import { PatentToolWiring } from './types.ts'
 /**
  * 解析附图渲染预算：Config 覆盖优先，缺省取渲染器模块导出的默认值（默认值的唯一真源）。
  * @param config - 插件配置。
- * @returns dot 与 freecadcmd 的单次渲染超时（毫秒）。
+ * @returns dot、freecadcmd、Inkscape 与 OpenCADStudio 的单次渲染超时（毫秒）。
  */
 export function resolveRenderBudgets(config: Config): {
   graphvizRenderTimeoutMs: number

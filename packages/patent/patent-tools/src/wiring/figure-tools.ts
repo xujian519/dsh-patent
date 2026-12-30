@@ -377,6 +377,7 @@ function registerFigureDeliveryTools(wiring: PatentToolWiring, ports: ReturnType
   // 客户 DWG/DXF 底图出图：经 OpenCADStudio --serve 渲染为说明书附图页面（黑白、外扩窗口留白、
   // SVG 文字转曲），后置校验不过即失败；OpenCADStudio/subprocess 缺失时按 setup_required 提示。
   wiring.ctx.tools.register(createRenderCadBaseDrawingTool({
+    ...(wiring.config.cadBaseDrawingEnabled === undefined ? {} : { enabled: wiring.config.cadBaseDrawingEnabled }),
     resolveCwd: toolCwdResolver(wiring.ctx),
     ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
     ...(wiring.config.openCadStudioExecutable === undefined ? {} : { executable: wiring.config.openCadStudioExecutable }),

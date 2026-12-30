@@ -1,5 +1,5 @@
 ---
-description: "函数插件，将 Sati 专利域工具集原生移植到 DeepSeek Harness。它注册 44 个模型可见工具，覆盖检索、元数据、知识查询、权利要求对照表、通知书解析、TRIZ 矛盾分析、撰写、申请文件评审、分析报告、证据判定、规则检查、附图生成、附图审批记录、跨图一致性与图文比对、案卷只追加日志以及工作流/计划状态机。每个工具返回可无损 JSON 序列化的规范值，并暴露纯 `output.render` 函数生成模型可见 prose（Sati 没有 render 拆分，这是新的 dsh 契约）。"
+description: "函数插件，将 Sati 专利域工具集原生移植到 DeepSeek Harness。它注册 45 个模型可见工具，覆盖检索、元数据、知识查询、权利要求对照表、通知书解析、TRIZ 矛盾分析、撰写、申请文件评审、分析报告、证据判定、规则检查、附图生成、DWG/DXF 底图出图、附图审批记录、跨图一致性与图文比对、案卷只追加日志以及工作流/计划状态机。每个工具返回可无损 JSON 序列化的规范值，并暴露纯 `output.render` 函数生成模型可见 prose（Sati 没有 render 拆分，这是新的 dsh 契约）。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-函数插件，将 Sati 专利域工具集原生移植到 DeepSeek Harness。它注册 44 个模型可见工具，覆盖检索、元数据、知识查询、权利要求对照表、通知书解析、TRIZ 矛盾分析、撰写、申请文件评审、分析报告、证据判定、规则检查、附图生成、附图审批记录、跨图一致性与图文比对、案卷只追加日志以及工作流/计划状态机。每个工具返回可无损 JSON 序列化的规范值，并暴露纯 `output.render` 函数生成模型可见 prose（Sati 没有 render 拆分，这是新的 dsh 契约）。
+函数插件，将 Sati 专利域工具集原生移植到 DeepSeek Harness。它注册 45 个模型可见工具，覆盖检索、元数据、知识查询、权利要求对照表、通知书解析、TRIZ 矛盾分析、撰写、申请文件评审、分析报告、证据判定、规则检查、附图生成、DWG/DXF 底图出图、附图审批记录、跨图一致性与图文比对、案卷只追加日志以及工作流/计划状态机。每个工具返回可无损 JSON 序列化的规范值，并暴露纯 `output.render` 函数生成模型可见 prose（Sati 没有 render 拆分，这是新的 dsh 契约）。
 
 ## 目录
 
@@ -186,11 +186,12 @@ Schemastery 配置，所有字段可选。
 | `figureMargin` | number（厘米） | — | 四边同值页边距；与 `figurePageSize` 同给时收缩绘图区 `size`（per-call `margin` 覆盖）。 |
 | `freecadExecutable` | string | 自动探测 | `generate_structure_figure` 与剖视图 CAD 剖切来源（`sections.source`）的 `freecadcmd` 可执行路径覆盖；探测顺序：覆盖值 → `DSH_FREECAD_CMD` → 平台候选路径 → `PATH`。 |
 | `freecadRenderTimeoutMs` | number | `120000` | 单次 FreeCAD 步骤的超时（`generate_structure_figure` 的一次投影，或 `sections.source` 的一次剖切/一次剖面线）；FreeCAD 冷启动比 `dot` 慢，故默认值翻倍。 |
-| `openCadStudioExecutable` | string | 自动探测 | `render_cad_base_drawing` 所用的 OpenCADStudio 可执行路径覆盖；缺省按候选路径 + `PATH` 探测。 |
+| `cadBaseDrawingEnabled` | boolean | `false` | 启用 `render_cad_base_drawing`（客户 DWG/DXF 底图经 OpenCADStudio 渲染为附图页面）；未启用或缺 subprocess/OpenCADStudio 时以 `setup_required` 失败。 |
+| `openCadStudioExecutable` | string | 自动探测 | `render_cad_base_drawing` 所用的 OpenCADStudio 可执行路径覆盖；探测顺序为覆盖值 → `DSH_OPEN_CAD_STUDIO` → 平台候选 → `PATH`。 |
 | `openCadStudioRenderTimeoutMs` | number | `120000` | 单次底图出图的超时（毫秒），覆盖整个 `--serve` 会话与回退导出。 |
 | `cadBaseDrawingPaper` | string | `ISO_A4_(210.00_x_297.00_MM)` | `render_cad_base_drawing` 使用的纸张目录名。 |
 | `cadBaseDrawingPlotStyle` | string | `monochrome.ctb` | `render_cad_base_drawing` 使用的打印样式表名；单色样式把源图颜色映射为黑线。 |
-| `cadBaseDrawingWindowPaddingRatio` | number | `0.05` | 绘图范围每边外扩比例（0–1），经适配缩放后成为页边距。 |
+| `cadBaseDrawingWindowPaddingRatio` | number | `0.05` | 绘图范围每边外扩比例（大于 0 且不大于 1），经适配缩放后成为页边距。 |
 | `structureFigureEnabled` | boolean | `false` | `generate_structure_figure` 门禁：CAD 隔离、默认关闭；门禁未开启时工具在执行期以 `setup_required` 显式报错。 |
 | `mechanicalStructureEnabled` | boolean | `false` | `build_pdir_figure_artifact` 中 `mechanical.structure` 正式 PDIR 构建门禁：需要 FreeCAD 投影端口与已挂载的 `subprocess` 服务，与 `structureFigureEnabled` 独立；未开启或不可用时显式失败。 |
 | `mechanicalAssemblyEnabled` | boolean | `false` | `build_pdir_figure_artifact` 中 `mechanical.assembly` 正式 PDIR 构建门禁：需要 FreeCAD 投影端口与已挂载的 `subprocess` 服务，与 `mechanicalStructureEnabled` 独立；未开启或不可用时显式失败。 |
@@ -210,7 +211,7 @@ Schemastery 配置，所有字段可选。
 
 #### 模型所见
 
-44 个已注册工具定义（见上表），各含描述、参数 schema 与将规范结果渲染为 Markdown prose 的 `output.render`。`review_patent_application` 渲染一份评审报告：结论行、按 `error`/`warning`/`info` 分组的 `F` 编号行、定位、命中原文与建议，以及写明本次读到的各文本字数与指纹的「评估输入」行；`passed` 只表示确定性规则未发现 `error`，`not_assessed` 单列且不抬高判定。`patent_search`、`patent_metadata`、`patent_legal_status` 与 `patent_pdf_download` 报告 `retrievedAt`（服务通道的取数时间，命中缓存时保留原始时间）、可缓存工具报告 `cached`，并报告 `channelsConsulted`——每个通道的结局（`served` / `empty` / `failed` / `skipped`）与原因。`patent_search` 默认返回精简行，调用传 `includeAbstract: true` 才带摘要。`law_search` 与 `patent_case_search` 带 `corpus` 块（上游索引构建时间、schema 版本、规模与本机副本时间），`patent_corpus_status` 不检索内容即可报告同一组新鲜度事实。`patent_case_anchors` 不读数据库而直接读随包索引，并在每条结果旁写明锚点是机械抽取而非人工核验、行政决定不是法律渊源。精确描述与参数见生成的[`patent-tools` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-tools)。`patent_search` 与 `patent_metadata` 在渲染结果与上游失败消息里都点名所读通道（`Google Patents（nuo 引擎）` 或 `CNIPR（中国知识产权网）`），检索报告据此写明事实来自哪个通道，而不必从命中的 URL 反推；`patent_search` 还在引擎失败或零命中时经 CNIPR 再检索一次（带 `assignee:` 这类 Google 字段语法的查询不咨询该通道），并点名本次实际服务的通道；`patent_metadata` 在引擎失败、抛错或查不到某条中国公开(公告)号（如 `CN218483312U`）时经 CNIPR 按号重查一次，该通道只发布标题、申请人、公开日与摘要，其余字段为空，被咨询过但未能服务的通道列入 `warnings`。两者对瞬时上游失败（超时、连接断开）各按带界退避重试两次，退避耗尽仍失败时报告已尝试次数。`patent_pdf_download` 逐篇点名通道（`Google Patents（nuo 引擎）` 或 `PatSnap（智慧芽）`），并在 `warnings` 里列出「被咨询过但未能服务」的通道，使回退可见、不与被接手的那篇混为一谈；同族替代时 `resolvedNumber` 是文件里实际印的公开号，续传条目的通道取自 MANIFEST 的记录。`patent_legal_status` 逐篇点名通道，并把引擎答不出的中国号经 CNIPR 重查一次；该通道也没有记录时保留引擎给出的原因。`matter_log_append` 在一次消息里列出被拒回合的每一处缺陷，各带稳定规则 id 与修法（该先落盘的产物、撰写轮需要的新路径、日志中查不到的旧版、会拆开条目的换行或字段分隔符），使拒绝说明缺的是留档记录的哪一部分，而不只是「本轮被拒」。各检索工具的 `total` 统计本次调用经同族去重与 `limit` 截断后实际返回的命中数。`patent_case_search` 将 `doc_type=case` 与非空 `court` 同时给出按 `invalid_tool_input` 拒绝；`law_search` 在 `scope=guideline` 时忽略 `level`。检索端口执行失败报 `tool_execution_failed`，端口缺失或数据库不存在仍报 `setup_required`。`patent_legal_status` 先规范化输入号码，全空批次按 `invalid_tool_input` 拒绝；CNIPR 重查保留首通道元数据，只替换 status、events 与 channel。`evaluate_evidence` 透传 `language`，中文原件无需译本即满足 `evidence_translated`。
+45 个已注册工具定义（见上表），各含描述、参数 schema 与将规范结果渲染为 Markdown prose 的 `output.render`。`review_patent_application` 渲染一份评审报告：结论行、按 `error`/`warning`/`info` 分组的 `F` 编号行、定位、命中原文与建议，以及写明本次读到的各文本字数与指纹的「评估输入」行；`passed` 只表示确定性规则未发现 `error`，`not_assessed` 单列且不抬高判定。`patent_search`、`patent_metadata`、`patent_legal_status` 与 `patent_pdf_download` 报告 `retrievedAt`（服务通道的取数时间，命中缓存时保留原始时间）、可缓存工具报告 `cached`，并报告 `channelsConsulted`——每个通道的结局（`served` / `empty` / `failed` / `skipped`）与原因。`patent_search` 默认返回精简行，调用传 `includeAbstract: true` 才带摘要。`law_search` 与 `patent_case_search` 带 `corpus` 块（上游索引构建时间、schema 版本、规模与本机副本时间），`patent_corpus_status` 不检索内容即可报告同一组新鲜度事实。`patent_case_anchors` 不读数据库而直接读随包索引，并在每条结果旁写明锚点是机械抽取而非人工核验、行政决定不是法律渊源。精确描述与参数见生成的[`patent-tools` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-tools)。`patent_search` 与 `patent_metadata` 在渲染结果与上游失败消息里都点名所读通道（`Google Patents（nuo 引擎）` 或 `CNIPR（中国知识产权网）`），检索报告据此写明事实来自哪个通道，而不必从命中的 URL 反推；`patent_search` 还在引擎失败或零命中时经 CNIPR 再检索一次（带 `assignee:` 这类 Google 字段语法的查询不咨询该通道），并点名本次实际服务的通道；`patent_metadata` 在引擎失败、抛错或查不到某条中国公开(公告)号（如 `CN218483312U`）时经 CNIPR 按号重查一次，该通道只发布标题、申请人、公开日与摘要，其余字段为空，被咨询过但未能服务的通道列入 `warnings`。两者对瞬时上游失败（超时、连接断开）各按带界退避重试两次，退避耗尽仍失败时报告已尝试次数。`patent_pdf_download` 逐篇点名通道（`Google Patents（nuo 引擎）` 或 `PatSnap（智慧芽）`），并在 `warnings` 里列出「被咨询过但未能服务」的通道，使回退可见、不与被接手的那篇混为一谈；同族替代时 `resolvedNumber` 是文件里实际印的公开号，续传条目的通道取自 MANIFEST 的记录。`patent_legal_status` 逐篇点名通道，并把引擎答不出的中国号经 CNIPR 重查一次；该通道也没有记录时保留引擎给出的原因。`matter_log_append` 在一次消息里列出被拒回合的每一处缺陷，各带稳定规则 id 与修法（该先落盘的产物、撰写轮需要的新路径、日志中查不到的旧版、会拆开条目的换行或字段分隔符），使拒绝说明缺的是留档记录的哪一部分，而不只是「本轮被拒」。各检索工具的 `total` 统计本次调用经同族去重与 `limit` 截断后实际返回的命中数。`patent_case_search` 将 `doc_type=case` 与非空 `court` 同时给出按 `invalid_tool_input` 拒绝；`law_search` 在 `scope=guideline` 时忽略 `level`。检索端口执行失败报 `tool_execution_failed`，端口缺失或数据库不存在仍报 `setup_required`。`patent_legal_status` 先规范化输入号码，全空批次按 `invalid_tool_input` 拒绝；CNIPR 重查保留首通道元数据，只替换 status、events 与 channel。`evaluate_evidence` 透传 `language`，中文原件无需译本即满足 `evidence_translated`。
 
 #### Token 影响
 
@@ -281,6 +282,7 @@ Schemastery 配置，所有字段可选。
 - **`patent_workflow_run` 的权项上限** — `maxClaims` 映射到工作流状态的 `max_claims`；`claim-strategy` 被要求把从权树控制在该上限内，`draft-claims` 在渲染结果仍超限时报 `claim-count`，不静默丢弃权项。
 - **专利工具按会话目录解析相对路径** — 基准是调用会话的工作目录（与 `read`/`write` 相同），不是 `process.cwd()`；显式 `cwd`、`outputDir` 或 `workbenchCaseRoot` 仍优先，无 Agent 的库调用保留进程目录。裸案号唯一命中工作台的 `<案号>_<名称>` 目录时按该目录解析。
 - **`response_diff` 读取精确制品版本** — `previous` 与 `current` 都是 `name@digest` 引用，经案件 `artifacts/` 目录解析。文件缺失或 digest 不符直接失败，不回退到最新版本。报告先按规范化正文、再按权项号对齐，纯编号重排归入 `renumbered`，不会同时计入 `removed` 与 `added`。`basisHint` 只是 A33 检查的候选位置，工具不作法律结论。
+- **经 OpenCADStudio 的底图出图** — `render_cad_base_drawing` 受 `Config.cadBaseDrawingEnabled`（默认 `false`）门控，并同时需要宿主 subprocess 服务与本机 OpenCADStudio（`Config.openCadStudioExecutable`、`DSH_OPEN_CAD_STUDIO` 或自动探测）；否则以 `setup_required` 失败。默认 A4 横向、5% 外扩窗口、`monochrome.ctb` 与 SVG 文字转曲（`cadBaseDrawingPaper`、`cadBaseDrawingPlotStyle`、`cadBaseDrawingWindowPaddingRatio` 分别覆盖纸张、样式与外扩比例，比例须大于 0）。产物先写到同目录暂存文件，会话关闭后校验：SVG 检查转曲、无栅格图、黑白、页面范围与正留白；PDF 仅检查 `%PDF-` 文件头（文字越页与中文完整性仍是宿主侧 `pdftotext` 复核项）。服务端打不开的文件回退到无有损的临时 DXF 导出，并在 `used_dxf_fallback` 与警告中说明；OpenCADStudio 未做 HOME/XDG 隔离。
 
 ### 开发备注
 

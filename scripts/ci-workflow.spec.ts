@@ -46,7 +46,7 @@ describe('CI workflow', () => {
     }
   })
 
-  it('serializes fork build and typecheck gates below the hosted runner memory ceiling', () => {
+  it('serializes fork build, typecheck, and hygiene gates below the hosted runner memory ceiling', () => {
     const workflow = loadWorkflow('.github/workflows/ci-fork.yml')
     const lanes = [
       ['node-checks', 'Typecheck'],
@@ -54,6 +54,7 @@ describe('CI workflow', () => {
       ['node-snapshots', 'Build'],
       ['node-web-snapshots', 'Build'],
       ['node-hygiene', 'Build'],
+      ['node-hygiene', 'Hygiene gates'],
     ] as const
     for (const [jobName, stepName] of lanes) {
       const job = workflowJob(workflow, jobName)

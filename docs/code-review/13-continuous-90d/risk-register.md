@@ -374,10 +374,10 @@
 | 366 | F-PAT-479 | PAT-LJ | Medium | 构造层级同一子部件多个父节点按输入顺序静默覆盖，核验结论可因换序翻转 | 待批准 |
 | 367 | F-PAT-480 | PAT-LK | Medium | 图号校验接受图0，validate_specification 也不报告倒序附图说明 | 待批准 |
 | 368 | F-PAT-481 | PAT-LL | Low | patent_eval 把空串/空白必引法条算作已覆盖，报告引用合规 100% 通过 | 待批准 |
-| 369 | F-PAT-482 | PAT-LM | Low | 清晰度评分把“大约”同时计为“约”和“大约”，同一处模糊限定重复扣分 | 待批准 |
+| 369 | F-PAT-482 | PAT-LM | Low | 清晰度评分把“大约”同时计为“约”和“大约”，同一处模糊限定重复扣分 | 已修复（PR #1337） |
 | 370 | F-PAT-483 | PAT-LN | Low | 检索式评分把 AND/OR/NOT 与括号算作关键词，两词加操作符即可满分通过 | 待批准 |
 | 371 | F-PAT-484 | PAT-LO | Medium | visibleChars 把 ASCII 比较表达式当 HTML 标签剔除，半角不等号使篇幅少算并抬高评分 | 已修复（PR #1330） |
-| 372 | F-PAT-485 | PAT-LP | Low | 反套话检查清单把专利权／权重等含“权”词当引用标记，孤立特征论述误判通过 | 待批准 |
+| 372 | F-PAT-485 | PAT-LP | Low | 反套话检查清单把专利权／权重等含“权”词当引用标记，孤立特征论述误判通过 | 已修复（PR #1337） |
 | 373 | F-PAT-486 | PAT-LQ | Low | 评审报告把已评估的 advisory 提示计入未评估并放进未评估分组 | 待批准 |
 | 374 | F-PAT-487 | PAT-LR | Medium | 对抗审查静默丢弃 formal/other 等未映射驳回理由，不记 unverified 也不报漏答 | 待批准 |
 | 375 | F-PAT-488 | PAT-LS | Low | assessEvidenceIndependent 把空答复计划等同无法评估，跳过全部遗漏理由检查 | 待批准 |

@@ -259,6 +259,56 @@ function matchComponents(
   }
 }
 
+/** 特征显式声明的关系条目。 */
+type DeclaredRelation = NonNullable<FeatureCoverageFeature['relation']>
+
+/** 关系类别是否符合声明；未声明类别按存在性匹配。 */
+function relationKindMatches(relation: Relation, declaredKind: string | undefined): boolean {
+  return declaredKind === undefined || relation.kind === declaredKind
+}
+
+/** 关系方向是否符合声明；未声明方向按存在性匹配。 */
+function relationDirectionMatches(
+  relation: Relation,
+  declaredDirection: DeclaredRelation['direction'],
+): boolean {
+  return declaredDirection === undefined || relation.direction === declaredDirection
+}
+
+/** 反向端点候选是否可作为有效匹配：声明或实际为无向关系时允许反向。 */
+function reverseOrientationAllowed(
+  relation: Relation,
+  declaredDirection: DeclaredRelation['direction'],
+): boolean {
+  return declaredDirection === 'undirected' || relation.direction === 'undirected'
+}
+
+/** 在没有满足声明的关系时，从同端点候选中选择最接近的类别或方向诊断。 */
+function pushRelationMismatch(
+  state: RowState,
+  source: Component,
+  target: Component,
+  candidates: readonly Relation[],
+  declaredKind: string | undefined,
+  declaredDirection: DeclaredRelation['direction'],
+): void {
+  const kindMatched = candidates.find(candidate => relationKindMatches(candidate, declaredKind))
+  if (kindMatched !== undefined) {
+    state.issues.push({
+      code: 'relation-direction-mismatch',
+      severity: 'blocking',
+      message: `关系 ${componentLabel(source)}→${componentLabel(target)} 的方向是 ${kindMatched.direction}，与特征声明的 ${String(declaredDirection)} 不符`,
+    })
+    return
+  }
+  const fallback = candidates[0] as Relation
+  state.issues.push({
+    code: 'relation-kind-mismatch',
+    severity: 'blocking',
+    message: `关系 ${componentLabel(source)}→${componentLabel(target)} 的类型是 ${fallback.kind}，与特征声明的 ${String(declaredKind)} 不符`,
+  })
+}
+
 /** 读取特征声明的或推断的关系。 */
 function matchRelations(state: RowState, documentRelations: readonly Relation[], documentComponents: readonly Component[]): void {
   const relation = state.input.relation
@@ -273,12 +323,13 @@ function matchRelations(state: RowState, documentRelations: readonly Relation[],
       })
       return
     }
-    const exact = documentRelations.find(candidate =>
+    const declaredKind = relation.kind
+    const declaredDirection = relation.direction
+    const exact = documentRelations.filter(candidate =>
       candidate.source === source.id && candidate.target === target.id)
-    const reverse = documentRelations.find(candidate =>
+    const reverse = documentRelations.filter(candidate =>
       candidate.source === target.id && candidate.target === source.id)
-    const matched = exact ?? reverse
-    if (matched === undefined) {
+    if (exact.length === 0 && reverse.length === 0) {
       state.issues.push({
         code: 'relation-missing',
         severity: 'blocking',
@@ -286,29 +337,25 @@ function matchRelations(state: RowState, documentRelations: readonly Relation[],
       })
       return
     }
-    const declaredDirection = relation.direction
-    const undirected = declaredDirection === 'undirected' || matched.direction === 'undirected'
-    if (exact === undefined && !undirected) {
+    const exactMatch = exact.find(candidate =>
+      relationKindMatches(candidate, declaredKind) && relationDirectionMatches(candidate, declaredDirection))
+    const reverseUsable = reverse.filter(candidate => reverseOrientationAllowed(candidate, declaredDirection))
+    const reverseMatch = reverseUsable.find(candidate =>
+      relationKindMatches(candidate, declaredKind) && relationDirectionMatches(candidate, declaredDirection))
+    const matched = exactMatch ?? reverseMatch
+    if (matched === undefined) {
+      if (exact.length > 0) {
+        pushRelationMismatch(state, source, target, exact, declaredKind, declaredDirection)
+        return
+      }
+      if (reverseUsable.length > 0) {
+        pushRelationMismatch(state, source, target, reverseUsable, declaredKind, declaredDirection)
+        return
+      }
       state.issues.push({
         code: 'relation-reversed',
         severity: 'blocking',
         message: `特征声明的关系 ${componentLabel(source)}→${componentLabel(target)} 在 PDIR 中方向相反`,
-      })
-      return
-    }
-    if (relation.kind !== undefined && matched.kind !== relation.kind) {
-      state.issues.push({
-        code: 'relation-kind-mismatch',
-        severity: 'blocking',
-        message: `关系 ${componentLabel(source)}→${componentLabel(target)} 的类型是 ${matched.kind}，与特征声明的 ${relation.kind} 不符`,
-      })
-      return
-    }
-    if (declaredDirection !== undefined && matched.direction !== declaredDirection) {
-      state.issues.push({
-        code: 'relation-direction-mismatch',
-        severity: 'blocking',
-        message: `关系 ${componentLabel(source)}→${componentLabel(target)} 的方向是 ${matched.direction}，与特征声明的 ${declaredDirection} 不符`,
       })
       return
     }
@@ -541,6 +588,15 @@ const CONTRADICTION_CODES: ReadonlySet<FeatureCoverageIssue['code']> = new Set([
   'figure-not-in-plan',
 ])
 
+/** 追加必需图示但未定位的事项；供仅文字与无图/无说明书两个分支共用。 */
+function pushFigureNeededIssue(state: RowState): void {
+  state.issues.push({
+    code: 'figure-needed-not-shown',
+    severity: 'blocking',
+    message: '特征声明需要图示，但当前未在附图中定位',
+  })
+}
+
 /** 判定一行结论。 */
 function classifyRow(
   state: RowState,
@@ -570,14 +626,13 @@ function classifyRow(
   }
   if (state.specification !== undefined) {
     if (state.input.figureNeeded === true) {
-      state.issues.push({
-        code: 'figure-needed-not-shown',
-        severity: 'advisory',
-        message: '特征声明需要图示，但当前未在附图中定位',
-      })
-      return rowOf(state, 'text_only', '仅说明书文字支持，尚未图示（特征要求需图示）')
+      pushFigureNeededIssue(state)
+      return rowOf(state, 'pending_verification', '仅说明书文字支持，尚未图示（特征要求需图示）')
     }
     return rowOf(state, 'text_only', '仅说明书文字支持，未在附图中定位')
+  }
+  if (state.input.figureNeeded === true) {
+    pushFigureNeededIssue(state)
   }
   return rowOf(state, 'pending_verification', '既未定位图面对象，也未定位说明书段落，待核实')
 }

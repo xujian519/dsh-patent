@@ -1,7 +1,8 @@
 /** Deterministic Messages image preparation for Files references and bounded inline fallback. */
 
+import { isAttachmentError } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { contentHasImage, LlmError, offloadedImageText, projectOffloadedImages } from '@deepseek-ai/dsh-llm'
+import { causeDiagnostic, contentHasImage, LlmError, offloadedImageText, projectOffloadedImages } from '@deepseek-ai/dsh-llm'
 import { requestImageBudgetFailure, uniqueRequestImageRefs } from '@deepseek-ai/dsh-llm/message'
 import type { ContentBlock, ImageAttachmentAccessResolver, RequestMessage } from '@deepseek-ai/dsh-llm'
 import type { DeepSeekConnectionOptions as Connection } from './types.ts'
@@ -57,7 +58,16 @@ export async function prepareImages(
     throw new LlmError('DeepSeek Messages supports images only in user messages and tool results', 'UNSUPPORTED_CONTENT')
   }
   for (const ref of refs) {
-    versions.set(ref.attachmentId, await attachments.readImageRequest(ref, resolveRequestImageTarget(model, ref), signal))
+    try {
+      versions.set(ref.attachmentId, await attachments.readImageRequest(ref, resolveRequestImageTarget(model, ref), signal))
+    } catch (error) {
+      if (!isAttachmentError(error)) throw error
+      const diagnostic = causeDiagnostic(error)
+      throw new LlmError('DeepSeek Messages image attachment unavailable', 'ATTACHMENT_UNAVAILABLE', {
+        cause: error,
+        ...diagnostic === undefined ? {} : { diagnostic },
+      })
+    }
   }
   assertImagesFit(messages, versions, connection, 'raw')
   return { messages, versions }

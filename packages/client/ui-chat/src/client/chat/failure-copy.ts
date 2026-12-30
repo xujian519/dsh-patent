@@ -51,6 +51,7 @@ export const FAILURE_RULES: ReadonlyMap<string, FailureRule> = new Map(Object.en
   UNSUPPORTED_CONTENT: { cause: 'unsupportedContent', action: 'chooseModel', diagnostic: true },
   FILES_API: { cause: 'filesApi', action: 'resend', diagnostic: true },
   IMAGE_OFFLOAD_REQUIRED: { cause: 'tooManyImages', action: 'fewerImages', diagnostic: false },
+  ATTACHMENT_UNAVAILABLE: { cause: 'attachmentUnavailable', action: 'newSessionOrRestoreAttachments', diagnostic: true },
   INVALID_REQUEST: { cause: 'invalidRequest', action: 'chooseModelOrNewSession', diagnostic: true },
 
   ABORTED: internal,

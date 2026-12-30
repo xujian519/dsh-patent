@@ -31,6 +31,11 @@ describe('failure copy', () => {
       message: 'Too many requests. Wait a moment, then try again.',
       diagnostic: '429 slow down',
     })
+    expect(failureCopy('ATTACHMENT_UNAVAILABLE', 'ATTACHMENT_NOT_FOUND: Attachment object is missing.', inChinese)).toEqual({
+      cause: '对话中的图片附件无法读取',
+      message: '对话中的图片附件无法读取，请新建会话继续；如需保留原会话，请恢复本地图片附件后重试',
+      diagnostic: 'ATTACHMENT_NOT_FOUND: Attachment object is missing.',
+    })
   })
 
   it('points a signed-in user at the address, because the account sign-in is sent to one origin only', () => {

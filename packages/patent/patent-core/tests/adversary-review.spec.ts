@@ -148,7 +148,7 @@ describe('detectMissedRejections', () => {
       expect(detectMissedRejections('本申请具有创造性。', { rejectionTypes: [ground] }), ground).toEqual([ground])
       expect(detectEvidenceGaps('本申请具有创造性。', '', { rejectionTypes: [ground] }), ground).toEqual([])
     }
-    const nonStrings = [42, null, undefined] as unknown as string[]
+    const nonStrings = [42, null, undefined] as never[]
     expect(detectMissedRejections('本申请具有创造性', { rejectionTypes: nonStrings })).toEqual(['42', 'null', 'undefined'])
     expect(detectEvidenceGaps('本申请具有创造性', '', { rejectionTypes: nonStrings })).toEqual([])
     const report = reviewFinalDraft({

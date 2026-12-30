@@ -8,7 +8,8 @@ import { historicalSchemaRegion } from './historical-schema-region.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const blockedTerm = 'prove' + 'nance'
-const excludedPrefixes = ['vendor/', '.agents/notes/archived/'] as const
+const excludedPrefixes = ['vendor/', '.agents/notes/archived/', 'apps/web/public/vibeoffice/'] as const
+// apps/web/public/vibeoffice/ is a vendored third-party asset tree (see apps/web/public/vibeoffice/VENDOR.md).
 
 /** One blocked term occurrence in a tracked path or text line. */
 export interface ConcreteTermViolation {

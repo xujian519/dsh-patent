@@ -3,7 +3,7 @@
 - 日期：2026-12-31（Asia/Shanghai）
 - 状态：方案，待批准后实施（本文件只做设计，不改产品代码）
 - 范围：`packages/client/ui-sidebar-documentpreview`、`apps/web/public` 静态资源、相关测试与文档；仅替换侧栏 DOCX 只读预览的默认渲染器
-- 依据：2026-12-31 只读预览 POC（记录在 `/Users/xujian/Documents/dsh-notes/vibeoffice-readonly-preview-poc.md`）与 `dsh-libreoffice-kit` 字体/编辑器调研（`/Users/xujian/Documents/dsh-notes/dsh-libreoffice-kit-font-editor-plan.md`）
+- 依据：2026-12-31 只读预览 POC 记录与 `dsh-libreoffice-kit` 字体/编辑器调研记录（均为本地调研笔记，未入库）
 - 现状基线：仓库工作树干净，本轮无源码改动
 
 ## 1. 改动总述
@@ -50,7 +50,7 @@ POC 另确认：Quire 只读位必须显式设置 `L.ed.readOnly = true` 与 `L.
 3. **同源隔离 iframe 承载 Quire**：新建 `VibeOfficeBody` 渲染 `<iframe src="/vibeoffice/quire/index.html">`，父页把 DOCX 字节经 `postMessage`（校验 `event.origin === location.origin` 与 `event.source === iframe.contentWindow`）传给 iframe 内的薄桥接脚本 `dsh-preview.js`；脚本调用 POC 验证过的内部 API 路径 `L.docx.read(buffer)` + `L.app.loadDoc(doc, 'doc', { saved: true })`，随后立即设置只读位，完成后回执 `{type:'rendered', pages}`；失败回执 `{type:'failed', message}` 由 body 显示既有失败态与“重试”。iframe 的 Quire 页面自带严格 CSP（`default-src 'self'; connect-src 'self' ...; frame-src 'none'`，无 `frame-ancestors`），vendor 时收紧 `connect-src` 去掉 `vibeoffice.work` 与 `ipc:` 以强制零外联。
 4. **只读与界面裁剪**：`dsh-preview.js` 在 iframe 内（a）设 `L.ed.readOnly = true` 且 `L.layout.root.contentEditable = 'false'`，不依赖 `reading` 视图；（b）注入只读样式隐藏 Quire 的功能区/菜单/工具栏/状态栏，仅保留页面区滚动、文本选择与 Ctrl+滚轮缩放；（c）在 document 捕获阶段拦截 `Ctrl/Cmd+S/P/O/N` 等快捷键与 `drop` 事件。DSH 外层仍使用既有预览工具栏（重载等）。
 5. **静态资源放 `apps/web/public/vibeoffice/`**：Vite 构建会把 `public/` 复制进 `dist/`，Web 与 Desktop（`apps/desktop` 直接服务 `dsh-web-frontend/dist`）同源提供，无需改服务端路由。只 vendor Quire 运行所需子树：`quire/**`、`common/**`（含 `dict` 与 `legacy/import.js`，因 `quire/index.html` 直接加载 `scout` 与 `legacy/import.js`）、`fonts/**`；加上仓库 `LICENSE`、`oss-licenses.html`、`fonts/LICENSES.txt` 等许可文件。上游固定到 commit `1b035e690c6ce64f56bdf487bde798eda06e271d`（2026-12-13，`main`），并在 `VENDOR.md` 记录来源、裁剪规则、本地补丁（`index.html` 增加一行 `dsh-preview.js` 引入、收紧 `connect-src`）与逐文件 SHA-256；配套 `scripts/vendor-vibeoffice.mjs`（重放拷贝/补丁/写清单）与校验测试，保证升级可复现、无悄悄漂移。
-6. **配置开关**：在现有 `DocumentPreviewConfig` 增加 `vibeOfficePreview: boolean`（默认 `false`，PR-02 改为 `true`），关闭时完全不注册新渲染器，等价现状；这给部署方提供按 `cordis.yml` 回退的 kill switch，符合仓库“部署差异项进已验证 Config”的规则。
+6. **配置开关**：在现有 `DocumentPreviewConfig` 增加 `vibeOfficePreview: { enabled: boolean, timeoutMs: number }`（默认 `{ enabled: false, timeoutMs: 60000 }`，PR-02 将 `enabled` 改为 `true`）：`enabled` 关闭时完全不注册新渲染器，等价现状；`timeoutMs` 是单修订从 iframe 挂载到渲染完成的看门狗超时，覆盖 Quire 从未握手与渲染过慢两类失败。这给部署方提供按 `cordis.yml` 回退的 kill switch 并可覆盖超时，符合仓库“部署差异项进已验证 Config”的规则。
 
 ### 1.4 被否决的备选
 
@@ -63,8 +63,8 @@ POC 另确认：Quire 只读位必须显式设置 `L.ed.readOnly = true` 与 `L.
 
 | PR | 内容 | 依赖 | 默认行为变化 | 评审门 |
 | --- | --- | --- | --- | --- |
-| **PR-01** | vendor 资源 + 桥接脚本 + 新渲染器 + Config 开关（默认 `false`）+ 单测 + 文档 | 无（从 trunk 拉分支） | 无（开关关闭时与现状完全一致；开启后 `.docx` 默认走 Quire） | 常规评审 |
-| **PR-02** | 将 `vibeOfficePreview` 默认改为 `true` + 实测证据/GIF + README/升级说明 | PR-01（可在其合入后从 trunk 拉分支） | **有**：`.docx` 预览默认引擎由 Office（LibreOfficeKit/PDF）切换为 Quire；渲染器下拉可切回 Office | **需操作者评审后合并**（改变用户可见交互） |
+| **PR-01** | vendor 资源 + 桥接脚本 + 新渲染器 + Config 开关（默认 `enabled: false`）+ 单测 + 文档 | 无（从 trunk 拉分支） | 无（开关关闭时与现状完全一致；开启后 `.docx` 默认走 Quire） | 常规评审 |
+| **PR-02** | 将 `vibeOfficePreview.enabled` 默认改为 `true` + 实测证据/GIF + README/升级说明 | PR-01（可在其合入后从 trunk 拉分支） | **有**：`.docx` 预览默认引擎由 Office（LibreOfficeKit/PDF）切换为 Quire；渲染器下拉可切回 Office | **需操作者评审后合并**（改变用户可见交互） |
 
 依赖图：
 
@@ -91,7 +91,7 @@ PR-02 文件矩阵：
 
 | 归属 | 路径 | 动作 |
 | --- | --- | --- |
-| 配置 | `packages/client/ui-sidebar-documentpreview/src/index.ts` | `vibeOfficePreview` 默认 `false` → `true` |
+| 配置 | `packages/client/ui-sidebar-documentpreview/src/index.ts` | `vibeOfficePreview.enabled` 默认 `false` → `true` |
 | 测试 | `tests/config.host.spec.ts`、`tests/vibeoffice-registration.client.spec.ts` | 默认值与默认渲染顺序断言更新 |
 | 文档 | `packages/client/ui-sidebar-documentpreview/README.md`/`README.zh.md`、相应升级指南（按 `dsh-create-upgrade-guide`） | 说明默认预览引擎切换、回退方式（配置开关/渲染器下拉）与已知限制 |
 | 证据 | PR 描述内嵌真实服务器录制的 GIF + 实测记录 | 按仓库规则（GUI 行为变更需 GIF） |
@@ -110,7 +110,7 @@ PR-02 文件矩阵：
 - [ ] 隐藏 chrome 的样式用 `html.dsh-readonly-preview` 类名限定，不修改 Quire 自身 CSS；保留页面区、选择、复制、Ctrl+滚轮缩放；拦截 `keydown` 中 `Ctrl/Cmd+S/P/O/N` 与 `beforeprint`；`dragover/drop` 阻止。
 - [ ] 失败态：iframe `error`/超时（复用既有失败样式与 `retry` 本地化键）、`failed` 回执、iframe 未加载（如静态资源缺失）都显示 `data-vibeoffice-failed` 失败视图 + 重试按钮，并在说明里提示可在渲染器下拉切回“Office 文档”。
 - [ ] 注册元数据：`id` 固定 `@deepseek-ai/dsh-client-ui-sidebar-documentpreview/vibeoffice`；`extensions=['docx']`、`binaryExtensions=['docx']`、`priority='builtin'`、`loading='bytes-complete'`、`wrap:false`；标题走 locale（如 zh「文档预览」/ en「Document preview」，与既有「Office 文档 / Office document」区分），8 语言字典补全。
-- [ ] 仅在 `config.vibeOfficePreview` 为 `true` 时注册；注册顺序在 `registerOffice` 之前，使 Quire 成为 `.docx` 默认（`matchingDocumentPreviews` 注册顺序 tie-break）。
+- [ ] 仅在 `config.vibeOfficePreview.enabled` 为 `true` 时注册，并把 `config.vibeOfficePreview.timeoutMs` 注入 body 作为看门狗超时；注册顺序在 `registerOffice` 之前，使 Quire 成为 `.docx` 默认（`matchingDocumentPreviews` 注册顺序 tie-break）。
 - [ ] vendor：`scripts/vendor-vibeoffice.mjs` 从 `https://github.com/tcchen2026/VibeOffice` commit `1b035e690c6ce64f56bdf487bde798eda06e271d` 拷贝 `public/{quire,common,fonts}` 与许可文件到 `apps/web/public/vibeoffice/`，对 `quire/index.html` 应用两处补丁（`connect-src` 去掉 `https://vibeoffice.work ipc: https://ipc.localhost`；`</body>` 前加 `<script src="./dsh-preview.js"></script>`），写 `VENDOR.md` 与逐文件 SHA-256 清单；`dsh-preview.js` 由仓库维护。
 - [ ] JSDoc 与注释遵循 `verify-export-jsdoc`；新文件登记到相应 tsconfig 编译面（`tsconfig.client.json` 若显式 files）；不改动 `OfficeBody` 与 office 渲染器代码。
 
@@ -128,7 +128,7 @@ PR-02 文件矩阵：
 - [ ] 在 `pnpm dsh web --patch apps/web/tests/pin-browse-picker.overlay.yml` 的侧栏打开 `sample-patent.docx`（开关打开）：通过条件 = 页面显示 15 页、文本可选中为文档首段正文、第 2 与 11–15 页显示附图、状态栏/菜单不可见、无编辑入口。
 - [ ] 只读验证：点击正文后以真实键盘/CDP 输入字符与 Ctrl/Cmd+S、Ctrl/Cmd+P → 文档文本长度不变、无保存/打印对话框、无下载。
 - [ ] 网络与错误验证：DevTools Network 过滤 `127.0.0.1` 之外为 0 请求；Console 与 CSP violation 为 0。
-- [ ] 回退验证：在渲染器下拉切到「Office 文档」→ 现有路径正常（web 端转 PDF、桌面端原生预览）；刷新源文件或点击重载 → Quire 重新渲染到新版字节；将 `vibeOfficePreview` 设为 `false` 重启 → 行为与 trunk 一致。
+- [ ] 回退验证：在渲染器下拉切到「Office 文档」→ 现有路径正常（web 端转 PDF、桌面端原生预览）；刷新源文件或点击重载 → Quire 重新渲染到新版字节；将 `vibeOfficePreview.enabled` 设为 `false` 重启 → 行为与 trunk 一致。
 - [ ] 失败路径验证：临时让 `/vibeoffice/quire/index.html` 返回 404（或发非法字节）→ 显示失败视图与重试，不白屏；通过渲染器下拉切回 Office 仍可用。
 - [ ] 桌面端（`pnpm dev:desktop` 或已打包应用）重复上述打开与只读检查各一次，确认静态资源随 `dsh-web-frontend/dist` 提供。
 
@@ -140,13 +140,13 @@ PR-02 文件矩阵：
 
 **回滚**
 
-- 配置开关 `vibeOfficePreview: false` 即时恢复现状；或 `git revert` PR-01（纯新增模块 + 静态资源 + 配置字段，无数据/持久化迁移）。
+- 配置开关 `vibeOfficePreview.enabled: false` 即时恢复现状；或 `git revert` PR-01（纯新增模块 + 静态资源 + 配置字段，无数据/持久化迁移）。
 
 ## 4. PR-02：默认启用 Quire 并补齐用户可见说明（需操作者评审）
 
 - [ ] **依赖**：PR-01 已合入并完成其全部实测盒；如 PR-01 期间发现需调整实现，先合修正再开本 PR。
 - [ ] **文件**：见 §2 PR-02 文件矩阵。
-- [ ] **单一改动**：将 `vibeOfficePreview` 默认值改为 `true`，使 `.docx` 默认预览引擎变为 Quire；补升级指南/README 与 PR GIF。
+- [ ] **单一改动**：将 `vibeOfficePreview.enabled` 默认值改为 `true`，使 `.docx` 默认预览引擎变为 Quire；补升级指南/README 与 PR GIF。
 
 ### 4.1 实现与文档清单
 
@@ -193,14 +193,6 @@ PR-02 文件矩阵：
 - Quire 内部 API（`L.docx.read`、`L.app.loadDoc`、`L.ed.readOnly`、`L.layout.root`）非公开契约，上游升级可能改签名；由 vendor 清单/固定 commit 与校验测试约束，升级时需重跑 POC 中的只读/页数探针。
 - PPTX/XLSX/二进制 `.doc` 的预览保真不在本次范围；“旧 Office 渲染器在桌面端仍为 LibreOfficeKit 原生预览”这一现状不变。
 
-## 7. 复现 POC 的命令（证据来源，非本方案交付物）
+## 7. 复现 POC 的证据来源（非本方案交付物）
 
-POC 资产在 `/tmp/vibeoffice-poc/`（上游 commit `1b035e69`，本地 server + headless Chrome CDP）：
-
-```bash
-cd /tmp/vibeoffice-poc/repo && python3 tools/serve.py 8760 &
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port=9222 --user-data-dir=/tmp/vibeoffice-poc/chrome-profile --no-first-run about:blank &
-cd /tmp/vibeoffice-poc && node poc2.mjs && node poc3.mjs && node poc4.mjs && node poc-fonts.mjs
-```
-
-对应记录见 `/Users/xujian/Documents/dsh-notes/vibeoffice-readonly-preview-poc.md`（桌面副本同名）与 `/Users/xujian/Documents/dsh-notes/dsh-libreoffice-kit-font-editor-plan.md`。
+POC 于 2026-12-31 在临时本地目录完成（上游 commit `1b035e69`，`tools/serve.py` 本地服务 + headless Chrome CDP 驱动 Quire 页面，输入为测试专利稿副本）；脚本与输出未入库。对应记录见本地调研笔记（未入库）。

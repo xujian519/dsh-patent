@@ -64,8 +64,8 @@ function targetFiles() {
 }
 
 function patchIndexHtml(text) {
-  if (!text.includes(CSP_UPSTREAM)) fail('quire/index.html does not contain the upstream CSP connect-src clause')
   if (text.includes(CSP_VENDORED) && text.includes(BRIDGE_TAG)) return text
+  if (!text.includes(CSP_UPSTREAM)) fail('quire/index.html does not contain the upstream CSP connect-src clause')
   let patched = text.replace(CSP_UPSTREAM, CSP_VENDORED)
   const closing = patched.lastIndexOf('</body>')
   if (closing < 0) fail('quire/index.html has no closing body tag')
@@ -101,7 +101,6 @@ node scripts/vendor-vibeoffice.mjs --check
 
 function manifestFor() {
   const files = {}
-  writeFileSync(join(target, 'VENDOR.md'), vendorReadme())
   for (const path of targetFiles()) files[path] = sha256(join(target, path))
   return {
     upstream: UPSTREAM,
@@ -159,6 +158,7 @@ function copyFrom(source) {
   writeFileSync(index, patchIndexHtml(readFileSync(index, 'utf8')))
   const suite = join(target, 'common/suite.js')
   writeFileSync(suite, patchSuiteScript(readFileSync(suite, 'utf8')))
+  writeFileSync(join(target, 'VENDOR.md'), vendorReadme())
   writeFileSync(manifestPath, `${JSON.stringify(manifestFor(), null, 2)}\n`)
   console.log(`vendor-vibeoffice: vendored ${targetFiles().length} files from ${repository}`)
 }

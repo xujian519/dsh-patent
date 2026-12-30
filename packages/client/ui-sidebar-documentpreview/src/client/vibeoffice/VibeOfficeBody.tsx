@@ -1,6 +1,6 @@
 /** VibeOffice (Quire) read-only DOCX preview hosted in a sandboxed same-origin iframe. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DocumentPreviewProps } from '../contract/document.ts'
 import { LoadingIndicator } from '../LoadingIndicator.tsx'
@@ -9,11 +9,14 @@ import type {} from './locales.ts'
 import common from '../TextPreview.module.css'
 import css from './VibeOfficeBody.module.css'
 
-/** Maximum time the preview waits for one revision to render before showing its failure view. */
-export const VIBEOFFICE_RENDER_TIMEOUT_MS = 15_000
+/** Inputs injected from the renderer registration. */
+export interface VibeOfficeBodyInjected {
+  /** Milliseconds one DOCX revision may take from iframe mount until the timeout failure view. */
+  readonly timeoutMs: number
+}
 
-/** Standard document inputs plus this renderer's dictionary. */
-export type VibeOfficeBodyProps = DocumentPreviewProps & PropsLocale<'sidebarVibeOffice'>
+/** Standard document inputs, the renderer dictionary, and its registration inputs. */
+export type VibeOfficeBodyProps = DocumentPreviewProps & PropsLocale<'sidebarVibeOffice'> & InjectFace<VibeOfficeBodyInjected>
 
 /**
  * Resolve the vendored Quire page against the application base URL, including any deployment prefix.
@@ -26,11 +29,11 @@ export function vibeOfficeFrameUrl(base: string): string {
 
 /**
  * Present DOCX bytes through the vendored Quire page without exposing edit, save, open, or print paths.
- * @param props - document bytes, tab hooks, and the renderer dictionary.
+ * @param props - document bytes, tab hooks, dictionary, and render timeout.
  * @returns the read-only iframe, its loading cover, or a retryable failure view.
  */
 export function VibeOfficeBody(props: VibeOfficeBodyProps): ReactNode {
-  const { content, t } = props
+  const { content, t, timeoutMs } = props
   const frame = useRef<HTMLIFrameElement | null>(null)
   const [frameKey, setFrameKey] = useState(0)
   const [loaded, setLoaded] = useState(false)
@@ -49,6 +52,9 @@ export function VibeOfficeBody(props: VibeOfficeBodyProps): ReactNode {
 
   const fail = useCallback((message: string) => {
     clearTimer()
+    sent.current = undefined
+    setLoaded(false)
+    setHello(0)
     setStatus('failed')
     setFailure(message)
   }, [clearTimer])
@@ -76,6 +82,21 @@ export function VibeOfficeBody(props: VibeOfficeBodyProps): ReactNode {
     return () => { window.removeEventListener('message', onMessage) }
   }, [clearTimer, fail, t])
 
+  // Watchdog for one revision: it starts with the iframe so a page that never answers the handshake still fails.
+  useEffect(() => {
+    if (content.kind !== 'bytes' || status !== 'loading') return
+    clearTimer()
+    timer.current = setTimeout(() => { fail(t('timeout')) }, timeoutMs)
+    return () => { clearTimer() }
+  }, [content, frameKey, status, timeoutMs, clearTimer, fail, t])
+
+  // New bytes replace a failed revision with a fresh loading attempt; failure has reset the handshake.
+  useEffect(() => {
+    if (content.kind !== 'bytes') return
+    setStatus(previous => previous === 'failed' ? 'loading' : previous)
+    setFailure('')
+  }, [content])
+
   useEffect(() => {
     if (content.kind !== 'bytes') return
     if (!loaded || hello === 0) return
@@ -83,16 +104,12 @@ export function VibeOfficeBody(props: VibeOfficeBodyProps): ReactNode {
     if (sent.current === token) return
     setStatus('loading')
     setFailure('')
-    clearTimer()
-    timer.current = setTimeout(() => { fail(t('timeout')) }, VIBEOFFICE_RENDER_TIMEOUT_MS)
     let cancelled = false
     content.data.arrayBuffer().then((buffer) => {
       if (cancelled) return
-      const target = frame.current
-      if (target === null) return
       sent.current = token
       const message: VibeOfficeParentMessage = { source: VIBEOFFICE_MESSAGE_SOURCE, type: 'open', bytes: buffer }
-      target.contentWindow?.postMessage(message, window.location.origin, [buffer])
+      frame.current?.contentWindow?.postMessage(message, window.location.origin, [buffer])
     }, (error: unknown) => {
       if (!cancelled) fail(error instanceof Error ? error.message : String(error))
     })
@@ -113,8 +130,8 @@ export function VibeOfficeBody(props: VibeOfficeBodyProps): ReactNode {
 
   if (content.kind !== 'bytes') return null
   if (status === 'failed') {
-    return <div className={common.empty} data-vibeoffice-failed>
-      <p className={common.emptyLine}>{t('failed', { message: failure !== '' ? failure : t('timeout') })}</p>
+    return <div className={common.empty} role="alert" data-vibeoffice-failed>
+      <p className={common.emptyLine}>{t('failed', { message: failure !== '' ? failure : t('failedGeneric') })}</p>
       <Button size="sm" onClick={retry}>{t('retry')}</Button>
     </div>
   }

@@ -2,7 +2,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { expect, it, onTestFinished } from 'vitest'
 import * as host from '../src/index.ts'
-import { EXCEL_DEFAULTS, MARKDOWN_PREVIEW_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
+import { EXCEL_DEFAULTS, MARKDOWN_PREVIEW_DEFAULTS, OFFICE_DEFAULTS, VIBEOFFICE_DEFAULTS } from '../src/defaults.ts'
 
 it('resolves each limit object to the shared defaults and rejects out-of-range limits', () => {
   const config = host.Config({})
@@ -28,10 +28,14 @@ it('accepts legacy newFilePreview values and keeps the old default', () => {
   for (const newFilePreview of [true, false]) expect(host.Config({ newFilePreview }).newFilePreview.get()).toBe(newFilePreview)
 })
 
-it('keeps the VibeOffice DOCX preview off by default and accepts an explicit deployment switch', () => {
-  expect(host.Config({}).vibeOfficePreview.get()).toBe(false)
-  expect(host.Config({ vibeOfficePreview: true }).vibeOfficePreview.get()).toBe(true)
-  expect(host.Config({ vibeOfficePreview: false }).vibeOfficePreview.get()).toBe(false)
+it('keeps the VibeOffice DOCX preview off by default and validates its switch and timeout', () => {
+  expect(host.Config({}).vibeOfficePreview.get()).toEqual(VIBEOFFICE_DEFAULTS)
+  expect(VIBEOFFICE_DEFAULTS).toEqual({ enabled: false, timeoutMs: 60_000 })
+  expect(host.Config({ vibeOfficePreview: { enabled: true } }).vibeOfficePreview.get()).toEqual({ enabled: true, timeoutMs: 60_000 })
+  expect(host.Config({ vibeOfficePreview: { enabled: false, timeoutMs: 5000 } }).vibeOfficePreview.get())
+    .toEqual({ enabled: false, timeoutMs: 5000 })
+  expect(() => host.Config({ vibeOfficePreview: { timeoutMs: 0 } })).toThrow()
+  expect(() => host.Config({ vibeOfficePreview: { timeoutMs: 2_147_483_648 } })).toThrow()
 })
 
 it('activates without Host behavior', async () => {

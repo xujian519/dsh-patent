@@ -15,7 +15,7 @@ export type VibeOfficeChildMessage =
   | { readonly source: typeof VIBEOFFICE_MESSAGE_SOURCE; readonly type: 'failed'; readonly message: string }
 
 /**
- * Validate one iframe reply before the preview consumes it.
+ * Validate one iframe reply before the preview consumes it. Failure replies keep at most their first 500 characters.
  * @param data - raw `MessageEvent.data` reported by the iframe window.
  * @returns the typed reply, or undefined for foreign or malformed messages.
  */

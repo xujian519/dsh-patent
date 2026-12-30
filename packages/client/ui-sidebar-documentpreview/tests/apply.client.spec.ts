@@ -235,7 +235,8 @@ describe('ui-sidebar-documentpreview apply', () => {
     if (offPreviews === undefined) throw new Error('documentPreviews was not provided')
     expect(offPreviews.candidates('claim.docx').map(candidate => candidate.id)).toEqual([officeId])
     const on = await boot({
-      office: OFFICE_DEFAULTS, excel: EXCEL_DEFAULTS, markdown: MARKDOWN_PREVIEW_DEFAULTS, vibeOfficePreview: true,
+      office: OFFICE_DEFAULTS, excel: EXCEL_DEFAULTS, markdown: MARKDOWN_PREVIEW_DEFAULTS,
+      vibeOfficePreview: { enabled: true, timeoutMs: 60_000 },
     })
     const onPreviews = on.ctx.get('documentPreviews')
     if (onPreviews === undefined) throw new Error('documentPreviews was not provided')

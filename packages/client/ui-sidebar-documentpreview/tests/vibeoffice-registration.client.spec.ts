@@ -6,6 +6,7 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { DocumentPreviewRegistry } from '../src/client/contract/registry.ts'
 import { apply, VIBEOFFICE_BODY_ID, vibeOfficeBodyDefinition } from '../src/client/vibeoffice/index.ts'
 import { VibeOfficeBody } from '../src/client/vibeoffice/VibeOfficeBody.tsx'
+import { VIBEOFFICE_DEFAULTS } from '../src/defaults.ts'
 import { en, ja, zh, es, fr, de, ru, pt } from '../src/client/vibeoffice/locales.ts'
 
 describe('VibeOffice registration', () => {
@@ -13,7 +14,7 @@ describe('VibeOffice registration', () => {
     const ctx = new Context()
     const previews = new DocumentPreviewRegistry()
     const dictionaries = new Map<string, unknown>()
-    const entries: Array<{ name: string; key: string; locale: string; component: unknown }> = []
+    const entries: Array<{ name: string; key: string; locale: string; inject?: () => unknown; component: unknown }> = []
     const register = vi.fn((options: Omit<typeof entries[number], 'component'>, component: unknown) => {
       const recorded = { ...options, component }
       entries.push(recorded)
@@ -27,7 +28,7 @@ describe('VibeOffice registration', () => {
     ctx.provide('slots', {
       inject: (_name: string, callback: () => () => void) => callback(), register,
     } as never)
-    const fiber = ctx.use({ apply })
+    const fiber = ctx.use({ apply }, VIBEOFFICE_DEFAULTS)
     try {
       await fiber.await()
       expect(previews.candidates('REPORT.DOCX')).toMatchObject([
@@ -38,6 +39,7 @@ describe('VibeOffice registration', () => {
       expect(dictionaries.get('sidebarVibeOffice')).toEqual({ zh, en, ja, es, fr, de, ru, pt })
       expect(entries).toHaveLength(1)
       expect(entries[0]).toMatchObject({ name: 'sidebar.right.tab.document', key: VIBEOFFICE_BODY_ID, locale: 'sidebarVibeOffice', component: VibeOfficeBody })
+      expect(entries[0]!.inject?.()).toEqual({ timeoutMs: VIBEOFFICE_DEFAULTS.timeoutMs })
       await fiber.dispose()
       expect(previews.getSnapshot()).toEqual([])
       expect(entries).toEqual([])

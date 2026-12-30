@@ -3,8 +3,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '../index.ts'
+import type { VibeOfficePreviewLimits } from '../../types.ts'
 import type { DocumentPreviewDefinition } from '../contract/registry.ts'
-import { VibeOfficeBody } from './VibeOfficeBody.tsx'
+import { VibeOfficeBody, type VibeOfficeBodyInjected } from './VibeOfficeBody.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 
 /** VibeOffice implementation identity, shared by metadata and the keyed slot. */
@@ -34,12 +35,14 @@ export function vibeOfficeBodyDefinition(title: () => string): DocumentPreviewDe
  * Register the VibeOffice dictionary, metadata, and body with reversible effects.
  * Register before the Office renderer so `.docx` defaults to this preview.
  * @param ctx - owning plugin context.
+ * @param limits - deployment switch and render watchdog passed to the body.
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, limits: VibeOfficePreviewLimits): void {
   const t = ctx.locale.bind('sidebarVibeOffice')
   ctx.effect(() => ctx.locale.register('sidebarVibeOffice', { zh, en, ja, es, fr, de, ru, pt }), 'document-vibeoffice: dictionaries')
   ctx.effect(() => ctx.documentPreviews.register(vibeOfficeBodyDefinition(() => t('title'))), 'document-vibeoffice: metadata')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register({
     name: 'sidebar.right.tab.document', key: VIBEOFFICE_BODY_ID, locale: 'sidebarVibeOffice',
+    inject: (): VibeOfficeBodyInjected => ({ timeoutMs: limits.timeoutMs }),
   }, VibeOfficeBody)), 'document-vibeoffice: body')
 }

@@ -1,5 +1,5 @@
 /** Default preview limits, shared by the Host schema and the browser's fallback for an absent synced value. */
-import type { ExcelLimits, MarkdownPreviewLimits, OfficeLimits, RichMarkdownLimits } from './types.ts'
+import type { ExcelLimits, MarkdownPreviewLimits, OfficeLimits, RichMarkdownLimits, VibeOfficePreviewLimits } from './types.ts'
 
 /** Office limits a Config without `office` keys resolves to. */
 export const OFFICE_DEFAULTS: Readonly<OfficeLimits> = Object.freeze({
@@ -31,5 +31,8 @@ export const RICH_MARKDOWN_DEFAULTS: Readonly<RichMarkdownLimits> = Object.freez
   maxOverrideBytes: 1024 * 1024,
 })
 
-/** Whether `.docx` defaults to the VibeOffice read-only renderer; PR-02 enables this deployment switch. */
-export const VIBEOFFICE_PREVIEW_DEFAULT = false
+/** VibeOffice read-only DOCX preview switch and render watchdog defaults. */
+export const VIBEOFFICE_DEFAULTS: Readonly<VibeOfficePreviewLimits> = Object.freeze({
+  enabled: false,
+  timeoutMs: 60_000,
+})

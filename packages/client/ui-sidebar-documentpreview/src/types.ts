@@ -45,6 +45,14 @@ export interface MarkdownPreviewLimits {
   allowRemoteImages: boolean
 }
 
+/** VibeOffice read-only DOCX preview switch and render watchdog. */
+export interface VibeOfficePreviewLimits {
+  /** Whether `.docx` previews default to the vendored VibeOffice read-only renderer. */
+  enabled: boolean
+  /** Milliseconds one DOCX revision may take from iframe mount until the timeout failure view. */
+  timeoutMs: number
+}
+
 /** Preview limits; the browser receives each object through its synced Config and reads it once when the plugin activates. */
 export interface DocumentPreviewConfig {
   /** Transient Office conversion reuse within one Client connection. */
@@ -57,6 +65,6 @@ export interface DocumentPreviewConfig {
   newFilePreview: Volatile<boolean>
   /** Rich Markdown editor soft and hard byte caps. */
   richMarkdown: Volatile<RichMarkdownLimits>
-  /** Whether `.docx` previews default to the vendored VibeOffice read-only renderer. */
-  vibeOfficePreview: Volatile<boolean>
+  /** VibeOffice DOCX preview switch and render watchdog. */
+  vibeOfficePreview: Volatile<VibeOfficePreviewLimits>
 }

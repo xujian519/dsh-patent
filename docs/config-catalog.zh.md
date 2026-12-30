@@ -995,8 +995,8 @@ export interface DocumentPreviewConfig {
   newFilePreview: Volatile<boolean>
   /** Rich Markdown editor soft and hard byte caps. */
   richMarkdown: Volatile<RichMarkdownLimits>
-  /** Whether `.docx` previews default to the vendored VibeOffice read-only renderer. */
-  vibeOfficePreview: Volatile<boolean>
+  /** VibeOffice DOCX preview switch and render watchdog. */
+  vibeOfficePreview: Volatile<VibeOfficePreviewLimits>
 }
 
 /** Retained PDF limits; pending conversions share cancellation by reader lifetime. */
@@ -1041,6 +1041,14 @@ export interface RichMarkdownLimits {
   maxBytes: number
   /** Hard byte cap that never opens in the Rich editor. */
   maxOverrideBytes: number
+}
+
+/** VibeOffice read-only DOCX preview switch and render watchdog. */
+export interface VibeOfficePreviewLimits {
+  /** Whether `.docx` previews default to the vendored VibeOffice read-only renderer. */
+  enabled: boolean
+  /** Milliseconds one DOCX revision may take from iframe mount until the timeout failure view. */
+  timeoutMs: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-sidebar-documentpreview -->

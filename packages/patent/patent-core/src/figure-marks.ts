@@ -4,7 +4,8 @@
  * 中国撰写里裸标号（`壳体1`）比括号形更常见，同物同号/同号异物检查必须两种都认。
  * 抽取器放在 `patent-core`：`patent-tools` 的跨图一致性与说明书用语检查共用它，
  * 反向依赖（tools → core）保持单向。裸标号误报靠三道过滤：数字后的边界、数字前的
- * 编号词、标准件与数量词。
+ * 编号词、标准件与数量词。紧邻上一个部件标号的关系动词、被动与否定前缀不并入
+ * 下一个部件名，仍保留「支撑座」「驱动轴」这类以动词词根开头的合法名称。
  * @module @deepseek-ai/dsh-patent-core/figure-marks
  */
 
@@ -56,6 +57,27 @@ export function hasNumeralPrefix(textBeforeNumeral: string): boolean {
 
 /** 引入部件名的动词与连接词；最后一个片段才是部件名。 */
 const INTRODUCER = /包括|设有|设置于|安装于|连接于|固定于|位于|具有|以及|一种|与|和|及|或|在|其|该|本|所述/
+
+/**
+ * 关系动词、被动标记与否定词直接接在上一个部件标号后时，它们属于关系谓词，
+ * 不是下一个部件名的一部分；仅剥离后仍保留至少两个汉字时才生效，避免截断
+ * 「支撑座」「连接座」「驱动轴」这类以动词词根开头的合法名称。
+ */
+const RELATION_NEGATION_PREFIX = '(?:并未|没有|并非|不直接|不得|不能|未|不)*'
+
+/** 关系动词词表；剥离时保留以动词词根开头的合法部件名。 */
+const RELATION_VERBS = [
+  '电(?:性|气)?连接', '电连', '转动连接', '固定连接', '螺纹连接', '连接', '相连', '连通', '固定',
+  '焊接', '铰接', '粘接', '驱动', '带动', '传动', '支撑', '支承', '承载', '托住', '滑动', '滑设',
+  '旋转', '控制', '触发', '调度', '发送', '传输', '相邻', '抵靠', '贴合', '靠近', '包括', '包含',
+  '设有', '具有', '装有', '容纳', '设于', '夹持', '夹紧',
+].join('|')
+
+const RELATION_LEADING = new RegExp(
+  `^(?:${RELATION_NEGATION_PREFIX}(?:由|被|受)|${RELATION_NEGATION_PREFIX}`
+  + `(?:不可[\\u4e00-\\u9fff]{1,8}地)*(?:${RELATION_VERBS}))(?=[\\u4e00-\\u9fff]{2,}$)`,
+  'u',
+)
 
 /** 名称以编号词收尾时，数字属于编号而非部件标号。 */
 const PROCEDURAL_SUFFIX = /(?:实施例|步骤|权利要求|权项|公式|式|方案)$/
@@ -131,13 +153,29 @@ function isComponentCandidate(name: string, before: string): boolean {
 }
 
 /**
+ * 去掉紧邻上一个标号后的关系前缀，只在不截短合法部件名时返回结果。
+ * @param name - 已经过引入词切分的名称。
+ * @returns 去掉关系前缀或原样返回的名称。
+ */
+function stripRelationLeading(name: string): string {
+  return name.replace(RELATION_LEADING, '')
+}
+
+/**
  * 从一次匹配里取出名称与数字，并应用名称前缀过滤。
  * @param match - 括号形或裸形正则的一次匹配。
  * @param text - 待抽取的全文。
+ * @param stripContext - 该匹配紧邻上一个部件标号时剥离关系谓词前缀。
  * @returns 合格候选；名称前缀排除该数字时为 undefined。
  */
-function readCandidate(match: RegExpExecArray, text: string): { name: string; numeral: string } | undefined {
-  const name = componentName(group(match, 1))
+function readCandidate(
+  match: RegExpExecArray,
+  text: string,
+  stripContext: boolean,
+): { name: string; numeral: string } | undefined {
+  const rawName = group(match, 1)
+  const baseName = componentName(rawName)
+  const name = stripContext && baseName === rawName ? stripRelationLeading(rawName) : baseName
   const raw = group(match, 2)
   // 编号词判定看数字之前的原文（含名称本身），`如图2` 的 `图` 才能命中。
   const numeralStart = matchOffset(match) + match[0].indexOf(raw)
@@ -187,24 +225,45 @@ export function extractNameNumeralPairMatches(text: string): NameNumeralPairMatc
     .sort((left, right) => left.offset - right.offset)
 }
 
+/** 一次两种写法的原始匹配，保留原文起止用于判断紧邻关系。 */
+type RawPairMatch = {
+  readonly match: RegExpExecArray
+  readonly form: NameNumeralPair['form']
+  readonly offset: number
+  readonly end: number
+}
+
 /**
  * 收集两种写法的匹配；保持旧 API 的括号形在前、裸形在后顺序。
  * @param text - 待抽取的全文。
  * @returns 名称/标号对与匹配偏移。
  */
 function collectPairMatches(text: string): { pair: NameNumeralPair; offset: number }[] {
-  const matches: { pair: NameNumeralPair; offset: number }[] = []
+  const raw: RawPairMatch[] = []
   for (const match of text.matchAll(BRACKETED_PAIR)) {
-    const pair = readCandidate(match, text)
-    if (pair === undefined) continue
-    matches.push({ pair: { ...pair, form: 'bracketed' }, offset: matchOffset(match) })
+    const offset = matchOffset(match)
+    raw.push({ match, form: 'bracketed', offset, end: offset + match[0].length })
   }
   for (const match of text.matchAll(BARE_PAIR)) {
-    const pair = readCandidate(match, text)
+    const offset = matchOffset(match)
+    raw.push({ match, form: 'bare', offset, end: offset + match[0].length })
+  }
+  const ordered = [...raw].sort((left, right) => left.offset - right.offset)
+  const adjacent = new Set<RawPairMatch>()
+  for (let index = 1; index < ordered.length; index += 1) {
+    const previous = ordered[index - 1] as RawPairMatch
+    const current = ordered[index] as RawPairMatch
+    if (current.offset === previous.end) adjacent.add(current)
+  }
+  const matches: { pair: NameNumeralPair; offset: number }[] = []
+  for (const entry of raw) {
+    const pair = readCandidate(entry.match, text, adjacent.has(entry))
     if (pair === undefined) continue
-    if (!isBareBoundary(text.slice(matchOffset(match) + match[0].length))) continue
-    if (STANDARD_PART_NAME.test(pair.name) && pair.numeral.length >= 4) continue
-    matches.push({ pair: { ...pair, form: 'bare' }, offset: matchOffset(match) })
+    if (entry.form === 'bare') {
+      if (!isBareBoundary(text.slice(entry.end))) continue
+      if (STANDARD_PART_NAME.test(pair.name) && pair.numeral.length >= 4) continue
+    }
+    matches.push({ pair: { ...pair, form: entry.form }, offset: entry.offset })
   }
   return matches
 }

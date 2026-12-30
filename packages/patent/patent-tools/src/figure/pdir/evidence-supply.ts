@@ -29,6 +29,18 @@ export type MissingEvidenceObject = {
   readonly label: string
 }
 
+/** 标注可借用的回退证据及其来源说明。 */
+type EvidenceFallback = {
+  readonly evidence: readonly EvidenceRef[]
+  readonly source: string
+}
+
+/** 标注证据结果；`borrowedFrom` 存在时说明证据来自借用而非目标自身。 */
+type AnnotationEvidenceResult = {
+  readonly evidence: readonly EvidenceRef[]
+  readonly borrowedFrom?: string
+}
+
 /** 证据供给结果。 */
 export type EvidenceSupplyResult = {
   /** 已挂回证据的 PDIR-S；输入不被修改。 */
@@ -43,8 +55,8 @@ export type EvidenceSupplyResult = {
  * 把说明书证据挂回 PDIR-S。
  *
  * 部件按标号匹配；关系按两端部件与关系类别匹配，无向关系允许反向。视图沿用本图
- * 第一个部件的证据；标注按目标部件或目标视图取证据。任何对象都不会得到空证据却
- * 被当作通过。
+ * 第一个部件的证据；标注按目标部件、目标关系或目标视图取证据，图级或无法解析的
+ * 目标只能借用回退证据并记录 advisory 借用事项。任何对象都不会得到空证据却被当作通过。
  * @param pdir - 编译后的 PDIR-S。
  * @param source - 说明书全文与可重读来源引用。
  * @returns 带证据的 PDIR-S、缺失对象与抽取事项。
@@ -101,39 +113,49 @@ export function attachSpecificationEvidence(
 
   // 视图与标注没有自身证据时可以借用部件证据。本图部件证据是正常供给；本图
   // 一个部件都没有证据时才回退到抽取结果，这种跨图借用必须记成「借用」而不能
-  // 冒充成本对象的命中。
+  // 冒充成本对象的命中。标注的图级目标或无法解析的目标只能借用回退证据，同样
+  // 留下 advisory，不能把无关部件证据当成精确命中。
   const ownFallback = components.find(component => component.evidence.length > 0)
   const extractedFallback = ownFallback === undefined
     ? extraction.components.find(component => component.evidence.length > 0)
     : undefined
-  const fallback = ownFallback?.evidence ?? extractedFallback?.evidence ?? []
-  const fallbackLabel = extractedFallback === undefined
-    ? undefined
-    : `抽取结果中的部件 ${String(extractedFallback.id)}`
+  let fallback: EvidenceFallback | undefined = undefined
+  if (ownFallback !== undefined) {
+    fallback = { evidence: ownFallback.evidence, source: `本图部件 ${String(ownFallback.id)}` }
+  } else if (extractedFallback !== undefined) {
+    fallback = { evidence: extractedFallback.evidence, source: `抽取结果中的部件 ${String(extractedFallback.id)}` }
+  }
+  const fallbackEvidence = fallback?.evidence ?? []
   const borrowIssues: PdirIssue[] = []
 
   const figures = pdir.figures.map((figure) => {
     const views = figure.views.map((view) => {
-      const evidence = viewEvidence(view, figure.components, componentIndex, fallback)
+      const evidence = viewEvidence(view, figure.components, componentIndex, fallbackEvidence)
       if (evidence.length === 0) {
         missing.push({ kind: 'view', id: String(view.id), label: `图 ${String(figure.number)} 视图 ${String(view.id)}` })
-      } else if (evidence === fallback && fallbackLabel !== undefined) {
-        borrowIssues.push(borrowIssue(`图 ${String(figure.number)} 视图 ${String(view.id)}`, fallbackLabel))
+      } else if (evidence === fallbackEvidence && extractedFallback !== undefined) {
+        borrowIssues.push(borrowIssue(
+          `图 ${String(figure.number)} 视图 ${String(view.id)}`,
+          `抽取结果中的部件 ${String(extractedFallback.id)}`,
+        ))
       }
       return { ...view, evidence: [...evidence] }
     })
     const annotations = figure.annotations.map((annotation) => {
-      const evidence = annotationEvidence(annotation, views, componentIndex, fallback)
-      if (evidence.length === 0) {
+      const supplied = annotationEvidence(annotation, views, componentIndex, relations, fallback)
+      if (supplied.evidence.length === 0) {
         missing.push({
           kind: 'annotation',
           id: String(annotation.id),
           label: `图 ${String(figure.number)} 标注 ${String(annotation.id)}`,
         })
-      } else if (evidence === fallback && fallbackLabel !== undefined) {
-        borrowIssues.push(borrowIssue(`图 ${String(figure.number)} 标注 ${String(annotation.id)}`, fallbackLabel))
+      } else if (supplied.borrowedFrom !== undefined) {
+        borrowIssues.push(borrowIssue(
+          `图 ${String(figure.number)} 标注 ${String(annotation.id)}`,
+          supplied.borrowedFrom,
+        ))
       }
-      return { ...annotation, evidence: [...evidence] }
+      return { ...annotation, evidence: [...supplied.evidence] }
     })
     return { ...figure, views, annotations }
   })
@@ -228,22 +250,43 @@ function viewEvidence(
   return fallback
 }
 
-/** 标注证据：目标部件优先，其次目标视图，最后案件级回退。 */
+/**
+ * 取标注证据：目标自身优先；图级或无法解析的目标借用回退证据并标明借用。
+ * @param annotation - 待取证的标注。
+ * @param views - 已挂回证据的视图。
+ * @param componentIndex - 已挂回证据的部件索引。
+ * @param relations - 已挂回证据的关系。
+ * @param fallback - 无目标证据时可借用的部件证据。
+ * @returns 目标或借用的证据及借用来源。
+ */
 function annotationEvidence(
   annotation: Annotation,
   views: readonly DrawingView[],
   componentIndex: ReadonlyMap<string, Component>,
-  fallback: readonly EvidenceRef[],
-): readonly EvidenceRef[] {
-  const target = annotation.target
+  relations: readonly Relation[],
+  fallback: EvidenceFallback | undefined,
+): AnnotationEvidenceResult {
+  const evidence = annotationTargetEvidence(annotation.target, views, componentIndex, relations)
+  if (evidence !== undefined && evidence.length > 0) return { evidence }
+  if (fallback === undefined) return { evidence: [] }
+  return { evidence: fallback.evidence, borrowedFrom: fallback.source }
+}
+
+/** 按目标类型查自身证据；图级目标没有可取自证据的登记项。 */
+function annotationTargetEvidence(
+  target: Annotation['target'],
+  views: readonly DrawingView[],
+  componentIndex: ReadonlyMap<string, Component>,
+  relations: readonly Relation[],
+): readonly EvidenceRef[] | undefined {
+  if (target.kind === 'relation') {
+    return relations.find(relation => relation.id === target.relationId)?.evidence
+  }
   if (target.kind === 'component') {
-    const evidence = componentIndex.get(String(target.componentId))?.evidence
-    if (evidence !== undefined && evidence.length > 0) return evidence
+    return componentIndex.get(String(target.componentId))?.evidence
   }
   if (target.kind === 'view') {
-    const viewId = target.viewId
-    const evidence = views.find(view => view.id === viewId)?.evidence
-    if (evidence !== undefined && evidence.length > 0) return evidence
+    return views.find(view => view.id === target.viewId)?.evidence
   }
-  return fallback
+  return undefined
 }

@@ -114,6 +114,32 @@ describe('extractNameNumeralPairMatches', () => {
   })
 })
 
+describe('关系谓词前的部件名称（F-PAT-390）', () => {
+  it('剥离紧邻上一标号的关系动词而不制造冲突', () => {
+    expect(extractNameNumeralPairs('壳体1支撑底座2。').map(pair => pair.name)).toEqual(['壳体', '底座'])
+    expect(extractNameNumeralPairs('电机3驱动转轴4旋转。').map(pair => pair.name)).toEqual(['电机', '转轴'])
+    expect(extractNameNumeralPairs('壳体1连接底座2。').map(pair => pair.name)).toEqual(['壳体', '底座'])
+    expect(extractNameNumeralPairs('夹持部5夹持盖板6。').map(pair => pair.name)).toEqual(['夹持部', '盖板'])
+    expect(extractNameNumeralPairs('壳体1与底座2固定连接。').map(pair => pair.name)).toEqual(['壳体', '底座'])
+  })
+
+  it('保留以动词词根开头的合法名称', () => {
+    expect(extractNameNumeralPairs('支撑座2。').map(pair => pair.name)).toEqual(['支撑座'])
+    expect(extractNameNumeralPairs('连接座2。').map(pair => pair.name)).toEqual(['连接座'])
+    expect(extractNameNumeralPairs('驱动轴2。').map(pair => pair.name)).toEqual(['驱动轴'])
+    expect(extractNameNumeralPairs('旋转轴2。').map(pair => pair.name)).toEqual(['旋转轴'])
+    expect(extractNameNumeralPairs('壳体1与支撑座2连接。').map(pair => pair.name)).toEqual(['壳体', '支撑座'])
+  })
+
+  it('处理被动、否定与副词修饰的前缀而不误伤其他名称', () => {
+    expect(extractNameNumeralPairs('底座2由电机3驱动。').map(pair => pair.name)).toEqual(['底座', '电机'])
+    expect(extractNameNumeralPairs('壳体1受控制器5控制。').map(pair => pair.name)).toEqual(['壳体', '控制器'])
+    expect(extractNameNumeralPairs('底座2不支撑壳体1。').map(pair => pair.name)).toEqual(['底座', '壳体'])
+    expect(extractNameNumeralPairs('壳体1不可拆卸地连接底座2。').map(pair => pair.name)).toEqual(['壳体', '底座'])
+    expect(extractNameNumeralPairs('壳体1驱动所述转轴4旋转。').map(pair => pair.name)).toEqual(['壳体', '转轴'])
+  })
+})
+
 describe('全角标号', () => {
   it('括号形与裸形都认全角数字，标号归一为半角', () => {
     expect(extractNameNumeralPairs('壳体１０与底座20连接，阀门（３０）固定。')).toEqual([

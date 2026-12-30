@@ -99,12 +99,12 @@ async function mount(options: {
     listDescendants: async () => [],
     sendMessage: async () => 'msg',
   })
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin({
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use({
     name,
     inject,
     Config,

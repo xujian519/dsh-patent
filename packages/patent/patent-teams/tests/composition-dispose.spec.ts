@@ -110,12 +110,12 @@ async function mount(options: MountOptions = {}): Promise<Context> {
   })
   ctx.provide('llm', { resolveCallConfig: async (config: unknown) => config })
   ctx.provide('subagents', makeSubagentsStub(options.children ?? [], options.captain?.id ?? 'captain-1'))
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
-  await ctx.plugin({
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolExecutor)
+  await ctx.use({
     name,
     inject,
     Config,

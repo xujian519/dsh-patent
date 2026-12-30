@@ -45,11 +45,11 @@ export interface HistoryReadWorkerReport {
 
 async function mountHost(root: string): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SqliteSessionQueryEngine, { path: `${root}/session-query.sqlite` })
+  await ctx.use(SessionStore)
+  await ctx.use(JsonlSessionPersistence, { root, compression: 'zstd' })
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SqliteSessionQueryEngine, { path: `${root}/session-query.sqlite` })
   return ctx
 }
 

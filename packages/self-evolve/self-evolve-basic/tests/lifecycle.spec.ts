@@ -106,7 +106,7 @@ describe('self-evolve under a real agent loop', () => {
   async function harness(config: Partial<BasicSelfEvolveConfig> = {}): Promise<{ ctx: Context; agent: Agent }> {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop)
+    await ctx.use(AgentLoop)
     ctx.llm.registerAdapter(['mock'], new ScriptedAdapter([
       bashResponse('call-1', 'false'),
       bashResponse('call-2', 'false'),
@@ -124,7 +124,7 @@ describe('self-evolve under a real agent loop', () => {
       register: () => () => {},
       snapshot: async () => ({ skills: [], complete: true }),
     } as never)
-    await ctx.plugin(BasicSelfEvolveEngine, {
+    await ctx.use(BasicSelfEvolveEngine, {
       allowUnverifiedAutonomousRuns: true,
       minPatternOccurrences: 1,
       maxProposalsPerLoop: 1,

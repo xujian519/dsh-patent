@@ -204,10 +204,10 @@ class TestPersistence extends SessionPersistence {
 
 async function liveContext(config: ConstructorParameters<typeof TestSessionQueryEngine>[1] = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(TestSessionQueryEngine, config)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(TestSessionQueryEngine, config)
   return ctx
 }
 
@@ -264,7 +264,7 @@ describe.each(cancellableSessionListings)('$name cancellation', ({ run }) => {
   it('preserves an exact pre-abort reason without entering persistence', async () => {
     TestPersistence.reset()
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const controller = new AbortController()
     const reason = new Error('session listing cancelled before start')
     controller.abort(reason)
@@ -277,7 +277,7 @@ describe.each(cancellableSessionListings)('$name cancellation', ({ run }) => {
   it('forwards in-flight cancellation and waits for persistence cleanup before rejecting', async () => {
     TestPersistence.reset()
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const controller = new AbortController()
     const reason = new Error('session listing cancelled in flight')
     const started = Promise.withResolvers<undefined>()
@@ -321,7 +321,7 @@ describe.each(cancellableSessionListings)('$name cancellation', ({ run }) => {
   it('preserves cancellation after a persistence implementation ignores the signal', async () => {
     TestPersistence.reset()
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const controller = new AbortController()
     const reason = new Error('session listing cancelled before persistence returned')
     const started = Promise.withResolvers<undefined>()
@@ -348,7 +348,7 @@ describe.each(cancellableExactReads)('$name cancellation', ({ preflight, run }) 
     const persisted = header('pre-aborted-exact-read')
     TestPersistence.reset([{ meta: persisted, events: eventLog() }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const controller = new AbortController()
     const reason = new Error('exact read cancelled before start')
     controller.abort(reason)
@@ -363,7 +363,7 @@ describe.each(cancellableExactReads)('$name cancellation', ({ preflight, run }) 
     const persisted = header('cancelled-exact-preflight')
     TestPersistence.reset([{ meta: persisted, events: eventLog() }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const controller = new AbortController()
     const reason = new Error('exact read preflight cancelled in flight')
     const started = Promise.withResolvers<undefined>()
@@ -419,7 +419,7 @@ describe.each(cancellableExactReads)('$name cancellation', ({ preflight, run }) 
     const entry = { meta: persisted, events: eventLog() }
     TestPersistence.reset([entry])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const controller = new AbortController()
     const reason = new Error('exact read cancelled while backend ignored signal')
     const started = Promise.withResolvers<undefined>()
@@ -471,7 +471,7 @@ describe.each(cancellableExactReads.filter(read => read.preflight === 'stat'))(
       const persisted = header('cancelled-exact-inspect')
       TestPersistence.reset([{ meta: persisted, events: eventLog() }])
       const ctx = await liveContext()
-      await ctx.plugin(TestPersistence)
+      await ctx.use(TestPersistence)
       const controller = new AbortController()
       const reason = new Error('exact read inspection cancelled in flight')
       const started = Promise.withResolvers<undefined>()
@@ -526,7 +526,7 @@ describe('session-query exact reads', () => {
       { meta: corrupt, events: corruptEvents },
     ])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
 
     const snapshot = await ctx.sessionQuery.readSession(valid.id)
     expect(snapshot).toEqual({
@@ -543,7 +543,7 @@ describe('session-query exact reads', () => {
     const shared = header('attach-during-inspect', 2)
     TestPersistence.reset([{ meta: shared, events: eventLog('persisted') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     TestPersistence.readEffect = async () => {
       await createLiveSession(ctx, {
         id: shared.id,
@@ -588,7 +588,7 @@ describe('session-query exact reads', () => {
       },
     ])
     const ctx = await liveContext()
-    await ctx.plugin(SessionTitleService, TITLE_SERVICE_CONFIG)
+    await ctx.use(SessionTitleService, TITLE_SERVICE_CONFIG)
     const shared = await createLiveSession(ctx, { id: sharedHeader.id, meta: { createdAt: 3 } })
     shared.append('session/title', {
       title: 'Live title',
@@ -598,7 +598,7 @@ describe('session-query exact reads', () => {
         provider: brandString<SessionTitleProviderId>('query-test'),
       },
     })
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
 
     await expect(ctx.sessionQuery.readTitle(persistedHeader.id)).resolves.toMatchObject({
       title: 'Persisted title', eventSeq: 0, updatedAt: 20,
@@ -627,8 +627,8 @@ describe('session-query exact reads', () => {
       { meta: second, events: [titleEvent('Second title', 20)] },
     ])
     const ctx = await liveContext()
-    await ctx.plugin(SessionTitleService, TITLE_SERVICE_CONFIG)
-    await ctx.plugin(TestPersistence)
+    await ctx.use(SessionTitleService, TITLE_SERVICE_CONFIG)
+    await ctx.use(TestPersistence)
     const signal = new AbortController().signal
     const missing = brandString<SessionId>('batch-title-missing')
 
@@ -657,7 +657,7 @@ describe('session-query exact reads', () => {
     })
     TestPersistence.reset(entries)
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     let active = 0
     let maximum = 0
     TestPersistence.readOverride = async (id) => {
@@ -686,7 +686,7 @@ describe('session-query exact reads', () => {
     }))
     TestPersistence.reset(entries)
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const timeline: string[] = []
     const releases = new Map<SessionIdType, () => void>()
     TestPersistence.readOverride = id => new Promise((resolve) => {
@@ -741,7 +741,7 @@ describe('session-query exact reads', () => {
     const persisted = header('stalled-title', 1)
     TestPersistence.reset([{ meta: persisted, events: [] }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const controller = new AbortController()
     const reason = new Error('title deadline')
     let started!: () => void
@@ -768,7 +768,7 @@ describe('session-query exact reads', () => {
     TestPersistence.reset(entries)
     const persistedReadConcurrency = 2
     const ctx = await liveContext({ persistedReadConcurrency })
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const controller = new AbortController()
     const reason = new Error('cancel queued title batch')
     const releases: Array<() => void> = []
@@ -812,7 +812,7 @@ describe('session-query exact reads', () => {
     const persisted = header('stalled-title-list', 1)
     TestPersistence.reset([{ meta: persisted, events: [] }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const controller = new AbortController()
     const reason = new Error('title listing deadline')
     let started!: () => void
@@ -851,8 +851,8 @@ describe('session-query exact reads', () => {
       { meta: malformed, events: [malformedTitle] },
     ])
     const ctx = await liveContext()
-    await ctx.plugin(SessionTitleService, TITLE_SERVICE_CONFIG)
-    await ctx.plugin(TestPersistence)
+    await ctx.use(SessionTitleService, TITLE_SERVICE_CONFIG)
+    await ctx.use(TestPersistence)
     TestPersistence.readOverride = async (id) => {
       if (id === failed.id) return Promise.reject(inspectFailure)
       const entry = TestPersistence.entries.get(id)
@@ -913,7 +913,7 @@ describe('session-query exact reads', () => {
     TestPersistence.reset([{ meta: persisted, events: [] }])
     const mixed = await liveContext()
     const mixedLive = await createLiveSession(mixed, { id: brandString<SessionId>('batch-title-mixed-live') })
-    await mixed.plugin(TestPersistence)
+    await mixed.use(TestPersistence)
     TestPersistence.afterList = async () => {
       await createLiveSession(mixed, { id: late.id, meta: { createdAt: late.createdAt } })
       TestPersistence.afterList = undefined
@@ -933,7 +933,7 @@ describe('session-query exact reads', () => {
     TestPersistence.listFailure = new Error('title listing failed')
     const failedList = await liveContext()
     const survivingLive = await createLiveSession(failedList, { id: brandString<SessionId>('batch-title-list-live') })
-    await failedList.plugin(TestPersistence)
+    await failedList.use(TestPersistence)
 
     await expect(failedList.sessionQuery.readTitleSnapshots([survivingLive.id, missing]))
       .resolves.toMatchObject([
@@ -968,7 +968,7 @@ describe('session-query exact reads', () => {
     const ctx = await liveContext()
     await createLiveSession(ctx, { id: shared.id, meta: { createdAt: shared.createdAt } })
     const liveOnly = await createLiveSession(ctx, { id: brandString<SessionId>('format-live'), meta: { createdAt: 5 } })
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const list = vi.spyOn(ctx.sessionPersistence, 'list').mockResolvedValue([
       { header: historical, revision: brandString<SessionPersistenceRevision>('historical'), formatStatus: 'migration-required' },
       { header: current, revision: brandString<SessionPersistenceRevision>('current'), formatStatus: 'current' },
@@ -1001,7 +1001,7 @@ describe('session-query exact reads', () => {
   it('omits unlistable headers from ID filters but reports metadata I/O failures', async () => {
     TestPersistence.reset()
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const id = brandString<SessionId>('unlistable')
     const stat = vi.spyOn(ctx.sessionPersistence, 'stat')
       .mockRejectedValueOnce(new SessionFormatUnsupportedError('unsupported header'))
@@ -1030,7 +1030,7 @@ describe('session-query exact reads', () => {
       }),
       { surfaceOp: 'append' },
     )
-    const persistence = await ctx.plugin(TestPersistence)
+    const persistence = await ctx.use(TestPersistence)
 
     const ids = [durable.id, brandString<SessionId>('missing-filter')]
     const filtered = ctx.sessionQuery.filterSessions([{ kind: 'id', values: ids }])
@@ -1234,7 +1234,7 @@ describe('session-query exact reads', () => {
       ...others.map(meta => ({ meta, events: eventLog('other') })),
     ])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
 
     await expect(ctx.sessionQuery.readEvent({ sessionId: target.id, seq: SessionSeq(0) }))
       .resolves.toMatchObject({ session: { id: target.id } })
@@ -1255,7 +1255,7 @@ describe('session-query exact reads', () => {
     const foreign = header('foreign-format')
     TestPersistence.reset([{ meta: foreign, events: eventLog('foreign') }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     // The JSONL backend omits a structurally foreign header from a listing and
     // refuses it from one id, so the target lookup meets a refusal and the query
     // must report that refusal instead of absence.
@@ -1295,7 +1295,7 @@ describe('session-query exact reads', () => {
       }),
       { surfaceOp: 'append' },
     )
-    const persistence = await ctx.plugin(TestPersistence)
+    const persistence = await ctx.use(TestPersistence)
 
     expect((await ctx.sessionQuery.listSessions()).map(record => [record.header.id, record.live, record.persisted]))
       .toEqual([[shared.id, true, true], [durable.id, false, true]])
@@ -1335,7 +1335,7 @@ describe('session-query exact reads', () => {
       }),
       { surfaceOp: 'append' },
     )
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     TestPersistence.listFailure = new Error('list unavailable')
     TestPersistence.statFailure = new Error('stat unavailable')
     TestPersistence.readFailure = new Error('inspect unavailable')
@@ -1357,7 +1357,7 @@ describe('session-query exact reads', () => {
     const durable = header('durable-corrupt')
     TestPersistence.reset([{ meta: durable, events: eventLog() }])
     const ctx = await liveContext()
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     const corruption = new SessionPersistenceCorruptionError(
       'stored prefix failed validation',
       { cause: new Error('torn final record') },
@@ -1377,7 +1377,7 @@ describe('session-query exact reads', () => {
     const ctx = await liveContext()
     await expect(ctx.sessionQuery.listEvents(brandString<SessionId>('absent')))
       .rejects.toThrow(expectCode('SESSION_QUERY_SESSION_NOT_FOUND'))
-    await ctx.plugin(TestPersistence)
+    await ctx.use(TestPersistence)
     await expect(ctx.sessionQuery.listEvents(brandString<SessionId>('absent')))
       .rejects.toThrow(expectCode('SESSION_QUERY_SESSION_NOT_FOUND'))
 
@@ -1409,13 +1409,13 @@ describe('session-query exact reads', () => {
         }),
       }] as unknown as SessionEvent[],
     }])
-    const persistence = await ctx.plugin(TestPersistence)
+    const persistence = await ctx.use(TestPersistence)
     await expect(ctx.sessionQuery.listEvents(persisted.id))
       .rejects.toThrow(expectCode('SESSION_QUERY_INVALID_SURFACE'))
     await persistence.dispose()
 
     const direct = new Context()
-    await direct.plugin(SessionStore)
+    await direct.use(SessionStore)
     expect(new TestSessionQueryEngine(direct)).toBeInstanceOf(SessionQueryEngine)
     for (const config of [
       { readWindowMax: -1 },
@@ -1425,7 +1425,7 @@ describe('session-query exact reads', () => {
       { preparedSessionCacheSize: Number.MAX_SAFE_INTEGER + 1 },
     ]) {
       const invalid = new Context()
-      await invalid.plugin(SessionStore)
+      await invalid.use(SessionStore)
       expect(() => new TestSessionQueryEngine(invalid, config))
         .toThrow(expectCode('SESSION_QUERY_INVALID_CONFIG'))
     }
@@ -1443,10 +1443,10 @@ describe('session-query exact reads', () => {
 
   it('leaves the optional persistence dependency optional', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    const fiber = await ctx.plugin(TestSessionQueryEngine)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    const fiber = await ctx.use(TestSessionQueryEngine)
     expect(ctx.sessionQuery).toBeInstanceOf(TestSessionQueryEngine)
     await fiber.dispose()
     expect(ctx.sessionQuery).toBeUndefined()
@@ -1455,11 +1455,11 @@ describe('session-query exact reads', () => {
   it('awaits optional-persistence child-fiber quiescence on disposal', async () => {
     TestPersistence.reset()
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    const query = await ctx.plugin(TestSessionQueryEngine)
-    const persistence = await ctx.plugin(TestPersistence)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    const query = await ctx.use(TestSessionQueryEngine)
+    const persistence = await ctx.use(TestPersistence)
     const optional = (ctx.sessionQuery as unknown as {
       _corpus: { _optionalPersistenceFiber: Fiber }
     })._corpus._optionalPersistenceFiber

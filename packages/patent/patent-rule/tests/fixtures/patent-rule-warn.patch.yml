@@ -1,8 +1,14 @@
 # Test-only patch over the shipped headless profile. The production bundle
 # layers own the agent services, tools, persistence plugin, and defaults.
-- id: headless-startup
+# Keep direct tool calls so the mock model reaches `patent_warn_probe` itself.
+- id: tool-registry-ptc
   disabled: true
 
+- id: tool-registry-native
+  disabled: false
+
+# Keep `headless-startup` enabled: it publishes the workspace root that
+# `sandbox-policy`, `fs`, and `working-directory` chain from.
 - id: headless-runner
   disabled: true
 

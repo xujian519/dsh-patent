@@ -31,11 +31,11 @@ const signal = new AbortController().signal
 
 async function generateGraphviz(input: Record<string, unknown>): Promise<string> {
   const ctx = trackContext(new Context())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const dir = mkdtempSync(join(tmpdir(), 'dsh-figure-live-'))
   ctx.tools.register(createGeneratePatentFigureTool({
     render: renderWithVizWasm,

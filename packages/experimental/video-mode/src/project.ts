@@ -276,7 +276,7 @@ export async function writeProject(
   await ctx.fs.writeText(
     target,
     `${JSON.stringify(validated, null, 2)}\n`,
-    { kind: 'createIfAbsent' },
+    { createMode: 0o644, expected: { kind: 'createIfAbsent' } },
     signal,
   )
   return target

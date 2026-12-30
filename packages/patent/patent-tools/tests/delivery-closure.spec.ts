@@ -122,13 +122,13 @@ type Mounted = { ctx: Context; dir: string }
 async function mount(): Promise<Mounted> {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-delivery-'))
   const ctx = trackContext(new Context())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(RefusingSubprocess)
-  await ctx.plugin(PatentRule, { rulesDir: '', deliveryGate, structuralGate })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(RefusingSubprocess)
+  await ctx.use(PatentRule, { rulesDir: '', deliveryGate, structuralGate })
   for (const name of ['rule_check', 'law_verify', 'matter_log_append', 'patent_workflow_run']) {
     ctx.tools.register(defineContentToolFixture({
       name,

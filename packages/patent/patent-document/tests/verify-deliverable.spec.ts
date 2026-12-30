@@ -318,11 +318,11 @@ describe('deliverableSessionDirectory', () => {
   it('records TOOL_CONTEXT_UNAVAILABLE on tool/result when an agent call has no working-directory service', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ctx.tools.register(createVerifyDeliverableTool(ctx))
       const result = await executeToolFixture(ctx, {
         signal: new AbortController().signal,

@@ -104,11 +104,11 @@ async function runFixture(
   options: { signal?: AbortSignal; agent?: unknown } = {},
 ): Promise<Awaited<ReturnType<typeof executeToolFixture>>> {
   const ctx = trackContext(new Context())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   ctx.tools.register(createPreviewPatentFigureTool(deps))
   return executeToolFixture(ctx, {
     signal: options.signal ?? signal,
@@ -725,12 +725,12 @@ describe('preview_patent_figure schema and registration', () => {
 
   it('registers through ctx.tools and unregisters when its fiber disposes', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const fiber = await ctx.plugin({
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    const fiber = await ctx.use({
       name: 'preview-tool-test',
       inject: ['tools'],
       apply: (child) => {

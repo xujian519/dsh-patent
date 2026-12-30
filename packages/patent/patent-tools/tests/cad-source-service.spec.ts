@@ -84,11 +84,11 @@ describe('patentCadSources facade', () => {
   it('publishes the facade through the owning Cordis effect and withdraws it on disposal', async () => {
     const root = trackContext(new Context())
     const facade = createPatentCadSourceFacade()
-    const fiber = await root.plugin({
+    const fiber = await root.use({
       name: 'cad-source-publisher-test',
       apply: (child) => { child.effect(() => child.provide('patentCadSources', facade)) },
     })
-    const bridge = await root.plugin({
+    const bridge = await root.use({
       name: 'cad-source-bridge-test',
       inject: ['patentCadSources'],
       apply: (child) => {
@@ -99,7 +99,7 @@ describe('patentCadSources facade', () => {
     })
     let seen: unknown
     let resolved = false
-    await root.plugin({
+    await root.use({
       name: 'cad-source-consumer-test',
       inject: ['patentCadSources'],
       apply: async (child) => {

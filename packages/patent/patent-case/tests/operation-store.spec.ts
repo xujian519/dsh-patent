@@ -25,7 +25,7 @@ async function root() {
 async function service(deviceRoot: string) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PatentCase, { deviceRoot })
+  await ctx.use(PatentCase, { deviceRoot })
   return ctx.patentCase
 }
 

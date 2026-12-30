@@ -10,15 +10,17 @@ it('resolves each limit object to the shared defaults and rejects out-of-range l
   expect(config.excel.get()).toEqual(EXCEL_DEFAULTS)
   expect(config.markdown.get()).toEqual(MARKDOWN_PREVIEW_DEFAULTS)
   expect(MARKDOWN_PREVIEW_DEFAULTS).toEqual({ allowRemoteImages: false })
-  expect(OFFICE_DEFAULTS).toEqual({ maxCachedEntries: 8, maxCachedBytes: 64 * 1024 * 1024, maxPending: 8, maxReaders: 32 })
+  expect(OFFICE_DEFAULTS).toEqual({ maxCachedEntries: 8, maxCachedBytes: 64 * 1024 * 1024, maxPending: 8, maxReaders: 32,
+    remoteReadTimeoutMs: 60_000 })
   expect(EXCEL_DEFAULTS).toEqual({
     maxBytes: 16 * 1024 * 1024, maxCells: 250_000, timeoutMs: 15_000,
     maxEntries: 4096, maxEntryBytes: 64 * 1024 * 1024, maxUncompressedBytes: 128 * 1024 * 1024,
   })
   expect(host.Config({ office: { maxCachedEntries: 2 } }).office.get()).toEqual({ ...OFFICE_DEFAULTS, maxCachedEntries: 2 })
-  for (const key of ['maxCachedEntries', 'maxCachedBytes', 'maxPending', 'maxReaders']) expect(() => host.Config({ office: { [key]: 0 } })).toThrow()
+  for (const key of ['maxCachedEntries', 'maxCachedBytes', 'maxPending', 'maxReaders', 'remoteReadTimeoutMs']) expect(() => host.Config({ office: { [key]: 0 } })).toThrow()
   for (const key of ['maxBytes', 'maxCells', 'timeoutMs', 'maxEntries', 'maxEntryBytes', 'maxUncompressedBytes']) expect(() => host.Config({ excel: { [key]: 0 } })).toThrow()
   expect(() => host.Config({ excel: { timeoutMs: 2_147_483_648 } })).toThrow()
+  expect(() => host.Config({ office: { remoteReadTimeoutMs: 2_147_483_648 } })).toThrow()
 })
 
 it('accepts legacy newFilePreview values and keeps the old default', () => {
@@ -29,7 +31,7 @@ it('accepts legacy newFilePreview values and keeps the old default', () => {
 it('activates without Host behavior', async () => {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  const fiber = ctx.plugin(host, {})
+  const fiber = ctx.use(host, {})
   await fiber.await()
   await fiber.dispose()
 })

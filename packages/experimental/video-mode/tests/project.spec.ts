@@ -37,7 +37,7 @@ let ctx: Context
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-video-project-')))
   ctx = new Context()
-  await ctx.plugin(LocalFileSystem, { cwd: root }).await()
+  await ctx.use(LocalFileSystem, { cwd: root }).await()
 })
 
 afterEach(async () => {

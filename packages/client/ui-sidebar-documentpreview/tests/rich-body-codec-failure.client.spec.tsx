@@ -52,7 +52,7 @@ function setup(tabId: TabId) {
 function propsFor(harness: ReturnType<typeof setup>, data: Uint8Array<ArrayBuffer>) {
   return {
     resourceAddress: RESOURCE,
-    content: { kind: 'bytes' as const, data, version: 'v1', absolutePath: '/w/notes.md' },
+    content: { kind: 'bytes' as const, data: new Blob([data]), version: 'v1', absolutePath: '/w/notes.md' },
     wrap: false, scrollportRef: vi.fn(), addResource: vi.fn(), setResources: vi.fn(),
     setRefreshHeld: vi.fn(), adoptBytes: vi.fn(), reloadDocument: vi.fn(),
     useTabInfo: () => ({
@@ -76,13 +76,13 @@ function propsFor(harness: ReturnType<typeof setup>, data: Uint8Array<ArrayBuffe
 }
 
 describe('RichBody unexpected codec failures', () => {
-  it('shows invalid UTF-8 for an untyped decode failure', () => {
+  it('shows invalid UTF-8 for an untyped decode failure', async () => {
     flags.decodeError = true
     try {
       const harness = setup(brandString<TabId>('tab-decode-failure'))
       harness.data[0] = 0xef
       const view = render(<Body {...propsFor(harness, harness.data)} />)
-      expect(view.container.textContent).toBe(en['gate.invalidUtf8'])
+      await waitFor(() => { expect(view.container.textContent).toBe(en['gate.invalidUtf8']) })
       view.unmount()
       harness.controller.dispose()
     } finally {

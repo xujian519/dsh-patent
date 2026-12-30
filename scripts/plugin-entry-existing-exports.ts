@@ -31,7 +31,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'commitPreparedImageFile', 'normalizeImage', 'prepareImageFile', 'readImageFile', 'readRequestImageFile',
     'requestImageVariantId', 'saveImageFile', 'validateImageFile',
   ],
-  '@deepseek-ai/dsh-bash-local': ['ENV_OVERRIDES', 'assertServiceableBashConfig'],
+  '@deepseek-ai/dsh-bash-local': ['ENV_OVERRIDES'],
   '@deepseek-ai/dsh-client-connection': [
     'API_PATH', 'CONNECT_PATH', 'Peer', 'RpcId', 'clientRequestSchema', 'rpcErrorSchema', 'rpcIdSchema',
     'rpcMessageSchema', 'rpcResultSchema', 'serverResponseSchema', 'transportError',
@@ -300,7 +300,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   '@deepseek-ai/dsh-plugin-manager': ['classifyInstallFailure', 'parseInstallSpec', 'pinnedGitOrigin'],
   '@deepseek-ai/dsh-prompt-cache': ['DEFAULT_PROMPT_CACHE_TTL_MS'],
   '@deepseek-ai/dsh-pwsh-local': [
-    'ENCODING_PREAMBLE', 'ENV_OVERRIDES', 'assertServiceablePwshConfig', 'candidatePwshPaths', 'resolvePwshPath',
+    'ENCODING_PREAMBLE', 'ENV_OVERRIDES', 'candidatePwshPaths', 'resolvePwshPath',
   ],
   '@deepseek-ai/dsh-sandbox-policy': ['SANDBOX_MODES', 'setSandboxMode'],
   '@deepseek-ai/dsh-schedule': [

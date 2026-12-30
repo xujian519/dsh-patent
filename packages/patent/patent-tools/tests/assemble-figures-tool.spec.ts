@@ -43,11 +43,11 @@ function figures(paths: readonly string[]): { path: string; figure_number: numbe
 /** 建一个只挂了拼版工具的运行时。 */
 async function ctxWith(cwd: string, deps: AssemblePatentFiguresDeps = {}, useDefaultGate = false): Promise<Context> {
   const ctx = trackContext(new Context())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   ctx.tools.register(createAssemblePatentFiguresTool({
     cwd,
     ...(useDefaultGate ? {} : { figureAssembleGate: 'warn' as const }),
@@ -861,11 +861,11 @@ describe('assemble_patent_figures', () => {
     try {
       writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
       const ctx = trackContext(new Context())
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ctx.tools.register(tool)
       const result = await executeToolFixture(ctx, {
         signal,

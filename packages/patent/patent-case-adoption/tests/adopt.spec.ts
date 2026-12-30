@@ -115,7 +115,7 @@ async function mount(
 ): Promise<Context> {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, {
+  await context.use(PatentCase, {
     deviceRoot,
     workspaces: [...workspaces],
     ...(exportRoots === undefined ? {} : { exportRoots: [...exportRoots] }),

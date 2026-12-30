@@ -132,9 +132,9 @@ async function writeRenderedDocument(
     ? Buffer.from(rendered.content, 'base64')
     : Buffer.from(rendered.content, 'utf8')
   if (rendered.format === 'docx') {
-    await ctx.fs.writeBytes(target, bytes, undefined, exec.signal)
+    await ctx.fs.writeBytes(target, bytes, { createMode: 0o600 }, exec.signal)
   } else {
-    await ctx.fs.writeText(target, rendered.content, undefined, exec.signal)
+    await ctx.fs.writeText(target, rendered.content, { createMode: 0o644 }, exec.signal)
   }
   return {
     template: rendered.template,

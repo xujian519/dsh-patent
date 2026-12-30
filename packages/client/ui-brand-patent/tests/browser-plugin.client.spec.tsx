@@ -19,7 +19,7 @@ const HOLES = ['sidebar.brand.mark', 'sidebar.brand.name', 'conversation.hero.br
 /** Build a slot registry with the two holes declared (or not, to test late declaration). */
 async function bench(declare = true) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   const slots = ctx.get('slots') as SlotRegistry
   const declareHoles = () => slots.register({
     name: 'root',
@@ -50,7 +50,7 @@ describe('DSH Patent browser-brand plugin', () => {
     // animated fish, so leaving any one unoccupied leaves official artwork on
     // screen in a fork build.
     const subject = await bench()
-    await subject.ctx.plugin({ inject: [...inject], apply }).await()
+    await subject.ctx.use({ inject: [...inject], apply }).await()
     expect(subject.slots.entries('sidebar.brand.name')).toHaveLength(1)
   })
 
@@ -59,13 +59,13 @@ describe('DSH Patent browser-brand plugin', () => {
     // package must register under the fork's `local` profile instead, which is
     // the whole reason it exists.
     const subject = await bench()
-    await subject.ctx.plugin({ inject: [...inject], apply }).await()
+    await subject.ctx.use({ inject: [...inject], apply }).await()
     for (const hole of HOLES) expect(subject.slots.entries(hole)).toHaveLength(1)
   })
 
   it('fills declarations made before or after apply and removes every occupant on teardown', async () => {
     const before = await bench()
-    const fiber = before.ctx.plugin({ inject: [...inject], apply })
+    const fiber = before.ctx.use({ inject: [...inject], apply })
     await fiber.await()
     for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(1)
 
@@ -79,7 +79,7 @@ describe('DSH Patent browser-brand plugin', () => {
     for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(0)
 
     const after = await bench(false)
-    await after.ctx.plugin({ inject: [...inject], apply }).await()
+    await after.ctx.use({ inject: [...inject], apply }).await()
     for (const hole of HOLES) expect(after.slots.entries(hole)).toHaveLength(0)
     after.declareHoles()
     await Promise.resolve()

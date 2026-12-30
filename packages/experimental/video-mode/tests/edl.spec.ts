@@ -38,8 +38,8 @@ let ctx: Context
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-video-edl-')))
   ctx = new Context()
-  await ctx.plugin(LocalFileSystem, { cwd: root }).await()
-  await ctx.plugin(LocalSubprocessRuntime).await()
+  await ctx.use(LocalFileSystem, { cwd: root }).await()
+  await ctx.use(LocalSubprocessRuntime).await()
 })
 
 afterEach(async () => {

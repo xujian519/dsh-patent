@@ -22,7 +22,7 @@ const key = (over: Partial<PromptCacheKey> = {}): PromptCacheKey => ({
 describe('PromptCache service', () => {
   it('mounts at ctx.promptCache and serves set/get by exact key', async () => {
     const ctx = new Context()
-    await ctx.plugin(PromptCache, { ttlMs: DEFAULT_PROMPT_CACHE_TTL_MS })
+    await ctx.use(PromptCache, { ttlMs: DEFAULT_PROMPT_CACHE_TTL_MS })
 
     const sections: CachedPromptSection[] = [{ name: 'harness:identity', text: 'You are an AI agent.' }]
     const k = key()
@@ -33,7 +33,7 @@ describe('PromptCache service', () => {
 
   it('distinguishes keys by scope, signature, and config fingerprint', async () => {
     const ctx = new Context()
-    await ctx.plugin(PromptCache, { ttlMs: 10000 })
+    await ctx.use(PromptCache, { ttlMs: 10000 })
 
     const k = key()
     await ctx.promptCache.set(k, [{ name: 'a', text: 'A' }])
@@ -44,7 +44,7 @@ describe('PromptCache service', () => {
 
   it('overwrites an existing entry for the same key', async () => {
     const ctx = new Context()
-    await ctx.plugin(PromptCache, { ttlMs: 10000 })
+    await ctx.use(PromptCache, { ttlMs: 10000 })
 
     const k = key()
     await ctx.promptCache.set(k, [{ name: 'a', text: 'A' }])
@@ -55,7 +55,7 @@ describe('PromptCache service', () => {
   it('expires entries after the TTL', async () => {
     vi.useFakeTimers()
     const ctx = new Context()
-    await ctx.plugin(PromptCache, { ttlMs: 1000 })
+    await ctx.use(PromptCache, { ttlMs: 1000 })
 
     const k = key()
     await ctx.promptCache.set(k, [{ name: 'a', text: 'A' }])
@@ -67,7 +67,7 @@ describe('PromptCache service', () => {
 
   it('invalidate drops the scope bucket', async () => {
     const ctx = new Context()
-    await ctx.plugin(PromptCache, { ttlMs: 10000 })
+    await ctx.use(PromptCache, { ttlMs: 10000 })
 
     const k = key({ scope: agentScope })
     await ctx.promptCache.set(k, [{ name: 'a', text: 'A' }])
@@ -77,10 +77,10 @@ describe('PromptCache service', () => {
 
   it('clears every scope on a system-prompt change', async () => {
     const ctx = new Context()
-    await ctx.plugin(PromptCache, { ttlMs: 10000 })
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
+    await ctx.use(PromptCache, { ttlMs: 10000 })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { personaPrefix: 'You are p.' })
 
     const k = key()
     await ctx.promptCache.set(k, [{ name: 'a', text: 'A' }])
@@ -92,10 +92,10 @@ describe('PromptCache service', () => {
 describe('PromptCache with SystemPrompt assembly', () => {
   it('serves the stable prefix across assembles without re-evaluating providers', async () => {
     const ctx = new Context()
-    await ctx.plugin(PromptCache, { ttlMs: 10000 })
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
+    await ctx.use(PromptCache, { ttlMs: 10000 })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { personaPrefix: 'You are p.' })
 
     let calls = 0
     ctx.systemPrompt.section({
@@ -115,10 +115,10 @@ describe('PromptCache with SystemPrompt assembly', () => {
 
   it('re-evaluates after an explicit invalidation', async () => {
     const ctx = new Context()
-    await ctx.plugin(PromptCache, { ttlMs: 10000 })
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
+    await ctx.use(PromptCache, { ttlMs: 10000 })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { personaPrefix: 'You are p.' })
 
     let calls = 0
     ctx.systemPrompt.section({

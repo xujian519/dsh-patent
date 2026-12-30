@@ -37,7 +37,7 @@ export function mountOpenVikingMcp(ctx: Context, options: {
   if (options.user) headers['x-openviking-user'] = options.user
   if (options.agentId) headers['x-openviking-agent'] = options.agentId
 
-  return ctx.plugin({
+  return ctx.use({
     name: mcpClientName,
     // Preserve the client's declared injections: an inline object without
     // them loses the proxy rights its apply() relies on (systemPrompt, tools).

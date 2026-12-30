@@ -3633,7 +3633,7 @@ describe('apply-failed and registration undo (P0-4)', () => {
       const session = sessionWithBoom()
       const disposed: string[] = []
       provideSkillCatalog(ctx, session, { skills: [], complete: true }, input => () => { disposed.push(input.name) })
-      const scope = await ctx.plugin(ProbeEngine, baseConfig())
+      const scope = await ctx.use(ProbeEngine, baseConfig())
       const engine = probeOf(ctx)
       const [pattern] = await engine.readPatterns(session.id)
       await engine.commit(agentFor(session), l1Proposal('p1', 'cwd-guard', 'x', pattern!.patternId))
@@ -4332,7 +4332,7 @@ describe('workspace verifier degradation and engine edges (P0-2/P0-4/P1.9b)', ()
     provideSkillCatalog(ctx, session, { skills: [], complete: true }, undefined, {
       section: (input: { name: string }) => () => { removed.push(input.name) },
     })
-    const scope = await ctx.plugin(ProbeEngine, baseConfig())
+    const scope = await ctx.use(ProbeEngine, baseConfig())
     const engine = probeOf(ctx)
     const [pattern] = await engine.readPatterns(session.id)
     await engine.commit(agentFor(session), proposal({
@@ -4627,7 +4627,7 @@ async function mountL2Engine(
       return () => {}
     },
   })
-  const scope = await ctx.plugin(ProbeEngine, baseConfig(config))
+  const scope = await ctx.use(ProbeEngine, baseConfig(config))
   return { ctx, session, scope, engine: probeOf(ctx) }
 }
 

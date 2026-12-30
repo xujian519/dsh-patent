@@ -65,7 +65,7 @@ describe('device-local case staging cleanup', () => {
     try {
       const context = new Context()
       contexts.push(context)
-      await context.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
+      await context.use(PatentCase, { deviceRoot, workspaces: [workspace] })
       expect(await context.patentCase.cleanupCaseStaging()).toEqual({
         removedFiles: 2,
         removedBytes: 12 + 6,

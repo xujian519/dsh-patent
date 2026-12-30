@@ -138,11 +138,11 @@ describe('patent_plan_task', () => {
 
   it('transitions with tasks and feedback through the tool render', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(createPatentPlanTaskTool())
     const signal = new AbortController().signal
     const executing = await executeToolFixture(ctx, {
@@ -176,11 +176,11 @@ describe('patent_plan_task', () => {
 
   it('rejects plan steps on a transition instead of reporting a state change that synced nothing', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(createPatentPlanTaskTool())
     const signal = new AbortController().signal
     const withSteps = await executeToolFixture(ctx, {

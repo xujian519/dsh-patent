@@ -10,7 +10,7 @@ it('provides the sanitizer service and withdraws it on unload', async () => {
   onTestFinished(() => ctx.fiber.dispose())
   expect('default' in plugin).toBe(false)
   expect(Loader.prototype.unwrapExports(plugin)).toBe(plugin)
-  const fiber = ctx.plugin(plugin)
+  const fiber = ctx.use(plugin)
   await fiber
   const clean = ctx.documentStaticHtml.sanitize('<!doctype html><html><body><script>alert(1)</script><p>Text</p></body></html>')
   expect(clean).toContain('<p>Text</p>')

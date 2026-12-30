@@ -247,11 +247,11 @@ describe('render_patent_document tool', () => {
   /** Run the tool through the execution pipeline so failures carry `error.info`. */
   async function runThroughPipeline(args: Record<string, unknown>) {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(createRenderPatentDocumentTool({ subprocess: fakeSubprocess(() => successHandle()).runtime }))
     return executeToolFixture(ctx, {
       signal: new AbortController().signal,

@@ -49,15 +49,15 @@ describe('registerOpenVikingTools', () => {
   let ctx: Context
   beforeEach(async () => {
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
   })
 
   async function mountTools(f: ReturnType<typeof mockClient>, sync = { flush: vi.fn(async () => {}), commit: vi.fn(async () => {}) }) {
-    const fiber = ctx.plugin({ apply: (c: Context) => {
+    const fiber = ctx.use({ apply: (c: Context) => {
       registerOpenVikingTools(c, {
         client: f.client,
         sync: () => sync as never,
@@ -111,7 +111,7 @@ describe('registerOpenVikingTools', () => {
 
   it('disposes its registrations with the fiber', async () => {
     const f = mockClient()
-    const fiber = ctx.plugin({ apply: (c: Context) => {
+    const fiber = ctx.use({ apply: (c: Context) => {
       registerOpenVikingTools(c, {
         client: f.client,
         sync: () => ({ flush: vi.fn(), commit: vi.fn() }) as never,
@@ -233,7 +233,7 @@ describe('guardVikingUri', () => {
 describe('mountOpenVikingSkill', () => {
   it('registers the runtime skill with a mounted registry', async () => {
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(SkillRegistry)
     mountOpenVikingSkill(ctx)
     const skills = await ctx.skills.list()
     expect(skills.some(skill => skill.name === 'openviking-memory')).toBe(true)
@@ -245,10 +245,10 @@ describe('registerOpenVikingCommands', () => {
 
   it('registers /memlearn and runs it without a model turn', async () => {
     const ctx = new Context()
-    await ctx.plugin(CommandRuntime)
+    await ctx.use(CommandRuntime)
     const f = mockClient()
     f.find.mockImplementationOnce(async () => ({ memories: [{ context_type: 'memory', uri: 'viking://user/memories/x.md', level: 0, score: 0.9, abstract: 'x' }], resources: [], skills: [], total: 1 }))
-    const fiber = ctx.plugin({ apply: (c: Context) => { registerOpenVikingCommands(c, new LearnService(f.client)) } })
+    const fiber = ctx.use({ apply: (c: Context) => { registerOpenVikingCommands(c, new LearnService(f.client)) } })
     await fiber.await()
     const result = await ctx.commands.execute(stubAgent(), '/memlearn a memorable lesson', [], new AbortController().signal)
     expect(result?.result).toMatchObject({ kind: 'success', text: expect.stringContaining('Merged') })
@@ -256,9 +256,9 @@ describe('registerOpenVikingCommands', () => {
 
   it('reports no-match without pretending a write happened', async () => {
     const ctx = new Context()
-    await ctx.plugin(CommandRuntime)
+    await ctx.use(CommandRuntime)
     const f = mockClient()
-    const fiber = ctx.plugin({ apply: (c: Context) => { registerOpenVikingCommands(c, new LearnService(f.client)) } })
+    const fiber = ctx.use({ apply: (c: Context) => { registerOpenVikingCommands(c, new LearnService(f.client)) } })
     await fiber.await()
     const result = await ctx.commands.execute(stubAgent(), '/memlearn something with no match', [], new AbortController().signal)
     expect(result?.result).toMatchObject({ kind: 'success' })
@@ -267,9 +267,9 @@ describe('registerOpenVikingCommands', () => {
 
   it('returns a failed outcome for an invalid learn request', async () => {
     const ctx = new Context()
-    await ctx.plugin(CommandRuntime)
+    await ctx.use(CommandRuntime)
     const f = mockClient()
-    const fiber = ctx.plugin({ apply: (c: Context) => { registerOpenVikingCommands(c, new LearnService(f.client)) } })
+    const fiber = ctx.use({ apply: (c: Context) => { registerOpenVikingCommands(c, new LearnService(f.client)) } })
     await fiber.await()
     const result = await ctx.commands.execute(stubAgent(), '/memlearn   ', [], new AbortController().signal)
     expect(result?.result.kind).toBe('error')
@@ -281,9 +281,9 @@ describe('registerOpenVikingCommands', () => {
 
   it('returns an error for empty input', async () => {
     const ctx = new Context()
-    await ctx.plugin(CommandRuntime)
+    await ctx.use(CommandRuntime)
     const f = mockClient()
-    const fiber = ctx.plugin({ apply: (c: Context) => { registerOpenVikingCommands(c, new LearnService(f.client)) } })
+    const fiber = ctx.use({ apply: (c: Context) => { registerOpenVikingCommands(c, new LearnService(f.client)) } })
     await fiber.await()
     const result = await ctx.commands.execute(stubAgent(), '/memlearn    ', [], new AbortController().signal)
     expect(result?.result).toMatchObject({ kind: 'error' })
@@ -293,11 +293,11 @@ describe('registerOpenVikingCommands', () => {
 describe('mountOpenVikingMcp', () => {
   it('mounts without failing on an unreachable endpoint', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const fiber = mountOpenVikingMcp(ctx, { endpoint: 'http://127.0.0.1:1', apiKey: '', account: '', user: '', agentId: 'dsh', timeoutMs: 1000 })
     await new Promise(resolve => setTimeout(resolve, 50))
     await fiber.dispose()
@@ -305,22 +305,22 @@ describe('mountOpenVikingMcp', () => {
 
   it('passes identity headers for the MCP session', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const fiber = mountOpenVikingMcp(ctx, { endpoint: 'http://127.0.0.1:1/', apiKey: 'k', account: 'a', user: 'u', agentId: 'dsh', timeoutMs: 1000 })
     await fiber.dispose()
   })
 
   it('omits an empty agent header', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const fiber = mountOpenVikingMcp(ctx, { endpoint: 'http://127.0.0.1:1', apiKey: 'k', account: 'a', user: 'u', agentId: '', timeoutMs: 1000 })
     await fiber.dispose()
   })
@@ -329,14 +329,14 @@ describe('mountOpenVikingMcp', () => {
 describe('tool render branches and edge wires', () => {
   it('memqueue renders the error state and memcommit the nothing-to-commit state', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const f = mockClient()
     f.queue.mockResolvedValueOnce({ name: 'queue', is_healthy: false, has_errors: true, status: '2 errors' })
-    const fiber = ctx.plugin({ apply: (c: Context) => {
+    const fiber = ctx.use({ apply: (c: Context) => {
       registerOpenVikingTools(c, {
         client: f.client,
         sync: () => ({ flush: vi.fn(async () => {}), commit: vi.fn(async () => {}) }) as never,

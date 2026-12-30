@@ -39,6 +39,7 @@ import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { BridgeServer, removeStaleBridgeSockets, resolveBridgePath } from './bridge-server.ts'
 import { printHtmlToPdf } from './print.ts'
 import { isTemplateTrayIcon, shouldHideOnClose, trayIconPath } from './tray.ts'
+import { installationDirectoryEnvironment } from './installation-directory.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
@@ -616,6 +617,7 @@ async function main(): Promise<void> {
         ...desktopTrustedChannel === undefined ? {} : { DSH_TRUSTED_RELEASE_CHANNELS: desktopTrustedChannel },
         DSH_DESKTOP_BRIDGE_PATH: bridgePath,
         DSH_CLIENT_VERSION: desktopClientVersion(),
+        ...installationDirectoryEnvironment(process.platform, app.isPackaged, process.execPath),
       },
       primaryRuntime,
       packageManager: resources,

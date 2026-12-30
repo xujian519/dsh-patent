@@ -50,14 +50,14 @@ beforeEach(async () => {
   originalCwd = process.cwd()
   process.chdir(root)
   ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry).await()
-  await ctx.plugin(SystemPrompt).await()
-  await ctx.plugin(ToolsService).await()
-  await ctx.plugin(LocalFileSystem, { cwd: root }).await()
-  await ctx.plugin(LocalSubprocessRuntime).await()
-  await ctx.plugin(NativeToolExecutor).await()
-  await ctx.plugin(VideoMode, {
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry).await()
+  await ctx.use(SystemPrompt).await()
+  await ctx.use(ToolsService).await()
+  await ctx.use(LocalFileSystem, { cwd: root }).await()
+  await ctx.use(LocalSubprocessRuntime).await()
+  await ctx.use(NativeToolExecutor).await()
+  await ctx.use(VideoMode, {
     fakeProvider: true,
     waitMs: 5000,
     pollMs: 10,

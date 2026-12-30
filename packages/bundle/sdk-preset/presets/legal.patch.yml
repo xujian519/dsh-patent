@@ -1,21 +1,4 @@
 # Generated from packages/bundle/web-app/presets/legal.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.
-# Agent preset legal: one `@deepseek-ai/dsh-agent-preset` declaration inserted
-# after the web patch, carrying the personal legal-practice agent composition.
-#
-# A service row here MUST sit inside a group carrying an `isolate` realm:
-# without one it publishes into the root realm, where it is process-global and
-# the registry refuses the mount. Edits saved from the Web editor override this
-# row's `config.plugins` by id from the profile patch.
-#
-# Legal content ships in this bundle under `skills/legal`: thirteen imported
-# domain libraries (AI governance, commercial, corporate, criminal, employment,
-# IP, law practice, research, litigation, privacy, procurement, product, and
-# regulatory) plus the hand-written mode skills (setup, matter, research,
-# citation-check, quality-gate) and the party-document style skill under
-# `litigation`. All state the agent writes lives inside the
-# session workspace — `./.legal` for profiles and references, `./matters/<slug>`
-# for cases — so the `workspace-write` sandbox covers every mutation without
-# granting access to the rest of `$HOME`.
 - insert:
     - id: preset-legal
       name: '@deepseek-ai/dsh-agent-preset'
@@ -25,9 +8,6 @@
         description: 面向个人法律实务：覆盖 AI 治理、商事合同、公司并购、刑事辩护、劳动用工、知识产权、律师业务、中国法研究、诉讼仲裁、诉讼文书样式、数据隐私、政府采购、产品合规与监管合规。检索经 ego lite 浏览器打开官方法源，结论逐条落到证据文件；交付前按技能执行引用核验与质量门禁。
         order: 7
         plugins:
-          # ── identity ────────────────────────────────────────────────────────────────
-
-          # The preset's own persona, shadowing the deployment default for this agent.
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
@@ -98,110 +78,51 @@
                 - 编排：`todo` 跟踪多阶段任务，`goal` 承载跨轮案件目标，`plan` 用于策略与交付方案，`subagent` 用于独立复核或对立论证。
                 - 交付：`render_doc_template` 生成 DOCX/PDF 等格式，`output_path` 必填；`document_deliver` 登记交付件并做确定性检查，法律质量门禁另行执行。DOCX 不保留修订痕迹、批注、脚注与文内图片；需要这些内容时输出干净副本并另附复核备忘录。
                 - 外部集成：合同管理、电子签章、Slack、邮件未挂载；元典仅当工具清单出现时可用。冷启动访谈的集成检查如实报告"未连接"，不要尝试配置。
-
           - id: progress-updates
             name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
               maxBytes: 65536
-
-          # ── clock ───────────────────────────────────────────────────────────────────
-
-          # 期限、诉讼时效、除斥期间与版本适用都按日期判断，模型需要知道「今天」。
-          # 插件在 agent/pre-step 追加一条带来源的时间快照 user 消息，模型可见且入日志。
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
-
-          # ── shell ───────────────────────────────────────────────────────────────────
-
-          # ego lite 的脚本入口是 `ego-browser nodejs`，因此 bash 是检索链路的前提。
-          # `shell-env` 留在 HOST composition；两个 shell 工具从这里消费宿主注册表。
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'
-
           - id: tool-pwsh
             name: '@deepseek-ai/dsh-tool-pwsh'
             disabled: !!js process.platform !== 'win32'
-
-          # ── filesystem ──────────────────────────────────────────────────────────────
-
-          # Both register into the host `tools` registry and provide nothing, so
-          # they need no realm. The `fs` service and its policy stay in the host.
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
-
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
-
-          # ── background jobs ────────────────────────────────────────────────────────
-
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
-
-          # 期限提醒、续约与年检节点靠它落成持久排程。
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
-
-          # ── skills ──────────────────────────────────────────────────────────────────
-
-          # The skill REGISTRY lives in the host composition and is layered per
-          # scope; these rows register into THIS preset's layer of it. The root
-          # resolves through the package that ships this preset's skills —
-          # `@deepseek-ai/dsh-web-app/skills/legal` — the way the loader resolves
-          # plugin specifiers, so it follows the installation.
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
               customSkillDirs:
                 - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-web-app/package.json')), 'skills/legal')
-
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
-
-          # ── deliverables ────────────────────────────────────────────────────────────
-
-          # `doc-template` renders Markdown/DOCX/PDF from reviewed templates and
-          # injects the shared neutral style guide; `tool-document-deliver` records
-          # the delivered files and runs its deterministic document checks. Both
-          # provide nothing, so they need no realm.
           - id: tool-document-deliver
             name: '@deepseek-ai/dsh-document-deliver'
             config:
               defaultStyle: assistant-neutral
-
           - id: doc-template
             name: '@deepseek-ai/dsh-doc-template'
-            # `templateDirs` adds the party-document styles from the Supreme People's
-            # Court's litigation-form catalog. The core templates carry typed
-            # variables for common filings; `legal-party-document` is the generic
-            # bridge for the remaining styles. The directory ships inside this
-            # bundle's `skills` tree, so it follows the installation the same way
-            # `skill-filesystem` resolves its root.
             config:
               styleGuide: assistant-neutral
               templateDirs:
                 - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-web-app/package.json')), 'skills/legal/handwritten/legal-litigation-party-document-templates/templates')
-
-          # ── goals ───────────────────────────────────────────────────────────────────
-
-          # The host patch disables its own `command-goal` row ("presets own the human
-          # command and model-facing tool"), so a preset mounting only `tool-goal` ships
-          # the goal tool without the `/goal` entry point. Both rows, or neither.
           - id: command-goal
             name: '@deepseek-ai/dsh-command-goal'
-
           - id: tool-goal
             name: '@deepseek-ai/dsh-tool-goal'
-
-          # ── plan mode ───────────────────────────────────────────────────────────────
-
-          # Plan state is per-agent by nature, so an entry-local realm is the correct
-          # lifetime. The section carries the legal planning discipline first and then
-          # the standard plan-mode mechanics.
           - id: planning
             name: cordis:group
             group: true
@@ -225,11 +146,6 @@
                     Make the plan decision-complete: state the goal and success criteria; group the work into ordered steps; name what each step hands to the next; cover edge cases, failure modes, checks, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another person can carry it out without making design decisions.
 
                     When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
-
-          # ── compaction ──────────────────────────────────────────────────────────────
-
-          # Same as `standard`: compaction-basic and the pruner share one realm; the
-          # token meter stays on the host plane.
           - id: compaction
             name: cordis:group
             group: true
@@ -239,52 +155,26 @@
             config:
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
-
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
-
               - id: tool-result-pruner
                 name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
                 config:
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-
-          # ── delegation ────────────────────────────────────────────────
-
-          # The `subagents` registry and its spawn/fork backends live in the HOST
-          # composition. This preset contributes the delegation tools (used for
-          # independent review, adverse-authority testing, and multi-document
-          # consistency checks).
           - id: tool-subagent-control
             name: '@deepseek-ai/dsh-tool-subagent-control'
-
           - id: tool-subagent
             name: '@deepseek-ai/dsh-tool-subagent'
             config:
               provider: spawn
               toolName: subagent
-
           - id: tool-subagent-fork
             name: '@deepseek-ai/dsh-tool-subagent'
             config:
               provider: fork
               toolName: subagent_fork
-
-          # ── legal rule engine ──────────────────────────────────────────────────────
-
-          # dsh-patent-rule：规则引擎与输出门禁。在专利域已验证的 CheckRule 体系
-          # 挂载到法律模式，为交付件提供规则检查（rule_check）与输出合规守卫。
-          # 服务（patentRuleGate）需要独立的 isolate realm。
-          #
-          # 规则加载策略：不使用 manifestPath（那会走 loadRulePack 分层清单路径，
-          # 需要单独的 pack.yaml 入口），而是用 additionalRuleDomains 在专利全量
-          # 规则之上叠加法律域规则。引擎启动时：
-          #   1. loadPatentFullRuleSet() 加载专利基础规则集
-          #   2. resolvePackDir('legal') 定位 assets/rules/domains/legal/
-          #   3. loadRuleSetDir() 加载该目录下 compliance.yaml 中的 5 条 LEGAL-* 规则
-          #   4. mergeRuleSets() 合并到规则引擎
-          # gateToolNames 指定哪些工具的输出触发门禁检查。
           - id: legal-rule
             name: cordis:group
             group: true
@@ -294,35 +184,20 @@
               - id: patent-rule
                 name: '@deepseek-ai/dsh-patent-rule'
                 config:
-                  # 法律模式交付工具：doc-template 渲染与 document-deliver 登记。
-                  # 不纳入专利域的 draft_claims 等，法律模式有自己的交付链路。
                   gateToolNames:
                     - document_deliver
                     - render_doc_template
                     - legal_law_verify
-                  # 在专利全量规则之上叠加法律域合规规则（domains/legal/compliance.yaml）。
-                  # 引擎经 resolvePackDir('legal') 定位到 assets/rules/domains/legal/，
-                  # 再经 loadRuleSetDir 加载该目录下所有 .yaml 规则文件（跳过 pack.yaml）。
                   additionalRuleDomains:
                     - legal
-                  # 交付前置门禁：document_deliver 在本会话内必须先跑过
-                  # legal_law_verify 并留下成功记录；未满足即拒绝该次调用，使缺闸门
-                  # 证据的交付件不落盘。evidence 要求至少识别到一条引用，空文本跑一次
-                  # 不算数；未核验或未收录的引用按默认策略 block，其结果被台账排除。
                   deliveryGate:
                     - tool: document_deliver
-                      requires: [legal_law_verify]
+                      requires:
+                        - legal_law_verify
                       evidence:
                         legal_law_verify:
                           - field: findings
                             minItems: 1
-
-          # ── legal law index ──────────────────────────────────────────────────────
-
-          # dsh-legal-law：法条索引加载与引用核验。加载随包 YAML 法条索引
-          # （国家法律、行政法规、地方性法规与司法解释），提供 legal_law_verify
-          # 工具，对文本中的法条引用做逐条核验（存在性、转录状态、命题匹配）。
-          # gateToolNames 使 document-deliver 的输出先过 legal_law_verify。
           - id: legal-law-index
             name: cordis:group
             group: true
@@ -336,13 +211,6 @@
                   onUnmatched: warn
                   onUnverified: block
                   onNotIndexed: block
-
-          # ── legal knowledge ────────────────────────────────────────────────────
-
-          # dsh-legal-knowledge：法律知识库查询。提供案例检索、法规检索、司法解释
-          # 检索与指导案例查询；有查询库时走 SQLite FTS5，缺少数据库时回退内存存储。
-          # 服务本身不注册工具；同组的 /tool 子路径插件消费该服务并注册
-          # legal_knowledge_search，因此两者必须留在同一个 isolate realm。
           - id: legal-knowledge-index
             name: cordis:group
             group: true
@@ -353,13 +221,6 @@
                 name: '@deepseek-ai/dsh-legal-knowledge'
               - id: legal-knowledge-tool
                 name: '@deepseek-ai/dsh-legal-knowledge/tool'
-
-          # ── legal evidence ────────────────────────────────────────────────────────
-
-          # dsh-legal-evidence：法律域证据三性判定。按《民事诉讼法》第 66 条八类
-          # 法定证据（当事人陈述、书证、物证、视听资料、电子数据、证人证言、
-          # 鉴定意见、勘验笔录）做关联性、合法性、真实性评分。提供 evaluate_legal_evidence
-          # 工具，确定性评分（无模型调用），权重可经 YAML 资产配置。
           - id: legal-evidence-index
             name: cordis:group
             group: true
@@ -368,31 +229,14 @@
             config:
               - id: legal-evidence
                 name: '@deepseek-ai/dsh-legal-evidence'
-
-          # ── remaining model-facing rows ─────────────────────────────────────────────
-
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
-
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:
               allowParallelInProgress: true
-
-          # `document_render` / `document_convert` / `document_recalculate`, admitted once
-          # one of the host-mounted `skill-office` skills loads. Without this row the
-          # skills are visible but their only fallback ("load `office` again") never
-          # yields a tool. `office-kit` and `skill-office` stay host rows; this row
-          # carries no config.
           - id: tool-document
             name: '@deepseek-ai/dsh-tool-document'
-
-          # The `web` service and its providers stay in the host composition; only the
-          # model-facing tool is per-session. `search: false` makes ego lite the single
-          # retrieval entry, so a search summary cannot stand in for an inspected
-          # source. `fetch: true` keeps a static fallback for public pages when the
-          # browser is unavailable; the provider accepts only public HTTP(S)
-          # destinations and pins every connection.
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
             config:

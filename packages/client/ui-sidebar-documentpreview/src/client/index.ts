@@ -27,7 +27,6 @@ import { createTextStore } from './store.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './contract/registry.ts'
 import { documentBannerTabInfoFactory, documentTabInfoFactory } from './contract/document.ts'
-import { apply as registerText } from './text/index.ts'
 import { apply as registerMarkdown } from './markdown/index.ts'
 import { apply as registerHtml } from './html/index.ts'
 import { apply as registerImage } from './image/index.ts'
@@ -132,7 +131,6 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     { name: 'sidebar.right.pane.tab.title', key: TEXTPREVIEW_ID },
     TextTitle,
   )), 'ui-sidebar-documentpreview: text title')
-  registerText(ctx)
   registerRich(ctx, config)
   registerMarkdown(ctx, config.markdown.get() ?? MARKDOWN_PREVIEW_DEFAULTS)
   registerHtml(ctx)

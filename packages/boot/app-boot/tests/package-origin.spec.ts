@@ -87,8 +87,8 @@ async function mount(
 ): Promise<{ ctx: Context; origins: PackageOrigins }> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PluginPackages, { resolution: resolutionValue })
-  await ctx.plugin(PackageOrigins, {
+  await ctx.use(PluginPackages, { resolution: resolutionValue })
+  await ctx.use(PackageOrigins, {
     ...options.policy === undefined ? {} : { policy: options.policy },
     ...options.installAnchor === undefined ? {} : { installAnchor: options.installAnchor },
     ...options.profileDir === undefined ? {} : { profileDir: options.profileDir },
@@ -669,8 +669,8 @@ describe('PackageOrigins generations and persistence', () => {
     void extraDir
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(PluginPackages, { resolution: initial })
-    await ctx.plugin(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile: false })
+    await ctx.use(PluginPackages, { resolution: initial })
+    await ctx.use(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile: false })
     const before = ctx.packageOrigins.currentGeneration
     file(join(bundleDir, 'package.json'), JSON.stringify({ name: 'user-bundle', version: '1.0.0',
       dependencies: { extra: '1.0.0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } }))
@@ -684,8 +684,8 @@ describe('PackageOrigins generations and persistence', () => {
     const root = tempRoot('unresolved')
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(PluginPackages)
-    await ctx.plugin(PackageOrigins)
+    await ctx.use(PluginPackages)
+    await ctx.use(PackageOrigins)
     expect(ctx.packageOrigins.currentGeneration).toBe(0)
     expect(ctx.packageOrigins.snapshot()).toMatchObject({
       generation: 0, records: [], tainted: false, reviewPolicyReady: false,
@@ -697,8 +697,8 @@ describe('PackageOrigins generations and persistence', () => {
 
     const source = new Context()
     contexts.push(source)
-    await source.plugin(PluginPackages)
-    await source.plugin(PackageOrigins, { installAnchor: sourceInstallAnchor(root), stateFile: false })
+    await source.use(PluginPackages)
+    await source.use(PackageOrigins, { installAnchor: sourceInstallAnchor(root), stateFile: false })
     expect(source.packageOrigins.snapshot().policy).toEqual({ distributionChannel: 'local', trustedReleaseChannels: [] })
   })
 
@@ -720,8 +720,8 @@ describe('PackageOrigins generations and persistence', () => {
 
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(PluginPackages)
-    await ctx.plugin(PackageOrigins, { profileDir, stateFile })
+    await ctx.use(PluginPackages)
+    await ctx.use(PackageOrigins, { profileDir, stateFile })
     expect(ctx.packageOrigins.currentGeneration).toBe(2)
     expect(ctx.packageOrigins.snapshot().records).toEqual([])
     expect(ctx.packageOrigins.historyOf(entry.name)).toHaveLength(1)
@@ -828,8 +828,8 @@ describe('PackageOrigins generations and persistence', () => {
     const ctx = new Context()
     contexts.push(ctx)
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    await ctx.plugin(PluginPackages, { resolution: value })
-    await ctx.plugin(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
+    await ctx.use(PluginPackages, { resolution: value })
+    await ctx.use(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
     expect(ctx.packageOrigins.currentGeneration).toBe(1)
     expect(warn).toHaveBeenCalledWith('package-origins: could not persist %s: %s', stateFile, expect.any(String))
     expect(readdirSync(dirname(stateFile))).toEqual(['package-origins.json'])
@@ -852,8 +852,8 @@ describe('PackageOrigins generations and persistence', () => {
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const now = vi.spyOn(Date, 'now').mockReturnValue(fixedNow)
     try {
-      await ctx.plugin(PluginPackages, { resolution: value })
-      await ctx.plugin(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
+      await ctx.use(PluginPackages, { resolution: value })
+      await ctx.use(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
     } finally {
       now.mockRestore()
     }
@@ -874,8 +874,8 @@ describe('PackageOrigins generations and persistence', () => {
     const ctx = new Context()
     contexts.push(ctx)
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    await ctx.plugin(PluginPackages, { resolution: value })
-    await ctx.plugin(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
+    await ctx.use(PluginPackages, { resolution: value })
+    await ctx.use(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
     warn.mockClear()
     writeDependency(entry.packageDir, { name: entry.name, version: entry.version, description: 'changed' })
     const clockFailure = 'clock unavailable'

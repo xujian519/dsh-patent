@@ -54,12 +54,12 @@ function documentTool() {
 
 async function mount(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(PatentRule, {
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(PatentRule, {
     rulesDir: rulesDir(),
     citationGate: [{ tool: 'render_patent_document', textArgs: ['draft'] }],
   })
@@ -252,12 +252,12 @@ describe('交付物引用门禁', () => {
 
   it('声明与工具入参不一致时拒绝调用，而不是静默放行', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(PatentRule, {
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(PatentRule, {
       rulesDir: rulesDir(),
       citationGate: [{ tool: 'render_patent_document', textArgs: ['draftt'] }],
     })
@@ -275,12 +275,12 @@ describe('交付物引用门禁', () => {
 
   it('未声明门禁时不核验制品文本', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(PatentRule, { rulesDir: rulesDir() })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(PatentRule, { rulesDir: rulesDir() })
     ctx.tools.register(documentTool())
     const result = await call(ctx, '依照专利法第99条。')
     expect(result.isError).toBe(false)
@@ -288,14 +288,14 @@ describe('交付物引用门禁', () => {
 
   it('加载期把与工具入参不一致的声明记成告警', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(documentTool())
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
-    await ctx.plugin(PatentRule, {
+    await ctx.use(PatentRule, {
       rulesDir: rulesDir(),
       citationGate: [{ tool: 'render_patent_document', textArgs: ['draftt'] }],
     })

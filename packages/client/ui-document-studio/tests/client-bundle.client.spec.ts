@@ -121,8 +121,8 @@ describe('tsdown client artifact', () => {
     const locale = await import('@deepseek-ai/dsh-client-locale/client')
     // The plugin under test injects `locale`; the locale plugin publishes the service on
     // its own activation turn, so wait for it before mounting or that mount stays pending.
-    await ctx.plugin({ inject: [...locale.inject], apply: locale.apply }).await()
-    const fiber = ctx.plugin(exports)
+    await ctx.use({ inject: [...locale.inject], apply: locale.apply }).await()
+    const fiber = ctx.use(exports)
     return { ctx, fiber, slots, sessionsList, viewSetters }
   }
 
@@ -209,8 +209,8 @@ describe('tsdown client artifact', () => {
       const locale = await import('@deepseek-ai/dsh-client-locale/client')
       // The plugin under test injects `locale`; the locale plugin publishes the service on
       // its own activation turn, so wait for it before mounting or that mount stays pending.
-      await ctx.plugin({ inject: [...locale.inject], apply: locale.apply }).await()
-      const fiber = ctx.plugin(exports)
+      await ctx.use({ inject: [...locale.inject], apply: locale.apply }).await()
+      const fiber = ctx.use(exports)
       await fiber.await()
       const initial = attempts
       vi.advanceTimersByTime(150)

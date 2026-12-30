@@ -74,7 +74,7 @@ describe('ui-patent-writing built client artifact', () => {
     const { exports } = await loadArtifact()
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SlotRegistry)
+    await ctx.use(SlotRegistry)
     const slots = ctx.slots
     slots.register({
       name: 'root',
@@ -94,7 +94,7 @@ describe('ui-patent-writing built client artifact', () => {
         openMaterial: async () => ({ ok: false, error: { code: 'writing/material-not-found', message: 'none', details: {} } }),
       },
     })
-    const fiber = ctx.plugin(exports as { apply: (context: Context) => void; inject: string[] })
+    const fiber = ctx.use(exports as { apply: (context: Context) => void; inject: string[] })
     await fiber.await()
     const entry = slots.entries('conversation.view').find(item => item.options.id === 'patent-writing')
     expect(entry).toMatchObject({

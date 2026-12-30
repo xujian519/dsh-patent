@@ -1,18 +1,4 @@
 # Generated from packages/bundle/web-app/presets/patent-flow.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.
-# Agent preset patent-flow: one `@deepseek-ai/dsh-agent-preset` declaration
-# inserted after the web patch, carrying the Chinese patent process-management
-# agent composition.
-#
-# A service row here MUST sit inside a group carrying an `isolate` realm:
-# without one it publishes into the root realm, where it is process-global and
-# the registry refuses the mount. Edits saved from the Web editor override this
-# row's `config.plugins` by id from the profile patch.
-#
-# Patent process content ships in this bundle under `skills/patent-flow`: the
-# docket, pre-filing, filing, prosecution, grant-and-annuity, contested, and
-# PCT/foreign procedure skills. Every deadline comes from `patent_deadlines`,
-# every amount from `patent_fees`, and every statute citation is decided by
-# `law_verify` before it enters an answer.
 - insert:
     - id: preset-patent-flow
       name: '@deepseek-ai/dsh-agent-preset'
@@ -22,9 +8,6 @@
         description: 面向专利流程管理：覆盖申请前准备、申请文件与受理、初步审查、公布、实质审查、授权登记、复审、无效、PCT/涉外、年费与期限。期限与费用由确定性工具计算并留痕，交付前核对官方文本与待办缺口。
         order: 8
         plugins:
-          # ── identity ────────────────────────────────────────────────────────────────
-
-          # The preset's own persona, shadowing the deployment default for this agent.
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
@@ -78,86 +61,41 @@
                 - 期限与费用：`patent_deadlines`、`patent_fees`；法条：`law_verify`。
                 - 检索与核对：`web_search` 定位官方页面，`web_fetch` 打开原文；以国家知识产权局官网、中国政府网、WIPO 为准。
                 - 文件与编排：`read`、`write`、`edit` 维护案卷；`todo_write` 跟踪阶段；`ask_user_question` 处理人工确认；`skill` 加载对应技能；长任务用后台作业。
-
           - id: progress-updates
             name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
               maxBytes: 65536
-
-          # ── clock ───────────────────────────────────────────────────────────────────
-
-          # 期限、年费年度与文件版本都按日期判断，模型需要知道「今天」。
-          # 插件在 agent/pre-step 追加一条带来源的时间快照 user 消息，模型可见且入日志。
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
-
-          # ── shell ───────────────────────────────────────────────────────────────────
-
-          # `shell-env` stays in the HOST composition; both shell tools consume the
-          # host registry from here.
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'
-
           - id: tool-pwsh
             name: '@deepseek-ai/dsh-tool-pwsh'
             disabled: !!js process.platform !== 'win32'
-
-          # ── filesystem ──────────────────────────────────────────────────────────────
-
-          # Both register into the host `tools` registry and provide nothing, so
-          # they need no realm. The `fs` service and its policy stay in the host.
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
-
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
-
-          # ── background jobs ────────────────────────────────────────────────────────
-
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
-
-          # 期限提醒与年费节点靠它落成持久排程。
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
-
-          # ── skills ──────────────────────────────────────────────────────────────────
-
-          # The skill REGISTRY lives in the host composition and is layered per
-          # scope; these rows register into THIS preset's layer of it. The root
-          # resolves through the package that ships this preset's skills —
-          # `@deepseek-ai/dsh-web-app/skills/patent-flow` — the way the loader
-          # resolves plugin specifiers, so it follows the installation.
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
               customSkillDirs:
                 - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-web-app/package.json')), 'skills/patent-flow')
-
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
-
-          # ── goals ───────────────────────────────────────────────────────────────────
-
-          # The host patch disables its own `command-goal` row ("presets own the human
-          # command and model-facing tool"), so a preset mounting only `tool-goal` ships
-          # the goal tool without the `/goal` entry point. Both rows, or neither.
           - id: command-goal
             name: '@deepseek-ai/dsh-command-goal'
-
           - id: tool-goal
             name: '@deepseek-ai/dsh-tool-goal'
-
-          # ── plan mode ───────────────────────────────────────────────────────────────
-
-          # Plan state is per-agent by nature, so an entry-local realm is the correct
-          # lifetime. The section carries the process-planning discipline first and
-          # then the standard plan-mode mechanics.
           - id: planning
             name: cordis:group
             group: true
@@ -181,11 +119,6 @@
                     Make the plan decision-complete: state the goal and success criteria; group the work into ordered steps; name what each step hands to the next; cover edge cases, failure modes, checks, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another person can carry it out without making design decisions.
 
                     When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
-
-          # ── compaction ──────────────────────────────────────────────────────────────
-
-          # Same as `standard`: compaction-basic and the pruner share one realm; the
-          # token meter stays on the host plane.
           - id: compaction
             name: cordis:group
             group: true
@@ -195,27 +128,18 @@
             config:
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
-
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
-
               - id: tool-result-pruner
                 name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
                 config:
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-
-          # ── delegation ────────────────────────────────────────────────
-
-          # The `subagents` registry and its spawn/fork backends live in the HOST
-          # composition. This preset contributes the delegation tools (independent
-          # review of a docket plan or a deadline table).
           - id: tool-subagent-control
             name: '@deepseek-ai/dsh-tool-subagent-control'
             config:
               interrupt: false
-
           - id: tool-subagent
             name: '@deepseek-ai/dsh-tool-subagent'
             config:
@@ -223,57 +147,25 @@
               toolName: subagent
               modelSelection: true
               modelDiscovery: true
-
           - id: tool-subagent-fork
             name: '@deepseek-ai/dsh-tool-subagent'
             config:
               provider: fork
               toolName: subagent_fork
-
-          # ── patent process tools ────────────────────────────────────────────────────
-
-          # dsh-patent-deadline: `patent_deadlines` computes the statutory and
-          # designated periods of a case from the delivery rules, the holiday
-          # calendar, and the case facts it is given. It is the only date authority
-          # in this preset.
           - id: patent-deadline
             name: '@deepseek-ai/dsh-patent-deadline'
-
-          # dsh-patent-fees: `patent_fees` prices the fee items a case owes against
-          # the transcribed amounts in the shipped index. Policy left at the shipped
-          # default: a total is withheld while any applicable item is unverified or
-          # still needs a case fact, and the tool names what withholds it.
           - id: patent-fees
             name: '@deepseek-ai/dsh-patent-fees'
-
-          # dsh-patent-law: `law_verify` decides a statute or guideline citation
-          # against the shipped index and reports an entry awaiting transcription as
-          # 未核验 instead of accepting it. Policy left at the shipped defaults.
           - id: patent-law
             name: '@deepseek-ai/dsh-patent-law'
-
-          # ── remaining model-facing rows ─────────────────────────────────────────────
-
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
-
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:
               allowParallelInProgress: true
-
-          # `document_render` / `document_convert` / `document_recalculate`, admitted once
-          # one of the host-mounted `skill-office` skills loads. Without this row the
-          # skills are visible but their only fallback ("load `office` again") never
-          # yields a tool. `office-kit` and `skill-office` stay host rows; this row
-          # carries no config.
           - id: tool-document
             name: '@deepseek-ai/dsh-tool-document'
-
-          # The `web` service and its providers stay in the host composition; only
-          # the model-facing tool is per-session. `search` locates official pages and
-          # `fetch` opens them: a fee standard or a notice announced online is only
-          # evidence once its page is opened.
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
             config:

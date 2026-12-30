@@ -29,7 +29,7 @@ async function rootsForTest() {
 async function service(deviceRoot: string, workspace: string | readonly string[]) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, {
+  await context.use(PatentCase, {
     deviceRoot,
     workspaces: typeof workspace === 'string' ? [workspace] : [...workspace],
   })

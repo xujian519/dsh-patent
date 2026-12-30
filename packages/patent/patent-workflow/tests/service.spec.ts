@@ -47,12 +47,12 @@ afterEach(async () => {
 async function mountWorkflow(ctx: Context, config: WorkflowConfig = {}) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-patent-workflow-service-'))
   roots.push(root)
-  await ctx.plugin(Storage)
-  await ctx.plugin(
+  await ctx.use(Storage)
+  await ctx.use(
     { name: StorageJson.name, inject: StorageJson.inject, apply: StorageJson.apply, Config: StorageJson.Config },
     { root: join(root, 'storage') },
   )
-  await ctx.plugin(
+  await ctx.use(
     {
       name: StorageDomain.name,
       inject: StorageDomain.inject,
@@ -64,7 +64,7 @@ async function mountWorkflow(ctx: Context, config: WorkflowConfig = {}) {
   const workflowConfig: WorkflowConfig = { recoveryDir: join(root, 'locks') }
   if (config.maxRounds !== undefined) workflowConfig.maxRounds = config.maxRounds
   if (config.planCompilation !== undefined) workflowConfig.planCompilation = config.planCompilation
-  return await ctx.plugin(PatentWorkflow, workflowConfig)
+  return await ctx.use(PatentWorkflow, workflowConfig)
 }
 
 function makeAgent(id: string): { session: Session } {
@@ -89,10 +89,10 @@ const emptySearchProvider: StageProvider = {
 describe('PatentWorkflow service', () => {
   it('drives a plantask run through approval_pending -> approve -> resume', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(ApprovalService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(ApprovalService)
     await mountWorkflow(ctx)
     try {
       const agent = makeAgent('plantask-approve')
@@ -118,10 +118,10 @@ describe('PatentWorkflow service', () => {
 
   it('fails closed (replanning) when no approval answerer is composed', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(ApprovalService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(ApprovalService)
     await mountWorkflow(ctx)
     try {
       const agent = makeAgent('plantask-no-answerer')
@@ -140,10 +140,10 @@ describe('PatentWorkflow service', () => {
 
   it('supports an out-of-band approve/reject decision entry', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(ApprovalService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(ApprovalService)
     await mountWorkflow(ctx)
     try {
       const agent = makeAgent('plantask-oob')
@@ -385,10 +385,10 @@ describe('PatentWorkflow service', () => {
 
   it('rejects an empty plan before asking for approval, leaving the caseId usable', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(ApprovalService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(ApprovalService)
     await mountWorkflow(ctx)
     try {
       const agent = makeAgent('plantask-empty-plan')
@@ -613,8 +613,8 @@ describe('PatentWorkflow service', () => {
 
   it('removes ctx.patentWorkflow when its fiber disposes (HMR safety)', async () => {
     const ctx = new Context()
-    await ctx.plugin(ApprovalService)
-    const fiber = ctx.plugin(PatentWorkflow)
+    await ctx.use(ApprovalService)
+    const fiber = ctx.use(PatentWorkflow)
     await fiber
     expect(ctx.patentWorkflow).toBeInstanceOf(PatentWorkflow)
     await fiber.dispose()

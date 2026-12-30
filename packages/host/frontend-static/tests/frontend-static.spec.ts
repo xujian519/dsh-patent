@@ -87,7 +87,7 @@ async function loadComposition(): Promise<Context> {
 
   context = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-credentials-local', LocalCredentials],
@@ -442,7 +442,7 @@ describe('index authorization', () => {
       renderIndex: (html: string) => html.replace('<body>', '<body data-rendered>'),
     } as never)
     context.provide('connection', {} as never)
-    await context.plugin(FrontendStatic, { distIndex })
+    await context.use(FrontendStatic, { distIndex })
 
     if (fallback === undefined) throw new Error('frontend-static test: the plugin claimed no fallback seat')
     // The webserver answers an unauthenticated index request from this policy; the

@@ -316,7 +316,7 @@ describe('comfyui configuration', () => {
 
   it('registers the provider models when enabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(VideoMode, { fakeProvider: false, comfyui: { enabled: true } }).await()
+    await ctx.use(VideoMode, { fakeProvider: false, comfyui: { enabled: true } }).await()
     expect(ctx.media.models('video').map(model => model.id)).toEqual([COMFYUI_VIDEO_MODEL])
     expect(ctx.media.models('image').map(model => model.id)).toEqual([COMFYUI_IMAGE_MODEL])
     await ctx.fiber.dispose()
@@ -324,7 +324,7 @@ describe('comfyui configuration', () => {
 
   it('polls a submitted task through the runtime', async () => {
     const ctx = new Context()
-    await ctx.plugin(VideoMode, { fakeProvider: false, videoModel: 'stub/video' }).await()
+    await ctx.use(VideoMode, { fakeProvider: false, videoModel: 'stub/video' }).await()
     let polls = 0
     ctx.media.register({
       id: 'stub',

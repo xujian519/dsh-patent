@@ -29,14 +29,14 @@ const PACKAGE_ATOMS = [
 describe('patent-tools atom effects', () => {
   it('dispose 后撤销本包注册的 atom 与 handler，保留 patent-core 内置', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const key: string = 'sandboxPolicy'
     ctx.provide(key, { workspaceRoot: process.cwd() })
-    const fiber = await ctx.plugin(tool, { workflowStageBudget: 32 })
+    const fiber = await ctx.use(tool, { workflowStageBudget: 32 })
     try {
       for (const name of PACKAGE_ATOMS) {
         expect(globalAtomRegistry.lookup(name)).toBeDefined()

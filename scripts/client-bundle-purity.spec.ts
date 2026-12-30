@@ -618,8 +618,9 @@ describe('client bundle purity gate', () => {
     const chunks = await clientChunks(root, config)
     expect(chunks.map(chunk => chunk.fileName)).toEqual(['client.js'])
     const chunk = chunks[0]!
-    // No baseline package module enters the bundle: the entry is its only source module.
-    expect(chunk.moduleIds.filter(id => !id.startsWith('\0')).map(id => realpathSync(id))).toEqual([realpathSync(entry)])
+    // No baseline package module enters the bundle: the entry is its only source module. Rolldown canonicalizes
+    // module ids through symbolic links, so the emitted id is the entry's real path.
+    expect(chunk.moduleIds.filter(id => !id.startsWith('\0'))).toEqual([realpathSync(entry)])
     const registrations: DshClientModuleManifest[] = []
     const load = (manifest: DshClientModuleManifest): void => { registrations.push(manifest) }
     runInNewContext(chunk.code, { window: { __ModuleLoader__: { load } } })

@@ -160,7 +160,7 @@ describe('speech configuration', () => {
 
   it('registers the speech model when enabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(VideoMode, {
+    await ctx.use(VideoMode, {
       fakeProvider: false,
       speechModel: MINIMAX_SPEECH_MODEL,
       minimax: { apiKey: 'sk-test', speech: { enabled: true } },
@@ -474,7 +474,7 @@ describe('speech provider', () => {
       ctx.provide('credentials', {
         resolve: async () => ({ value: 'sk-runtime', source: 'file' }),
       } as never)
-      await ctx.plugin(VideoMode, {
+      await ctx.use(VideoMode, {
         fakeProvider: false,
         speechModel: MINIMAX_SPEECH_MODEL,
         minimax: { apiKeyEnv: 'DSH_RUNTIME_SPEECH_KEY', speech: { enabled: true } },

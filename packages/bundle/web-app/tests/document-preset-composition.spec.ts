@@ -185,7 +185,7 @@ interface Mounted {
 async function mountDeliveryRows(without: readonly string[] = []): Promise<Mounted> {
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-document-composition-'))
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const rows = documentRows().filter(row => (DELIVERY_ROWS as readonly (string | undefined)[]).includes(row.id))
     .filter(row => !without.includes(row.id as string))
   const configured = rows.map(row => ({
@@ -209,7 +209,7 @@ async function mountDeliveryRows(without: readonly string[] = []): Promise<Mount
     ...configured,
   ]))
   ctx.baseUrl = pathToFileURL(cwd).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   const internal = ctx.loader.internal
   if (internal === undefined) throw new Error('test setup: the Loader reports no module loader to stub')

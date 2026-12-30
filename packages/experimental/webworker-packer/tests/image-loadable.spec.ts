@@ -21,7 +21,6 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import picomatch from 'picomatch'
-import { FiberState } from '@deepseek-ai/cordis'
 import { createNodeBuiltins, REPLACED_PREFIXES } from '@deepseek-ai/dsh-experimental-webworker-runtime/src/node/builtins.ts'
 import {
   setActiveModuleLoader, WorkerModuleLoader,
@@ -332,7 +331,7 @@ const archive = async (): Promise<Uint8Array> =>
     const entry = {
       options: { name: PLUGIN_INVENTORY },
       disabled: false,
-      fiber: { state: FiberState.ACTIVE },
+      fiber: { isReady: true },
       parent: { tree },
     }
     // The packed plugin reads services off its context; this hand-built stand-in

@@ -126,7 +126,7 @@ async function createCase(options: { readonly abstractDraft?: boolean; readonly 
   const deviceRoot = await temporary('dsh-handoff-device-')
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
+  await context.use(PatentCase, { deviceRoot, workspaces: [workspace] })
   const service = context.patentCase
   const writer = createCaseHostWriter(service)
   const matterId = service.createId('matter')

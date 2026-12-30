@@ -153,40 +153,49 @@ export function RichBody({
 
   useEffect(() => {
     if (content.kind !== 'bytes') return
-    const key = `${content.version}:${content.absolutePath}:${content.data.byteLength}:${state?.sizeOverride === true}:${state?.resetEpoch ?? 0}`
-    if (lastKeyRef.current === key) return
-    let document: DecodedMarkdown
-    try {
-      document = decodeMarkdown(content.data)
-    } catch (error: unknown) {
+    let cancelled = false
+    const blob = content.data
+    void blob.arrayBuffer().then((buffer) => {
+      if (cancelled) return
+      const bytes = new Uint8Array(buffer)
+      const key = `${content.version}:${content.absolutePath}:${blob.size}:${state?.sizeOverride === true}:${state?.resetEpoch ?? 0}`
+      if (lastKeyRef.current === key) return
+      let document: DecodedMarkdown
+      try {
+        document = decodeMarkdown(bytes)
+      } catch (error: unknown) {
+        lastKeyRef.current = key
+        setPrepared({ kind: 'codec-error', error: error instanceof MarkdownCodecError ? error.code : 'invalid-utf8' })
+        return
+      }
+      const gate = checkRichGate(bytes.byteLength, document.body, limits, state?.sizeOverride === true)
+      if (gate.kind !== 'ok') {
+        lastKeyRef.current = key
+        setPrepared({ kind: 'gate', gate })
+        return
+      }
+      const baseCanonical = canonicalizeMarkdown(document.body)
+      if (baseCanonical === null) {
+        lastKeyRef.current = key
+        setPrepared({ kind: 'parse-failed' })
+        return
+      }
+      const result = controller.openDocument(tab.id, target, {
+        data: bytes, version: content.version, absolutePath: content.absolutePath,
+      }, document, baseCanonical)
       lastKeyRef.current = key
-      setPrepared({ kind: 'codec-error', error: error instanceof MarkdownCodecError ? error.code : 'invalid-utf8' })
-      return
-    }
-    const gate = checkRichGate(content.data.byteLength, document.body, limits, state?.sizeOverride === true)
-    if (gate.kind !== 'ok') {
-      lastKeyRef.current = key
-      setPrepared({ kind: 'gate', gate })
-      return
-    }
-    const baseCanonical = canonicalizeMarkdown(document.body)
-    if (baseCanonical === null) {
-      lastKeyRef.current = key
-      setPrepared({ kind: 'parse-failed' })
-      return
-    }
-    const result = controller.openDocument(tab.id, target, {
-      data: content.data, version: content.version, absolutePath: content.absolutePath,
-    }, document, baseCanonical)
-    lastKeyRef.current = key
-    if (result === 'conflict') {
-      setPrepared({ kind: 'conflict' })
-      return
-    }
-    if (result === 'restored' && preparedRef.current?.kind === 'editor') return
-    const initialBody = result === 'restored' ? (controller.draftBody(tab.id) ?? document.body) : document.body
-    generationRef.current += 1
-    setPrepared({ kind: 'editor', document, baseCanonical, initialBody, generation: generationRef.current })
+      if (result === 'conflict') {
+        setPrepared({ kind: 'conflict' })
+        return
+      }
+      if (result === 'restored' && preparedRef.current?.kind === 'editor') return
+      const initialBody = result === 'restored' ? (controller.draftBody(tab.id) ?? document.body) : document.body
+      generationRef.current += 1
+      setPrepared({ kind: 'editor', document, baseCanonical, initialBody, generation: generationRef.current })
+    }).catch(() => {
+      if (!cancelled) setPrepared({ kind: 'parse-failed' })
+    })
+    return () => { cancelled = true }
   }, [content, tab.id, target, controller, limits, state?.sizeOverride, state?.resetEpoch])
 
   if (content.kind !== 'bytes') {

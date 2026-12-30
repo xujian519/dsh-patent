@@ -405,13 +405,13 @@ describe('structural gate apply', () => {
 
   async function mounted(textArgs: string[], strict: boolean): Promise<Context> {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(documentTool())
-    await ctx.plugin(PatentRule, {
+    await ctx.use(PatentRule, {
       rulesDir: makeRulesFixture(),
       structuralGate: [{ tool: 'render_patent_document', textArgs, ruleIds: ['TEST-LAYOUT'], strict }],
     })
@@ -420,13 +420,13 @@ describe('structural gate apply', () => {
 
   it('strict textArgs 与已注册工具的入参不一致时加载失败', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(documentTool())
-    await expect(ctx.plugin(PatentRule, {
+    await expect(ctx.use(PatentRule, {
       rulesDir: makeRulesFixture(),
       structuralGate: [{ tool: 'render_patent_document', textArgs: ['draftt'], ruleIds: ['TEST-LAYOUT'], strict: true }],
     })).rejects.toThrow(/draftt/)
@@ -474,12 +474,12 @@ describe('tools/pre-execute 制品结构门禁', () => {
 
   async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(PatentRule, config)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(PatentRule, config)
     return ctx
   }
 
@@ -546,12 +546,12 @@ describe('tools/pre-execute 制品结构门禁', () => {
 
   it('strict 声明无法解析时插件加载失败，而不是带着未装上的门禁继续跑', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await expect(ctx.plugin(PatentRule, {
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await expect(ctx.use(PatentRule, {
       rulesDir: makeRulesFixture(),
       structuralGate: [{ tool: 'render_patent_document', textArgs: ['draft'], ruleIds: ['PR-OA-007'], strict: true }],
     })).rejects.toThrow(PatentRule.StructuralGateConfigError)
@@ -559,13 +559,13 @@ describe('tools/pre-execute 制品结构门禁', () => {
 
   it('未知规则 id 告警但不阻塞挂载', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
-    await ctx.plugin(PatentRule, {
+    await ctx.use(PatentRule, {
       rulesDir: makeRulesFixture(),
       structuralGate: [
         { tool: 'render_patent_document', textArgs: ['sections'], ruleIds: ['NO-SUCH-RULE'] },
@@ -582,12 +582,12 @@ describe('tools/pre-execute 制品结构门禁', () => {
 
   it('未知门禁检查族加载失败，而不是降级成默认族', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await expect(ctx.plugin(PatentRule, {
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await expect(ctx.use(PatentRule, {
       rulesDir: makeRulesFixture(),
       gateCheckTypes: ['keyword_blocklist', 'not_a_check_type'],
     })).rejects.toThrow(/未知的门禁检查类型 "not_a_check_type"/)
@@ -595,12 +595,12 @@ describe('tools/pre-execute 制品结构门禁', () => {
 
   it('「缺失即违规」族加载失败，只能经制品结构门禁执行', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await expect(ctx.plugin(PatentRule, {
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await expect(ctx.use(PatentRule, {
       rulesDir: makeRulesFixture(),
       gateCheckTypes: ['keyword_blocklist', 'structural_analysis'],
     })).rejects.toThrow(/"structural_analysis" 是「缺失即违规」族/)
@@ -608,23 +608,23 @@ describe('tools/pre-execute 制品结构门禁', () => {
 
   it('空门禁检查族与选不出任何规则都加载失败，不注册零规则门禁', async () => {
     const base = new Context()
-    await base.plugin(MemorySessionDataService)
-    await base.plugin(SessionProjectionRegistry)
-    await base.plugin(SystemPrompt)
-    await base.plugin(ToolRuntime)
-    await base.plugin(NativeToolRegistry)
-    await expect(base.plugin(PatentRule, {
+    await base.use(MemorySessionDataService)
+    await base.use(SessionProjectionRegistry)
+    await base.use(SystemPrompt)
+    await base.use(ToolRuntime)
+    await base.use(NativeToolRegistry)
+    await expect(base.use(PatentRule, {
       rulesDir: makeRulesFixture(),
       gateCheckTypes: [],
     })).rejects.toThrow(/门禁检查类型为空/)
 
     const emptySelection = new Context()
-    await emptySelection.plugin(MemorySessionDataService)
-    await emptySelection.plugin(SessionProjectionRegistry)
-    await emptySelection.plugin(SystemPrompt)
-    await emptySelection.plugin(ToolRuntime)
-    await emptySelection.plugin(NativeToolRegistry)
-    await expect(emptySelection.plugin(PatentRule, {
+    await emptySelection.use(MemorySessionDataService)
+    await emptySelection.use(SessionProjectionRegistry)
+    await emptySelection.use(SystemPrompt)
+    await emptySelection.use(ToolRuntime)
+    await emptySelection.use(NativeToolRegistry)
+    await expect(emptySelection.use(PatentRule, {
       rulesDir: makeRulesFixture(),
       gateCheckTypes: ['pattern_analysis'],
     })).rejects.toThrow(/输出门禁规则为零/)

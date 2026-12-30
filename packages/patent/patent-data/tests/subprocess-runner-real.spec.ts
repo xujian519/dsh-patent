@@ -15,7 +15,7 @@ const workdirs: string[] = []
 
 async function createRunner(options?: { graceMs?: number; maxOutputBytes?: number }): Promise<SubprocessEgoSpawnRunner> {
   const ctx = new Context()
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   contexts.push(ctx)
   return new SubprocessEgoSpawnRunner(ctx.subprocess, options)
 }

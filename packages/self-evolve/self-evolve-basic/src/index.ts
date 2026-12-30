@@ -1764,7 +1764,7 @@ export class BasicSelfEvolveEngine extends SelfEvolveEngine {
     const frontmatter = (value: string): string => value.replace(/\n/g, ' ')
     const text = `---\nname: ${skillName}\ndescription: ${frontmatter(description)}\nwhenToUse: ${frontmatter(whenToUse)}\n---\n\n${content}\n`
     const target = await fs.resolve(join('.dsh', 'skills', skillName, 'SKILL.md'), { cwd })
-    await fs.writeText(target, text)
+    await fs.writeText(target, text, { createMode: 0o644 })
   }
 
   /**
@@ -1878,7 +1878,7 @@ export class BasicSelfEvolveEngine extends SelfEvolveEngine {
     previous?.dispose()
     this.liveSkills.delete(skillName)
     const target = await fs.resolve(join('.dsh', 'skills', skillName, 'SKILL.md'), { cwd })
-    await fs.writeText(target, `<!-- self-evolve rollback tombstone: ${skillName} retired at ${new Date().toISOString()} -->\n`)
+    await fs.writeText(target, `<!-- self-evolve rollback tombstone: ${skillName} retired at ${new Date().toISOString()} -->\n`, { createMode: 0o644 })
   }
 
   /**

@@ -83,11 +83,11 @@ import { apply, name, inject, Config as ConfigSchema } from '@deepseek-ai/dsh-mc
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -235,7 +235,7 @@ describe('apply (plugin lifecycle)', () => {
     mockConnect.mockImplementation(async () => {
       await connection.promise
     })
-    const fiber = ctx.plugin({ name: 'mcp-client-lifecycle', inject, apply }, stdioConfig)
+    const fiber = ctx.use({ name: 'mcp-client-lifecycle', inject, apply }, stdioConfig)
     let activated = false
     const activation = Promise.resolve(fiber).then(() => { activated = true })
 
@@ -265,7 +265,7 @@ describe('apply (plugin lifecycle)', () => {
       connecting.resolve()
       return Promise.resolve()
     })
-    const fiber = ctx.plugin({ name: 'mcp-pending-startup', inject, apply }, { ...stdioConfig, reconnect: { enabled: false } })
+    const fiber = ctx.use({ name: 'mcp-pending-startup', inject, apply }, { ...stdioConfig, reconnect: { enabled: false } })
     const activation = Promise.resolve(fiber).catch((error: unknown) => error)
     try {
       await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalledTimes(1) })
@@ -295,11 +295,11 @@ describe('apply (plugin lifecycle)', () => {
 
   it('releases the serverName reservation on dispose', async () => {
     const first = new Context()
-    await first.plugin(PersistedSessionDataService)
-    await first.plugin(SessionProjectionRegistry)
-    await first.plugin(SystemPrompt)
-    await first.plugin(ToolRuntime)
-    await first.plugin(NativeToolRegistry)
+    await first.use(PersistedSessionDataService)
+    await first.use(SessionProjectionRegistry)
+    await first.use(SystemPrompt)
+    await first.use(ToolRuntime)
+    await first.use(NativeToolRegistry)
     await apply(first, stdioConfig)
 
     await first.fiber.dispose()
@@ -308,11 +308,11 @@ describe('apply (plugin lifecycle)', () => {
     // Same root would conflict; a fresh app root reuses the name freely,
     // and the disposed instance no longer holds the reservation on its root.
     const second = new Context()
-    await second.plugin(PersistedSessionDataService)
-    await second.plugin(SessionProjectionRegistry)
-    await second.plugin(SystemPrompt)
-    await second.plugin(ToolRuntime)
-    await second.plugin(NativeToolRegistry)
+    await second.use(PersistedSessionDataService)
+    await second.use(SessionProjectionRegistry)
+    await second.use(SystemPrompt)
+    await second.use(ToolRuntime)
+    await second.use(NativeToolRegistry)
     await expect(apply(second, stdioConfig)).resolves.toBeUndefined()
     await second.fiber.dispose()
   })
@@ -442,9 +442,9 @@ describe('apply (plugin lifecycle)', () => {
   })
 
   it('effect disposer unregisters the CURRENT generation and closes client', async () => {
-    // Load through ctx.plugin so ONLY the plugin's fiber is disposed — the
+    // Load through ctx.use so ONLY the plugin's fiber is disposed — the
     // registry must survive to observe the unregistration.
-    const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools', 'systemPrompt'], apply }, stdioConfig)
+    const fiber = ctx.use({ name: 'mcp-client', inject: ['tools', 'systemPrompt'], apply }, stdioConfig)
     await fiber
 
     // Advance to a second generation first.
@@ -520,7 +520,7 @@ describe('apply (plugin lifecycle)', () => {
 
   it('unregisters the section when the plugin is disposed', async () => {
     mockGetInstructions.mockReturnValue('server rules')
-    const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools', 'systemPrompt'], apply }, stdioConfig)
+    const fiber = ctx.use({ name: 'mcp-client', inject: ['tools', 'systemPrompt'], apply }, stdioConfig)
     await fiber
 
     expect((await ctx.systemPrompt.assemble()).sections.find(s => s.name === 'mcp:srv')?.text)
@@ -539,7 +539,7 @@ describe('apply (plugin lifecycle)', () => {
     mockGetInstructions.mockReturnValue('rules-b')
     // One Fiber owns one connection, so a second instance mounts as its own
     // plugin; its section still lands on the inherited system prompt.
-    await ctx.plugin({ name: 'mcp-client', inject, apply }, ConfigSchema({
+    await ctx.use({ name: 'mcp-client', inject, apply }, ConfigSchema({
       transport: 'streamable-http',
       serverName: 'web',
       url: 'http://localhost:3000/mcp',

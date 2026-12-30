@@ -106,7 +106,7 @@ async function temporary(prefix: string): Promise<string> {
 async function service(deviceRoot: string, workspaces: string[]) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces })
+  await context.use(PatentCase, { deviceRoot, workspaces })
   return context.patentCase
 }
 

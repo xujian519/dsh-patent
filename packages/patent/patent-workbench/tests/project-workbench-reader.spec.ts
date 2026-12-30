@@ -87,7 +87,7 @@ async function tempRoot(prefix: string): Promise<string> {
 async function caseContext(deviceRoot: string, workspaces: readonly string[]): Promise<Context> {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces: [...workspaces] })
+  await context.use(PatentCase, { deviceRoot, workspaces: [...workspaces] })
   return context
 }
 
@@ -421,7 +421,7 @@ async function serviceFor(
   workspace: string,
   options: { readonly mode?: 'legacy' | 'managed' | 'device'; readonly coverageMatrix?: boolean } = {},
 ): Promise<PatentWorkbenchService> {
-  await context.plugin(PatentWorkbenchService, {
+  await context.use(PatentWorkbenchService, {
     ...(options.mode === undefined ? {} : { mode: options.mode }),
     workspaceRoot: workspace,
     ...(options.coverageMatrix === true ? { coverageMatrix: true } : {}),

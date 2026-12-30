@@ -122,7 +122,7 @@ afterEach(() => {
 describe('PatentKnowledge service', () => {
   it('serves the shipped case anchors without opening a database', async () => {
     const ctx = new Context()
-    await ctx.plugin(PatentKnowledge, { knowledgeDir: '/tmp/patent-knowledge-anchors-unused' })
+    await ctx.use(PatentKnowledge, { knowledgeDir: '/tmp/patent-knowledge-anchors-unused' })
     const hits = ctx.patentKnowledge.caseAnchorSearch({ topic: '创造性', limit: 3 })
     expect(hits).toHaveLength(3)
     expect(hits.every(hit => hit.topic === '创造性' || hit.subtopic === '创造性')).toBe(true)
@@ -134,7 +134,7 @@ describe('PatentKnowledge service', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-patent-knowledge-svc-'))
     makeDb(dir)
     const ctx = new Context()
-    await ctx.plugin(PatentKnowledge, { knowledgeDir: dir })
+    await ctx.use(PatentKnowledge, { knowledgeDir: dir })
     cleanups.push(() => {
       rmSync(dir, { recursive: true, force: true })
     })
@@ -228,7 +228,7 @@ describe('PatentKnowledge service', () => {
       rmSync(dir, { recursive: true, force: true })
     })
     const ctx = new Context()
-    const fiber = ctx.plugin(PatentKnowledge, { knowledgeDir: dir })
+    const fiber = ctx.use(PatentKnowledge, { knowledgeDir: dir })
     await fiber
     expect(ctx.patentKnowledge).toBeInstanceOf(PatentKnowledge)
     await fiber.dispose()

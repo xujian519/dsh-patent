@@ -107,12 +107,12 @@ async function boot(
   await writeFile(configPath, yml)
 
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   context = ctx
   const workspaceKey: string = 'sandboxPolicy'
   ctx.provide(workspaceKey, { workspaceRoot: root })
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-subprocess-local', LocalSubprocessRuntime],

@@ -12,12 +12,12 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function install(overrides: Partial<Pkg.Config> = {}) {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  const fiber = await ctx.plugin(Pkg, {
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  const fiber = await ctx.use(Pkg, {
     failOnUnverified: overrides.failOnUnverified ?? Pkg.DEFAULT_FEE_POLICY.failOnUnverified,
     ...(overrides.feeTablePath === undefined ? {} : { feeTablePath: overrides.feeTablePath }),
   })
@@ -61,18 +61,18 @@ describe('@deepseek-ai/dsh-patent-fees plugin surface', () => {
     const registered: ManagedToolDeclaration[] = []
     const disposed: string[] = []
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('patentCasePolicy', {
       registerManagedToolDeclaration(declaration: ManagedToolDeclaration) {
         registered.push(declaration)
         return () => { disposed.push(declaration.name) }
       },
     } as never)
-    const fiber = await ctx.plugin(Pkg, { failOnUnverified: Pkg.DEFAULT_FEE_POLICY.failOnUnverified })
+    const fiber = await ctx.use(Pkg, { failOnUnverified: Pkg.DEFAULT_FEE_POLICY.failOnUnverified })
     await vi.waitFor(() => { expect(registered).toHaveLength(1) })
     expect(registered[0]).toEqual({
       name: 'patent_fees',
@@ -113,12 +113,12 @@ describe('@deepseek-ai/dsh-patent-fees plugin surface', () => {
 
   it('fails loud at load when the configured fee index is missing', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await expect(ctx.plugin(Pkg, { failOnUnverified: true, feeTablePath: '/nonexistent/fees.yaml' }))
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await expect(ctx.use(Pkg, { failOnUnverified: true, feeTablePath: '/nonexistent/fees.yaml' }))
       .rejects.toThrow(/费用索引不可读/)
   })
 })

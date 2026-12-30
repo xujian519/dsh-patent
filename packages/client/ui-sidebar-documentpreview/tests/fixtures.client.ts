@@ -31,8 +31,7 @@ import type { TextStore } from '../src/client/store.ts'
 import type { DocumentPreviewProps } from '../src/client/contract/document.ts'
 import type { CodeViewerInput } from '@deepseek-ai/dsh-client-ui-code-viewer/client'
 import { LazyCodeViewer } from '@deepseek-ai/dsh-client-ui-code-viewer/src/client/LazyCodeViewer.tsx'
-import { TextBody } from '../src/client/text/TextBody.tsx'
-import { textBodyDefinition } from '../src/client/text/index.ts'
+import { CODE_BODY_ID } from '../src/client/code/index.ts'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 
 type BodySlot = PropsRenderSlots<'sidebar.right.tab.document'>['renderSlot']
@@ -184,13 +183,12 @@ export function harness(
   const tabActions = { bindCommands: vi.fn(() => vi.fn()), openResource: vi.fn(), openTab: vi.fn(), close: vi.fn(), replace: vi.fn() }
   const browser = { registered: true, directory: ROOT as string | undefined }
   const useSession: SnapshotSelectorHook<SessionSnapshot> = select => select(sessionSnapshot(SESSION))
-  const definitions = [textBodyDefinition(() => t('viewer.text'))]
-  // The document slot renders the plain body; other positions mark their input.
+  const definitions = [rowDefinition]
+  // The document slot renders the fixture rows; the banner position stays empty for rich-mode specs.
   const renderSlot: TextPreviewProps['renderSlot'] = (key: string, owner: unknown, opts?: { hookContext?: unknown }) => {
+    void opts
     if (key === 'sidebar.right.tab.document') {
-      return createElement(TextBody, {
-        ...owner as object, useTabInfo: opts?.hookContext, sessionId: SESSION, useResource,
-      } as DocumentPreviewProps)
+      return createElement(FixtureRows, { content: (owner as DocumentPreviewProps).content })
     }
     if (key === 'sidebar.right.tab.document.action' || key === 'sidebar.right.tab.document.banner') return null
     return createElement('div', {
@@ -247,7 +245,7 @@ export function harness(
 
 /** Native byte result returned by the generated workspace Remote. */
 export function byteResult(data = new Uint8Array([0, 1, 255])): RemoteResult<DocumentFileBytes> {
-  return { ok: true, value: { absolutePath: '/host/notes', version: 'v1', offset: 0, eof: true, bytes: data.byteLength, data } }
+  return { ok: true, value: { absolutePath: '/host/notes', version: 'v1', offset: 0, eof: true, bytes: data.byteLength, data: new Blob([data]) } }
 }
 
 /**
@@ -264,3 +262,18 @@ export function unservedConfigForms(): never {
     whileServed: () => () => {},
   } as never
 }
+
+/** A DOM-based renderer exercises the document owner's source-row navigation without mounting CodeMirror. */
+export function FixtureRows({ content }: Pick<DocumentPreviewProps, 'content'>) {
+  if (content.kind !== 'text') return null
+  return content.pages.flatMap((page) => {
+    if (page.lines === 0) return []
+    return page.text.split('\n').map((line, index) => createElement('div', {
+      key: page.offset + index, 'data-textpreview-line': page.offset + index,
+    }, line + '\n'))
+  })
+}
+
+export const rowDefinition = {
+  id: CODE_BODY_ID, extensions: [], priority: 'builtin', title: () => 'Code', loading: 'text-pages', wrap: true, sourceLines: true,
+} as const

@@ -127,25 +127,25 @@ async function fixture(options: {
   const ctx = new Context()
   contexts.push(ctx)
   const adapter = new TestAdapter()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(LocalFileSystem, { cwd: workspace })
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(LocalFileSystem, { cwd: workspace })
   if (options.withWorkingDirectory ?? true) {
-    await ctx.plugin(WorkingDirectory, { defaultDirectory: workspace })
+    await ctx.use(WorkingDirectory, { defaultDirectory: workspace })
   }
   const additionalWorkspaces = options.additionalWorkspaces ?? []
   const workspaces = [workspace, ...additionalWorkspaces]
   if (options.mountPatentCase ?? true) {
-    await ctx.plugin(PatentCase, { deviceRoot, workspaces })
+    await ctx.use(PatentCase, { deviceRoot, workspaces })
   }
-  await ctx.plugin(PatentCasePolicy, {
+  await ctx.use(PatentCasePolicy, {
     ...options.inheritPolicyWorkspaces === true ? {} : { workspaces },
     localProviders: options.localProviders ?? [],
   })
@@ -359,18 +359,18 @@ async function collect(stream: AsyncIterable<StreamChunk>): Promise<StreamChunk[
 async function policyConfigContext(config: PolicyConfig): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(LocalFileSystem, { cwd: tmpdir() })
-  await ctx.plugin(WorkingDirectory, { defaultDirectory: tmpdir() })
-  await ctx.plugin(PatentCasePolicy, config)
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(LocalFileSystem, { cwd: tmpdir() })
+  await ctx.use(WorkingDirectory, { defaultDirectory: tmpdir() })
+  await ctx.use(PatentCasePolicy, config)
   return ctx
 }
 
@@ -2943,7 +2943,7 @@ describe('declarative managed-tool admission', () => {
 
   it('removes installed declarations when the owning plugin unloads', async () => {
     const { ctx, bodies } = await fixture()
-    const fiber = await ctx.plugin({
+    const fiber = await ctx.use({
       name: 'declaration-owner-probe',
       inject: ['tools'],
       apply(child: Context) {

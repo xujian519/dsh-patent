@@ -76,7 +76,7 @@ describe('@deepseek-ai/dsh-openviking real Loader composition', () => {
 
     context = new Context()
     context.baseUrl = pathToFileURL(root).href + '/'
-    await context.plugin(Loader)
+    await context.use(Loader)
     context.loader.builtins.include = Include
     // Plugin namespaces are the real shipped modules; only the sibling MCP
     // client is stubbed so the test stays hermetic (no network handshake).
@@ -102,7 +102,7 @@ describe('@deepseek-ai/dsh-openviking real Loader composition', () => {
         return modules.get(specifier)
       },
     } as unknown as NonNullable<typeof context.loader.internal>
-    await context.plugin(MemorySessionDataService)
+    await context.use(MemorySessionDataService)
     await context.loader.create({
       name: 'cordis:include',
       config: { path: pathToFileURL(join(root, 'cordis.yml')).href },

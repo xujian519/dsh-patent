@@ -28,9 +28,6 @@
   "apps/cli/tests/profiles/web/tests/web-failure-matrix.expected.e2e.ts": {
     "b3c0424bc873307072ccf232cd7abbb0a1ece1788c21ef2118f3c2d2fa779a67": 1
   },
-  "apps/cli/tests/web-agent-presets.e2e.ts": {
-    "c5d3358e90b511df0f4a8ebdca98d819023909d6bf53823d208f91fc8b8aa9f2": 1
-  },
   "apps/desktop-publisher/src/desktop-auto-update-environment.mjs": {
     "2775d18dc22c7bf3a70bde76a26da0dfb1a4808b3db9cbcc71757183d24b5493": 1
   },
@@ -304,16 +301,6 @@
   "packages/account/deepseek-account/src/index.ts": {
     "032ccb43787d83b6152fdde6966790930766f03745450cd67fafc826574491a0": 1
   },
-  "packages/account/deepseek-account/tests/notifications.spec.ts": {
-    "9e1b667ded6d400f1fafd626a7dc0ecb53785e2cc253414afaa95f117c1a950b": 1,
-    "bec979dbb2ef4ad42dcd3330e5d994cc170f7bce429606e61258f0995d7ac079": 1,
-    "f11339fdb1d8563c9115c5f8521bff4be0223e2b6b1086f1cdee1ac22d298bd3": 1
-  },
-  "packages/account/deepseek-account/tests/origins.spec.ts": {
-    "1319e06bcc2c9f9791609f0f603b103cd37c402eff1f21d396f8b482e0330bcc": 1,
-    "2e2f26db02b9681b863911d0ffdee4b5d1c0f7c2522d34a11f60680242ac4d29": 1,
-    "b222830409f3e4185c0fb7f27b462d49a6cd254b6a3d8e6c0ec3733a01d338b4": 1
-  },
   "packages/acp/acp/tests/content.spec.ts": {
     "92cb12ab458eadb935a1893a8e59525454ccb31fcc3f8cf0be7275eb410a637b": 1
   },
@@ -343,8 +330,6 @@
     "764e9ae3c78fc8a8e47de4f840494f86df7ff920264d09caca0d47699b8ac687": 1
   },
   "packages/api/session-controller/src/client/sessions/session.ts": {
-    "46eb4df0c09e6f30e2215ef7028ec21f9e44daa4dcbdd5bf6be2b1471abcfad5": 1,
-    "66cd2fab894cad1e54e12b51f7f80eb2e2661af550192c3f3f7e56891678a847": 1,
     "8f2a6b557e7f8588bec1fead9026dd249ba29d848bc47f52443506d520e8c079": 1,
     "e101aaa2702b7569c85d5848989759e408a30d5f47a860b260028ae0c9b2edd1": 1
   },
@@ -483,6 +468,9 @@
   "packages/client/file-upload/src/http-route.ts": {
     "e8828c93c600342ffb48a14ed17e2ed06def7ada431bd04ca315f85d0e6e07c7": 1
   },
+  "packages/client/input-trigger/src/core/menu.ts": {
+    "df77a9ef66ca765518f23db8e262d06fbd8ff731cc75bf0599af3654478502f6": 1
+  },
   "packages/client/modules/src/index.ts": {
     "491da77d8a7f28bffa83625e817cbcf8f5dbf0bd69a2997de8487145b5024ec7": 1,
     "4edc5b053cac1f313cf4ac575a7d9e7e12ee89398ffffb44e830a3f1c2a5a6c3": 1,
@@ -547,9 +535,6 @@
   "packages/client/ui-agent-preset/tests/apply.client.spec.ts": {
     "3596f80b5cd01cd9314702e2aa7fe9286a9bb32f300e9b49c7404d28dc1ab72f": 1,
     "5ec745d3b262c8c32b8401a6516b2f21a46d5255cfe49573a1cf9324f81dbd89": 1
-  },
-  "packages/client/ui-agent-preset/tests/section-store.client.spec.ts": {
-    "b10b2bf3370c13531d90099cfd9cea4fc3c656fc5702123a1555586fb0fe7401": 1
   },
   "packages/client/ui-agent-team/src/client/TeamCommandRow.tsx": {
     "fc237db0ee1e746876546483696c5d9e6e07a2a5b3f537e32cd1447a23b6a33e": 1
@@ -651,11 +636,7 @@
     "0e23dca449005f44dd40264b1e8a663a20b21d4321a1ee70f07431a3b0e4982a": 1,
     "1f804f001caf11123ea1a72b4344ebd9ae7c4c18e45fc74f661f5baf82c8b07f": 1,
     "2bad250a0e2a051d7ada3a3e5a7e7b5d29f5b3dc6540df9c3c3c502dff664aea": 1,
-    "776f653642e4d348899d139fc9531481d459b55fe4bf0711229b7b14e7ec75c0": 1,
     "a6ced453e06e6f717b656d49b886a13b33193522b1dd4aed692506b455323793": 1,
-    "aa8530e332af5e7dc9b0e640f7903c99a2210e4ff2c1c76bd2418425b717a905": 1,
-    "b2c6eb75ee20af1946e3e773d18a15530c03f531fde6f14c7e596e43c0c72a39": 1,
-    "d607b9ce1c4fec50558f06b956f2b1a8e2a2a8fde5e9b14cfcd45ce757792b46": 1,
     "e10714b1962cf6a6863c8245067b1c3285e54157371303d599e226109cee1895": 1
   },
   "packages/client/ui-chat/tests/chat-viewport.client.spec.ts": {
@@ -758,14 +739,9 @@
     "eca7e246fc4521407111db4e558aed6ad0645cfd10312011f96abe31542f11f3": 1
   },
   "packages/client/ui-conversation/tests/input-bar.client.spec.tsx": {
-    "35a291b6bd5ba962801b9b0a39065db00ff8e648aa8bdd3640a8d29e3095231b": 1,
     "453b937a87d4c4ae006d3ccf2606a4356c6868ea0eaf4f87be0031de2d40716c": 1,
-    "4e9cb6c0b1affc98c84c3177b054da31b463063d1638e7fdaf73dcbeb6000b68": 1,
-    "8adf3a02e12a0c2f62334584b079aec96fbacba202fc264a03484809cce00762": 1,
     "92b5bf27ed8851885eae22bd6a71d6f2fb7b91f699978c57436e80758bfc3183": 1,
-    "ab199db1115ad601cc7c146c1d7002e6562f4de5faf8e402f263b92e17110690": 1,
-    "f0e07e8c7134a4d4d18c506bce41984374132649300e94b248ea7b88cd415045": 1,
-    "f93f99dc78ab09ac4b7a6331cd310d4ede8b03ad395972411ed5ab9b5b725da4": 1
+    "ab199db1115ad601cc7c146c1d7002e6562f4de5faf8e402f263b92e17110690": 1
   },
   "packages/client/ui-conversation/tests/input-reference-submit.client.spec.ts": {
     "e4767fd75b9d16134b973ecdfec054071e1e1994e2d376df594d8a2185c8b7b1": 1
@@ -849,9 +825,6 @@
   "packages/client/ui-input-trigger/src/client/MenuView.tsx": {
     "607b33bfe92010f06265caeca5928a11ec8a93654d47f1ecd8dd932587b95d7f": 1
   },
-  "packages/client/input-trigger/src/core/menu.ts": {
-    "df77a9ef66ca765518f23db8e262d06fbd8ff731cc75bf0599af3654478502f6": 1
-  },
   "packages/client/ui-layout/src/client/AppFrame.tsx": {
     "7b3dd9563133e413daccdb5e52ef8bda01a62cd967ce45d57312e9a15213b112": 1
   },
@@ -869,9 +842,6 @@
     "c480f5e1c13dd50ab45c75b04644f1deafc2fd5a17ccbbd1669cf02b50c1a757": 1,
     "c8f5ee9f5a24ce426cfd8d1778ced5580e9d599acff2fbde197f8cfb57671c4c": 1,
     "ca7f1912e7840d1de548f3f88e2fe1edb0fef4f87090f6a2fa7733599dcf6415": 1
-  },
-  "packages/client/ui-model-selection/src/client/provider-order.ts": {
-    "47f4c78fa4bea67ddad29961075467cf31976c2aba21eea2fd6a9c74fd5e9bc2": 2
   },
   "packages/client/ui-model-selection/tests/model-select.client.spec.tsx": {
     "beb29b9048929f6fd339bdf2c64642b250ecc984ee4799eef7560ee9b1f7477c": 1
@@ -905,13 +875,6 @@
     "89aa106743e0d2d3839e3269a8f74f208ecd282139cc4101b795433f4ef2b61a": 1,
     "ea8672c0359b7bdb76430a9325eda77200a2c48bcaeaaa38d6d470554b804a70": 1
   },
-  "packages/client/ui-permission-presets/src/client/index.ts": {
-    "7a24662da80faf365792ed82088fdb015b1186309a75310e48257eff961b8e6a": 1,
-    "d7db12c4aad494d9bfb7792cf35546547d005e3c4f6994be08062b80b421e4c2": 1
-  },
-  "packages/client/ui-permission-presets/src/client/PermissionRow.tsx": {
-    "64fa06db95a61c820ca3289e4b456e1f5b8e61289e7c8999f0391fca430e600d": 1
-  },
   "packages/client/ui-plan/src/client/plan-definition.ts": {
     "542424d67ed28efc08f7812aa934e58c53255239b9e2d9c6abca54d82e734174": 1
   },
@@ -933,7 +896,6 @@
   },
   "packages/client/ui-plugin-manager/src/client/manager-store.ts": {
     "2775d18dc22c7bf3a70bde76a26da0dfb1a4808b3db9cbcc71757183d24b5493": 1,
-    "8defd6285f94ab174a6a2f7aa524b0e6eb7c7fed4d4110b51f38b06774f6b5b6": 1,
     "9a405341779833dc87d4ff5d7fd739aa7d91c09536afb10c5a97d946c1a3f96d": 1
   },
   "packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx": {
@@ -996,11 +958,7 @@
     "685fd44fe12f838c23cf02a28a35939e0695c633a3a028ebae317ecc1d85bd38": 1
   },
   "packages/client/ui-plugin-recommendations/src/client/Card.tsx": {
-    "1edfb0e1d96680122f29ddb41f9a18122c292d36ffa6b4075b990015376613f8": 1,
-    "35a89c39a35cb60cc93088609db86013a86496e5362f0da62ab13cb9bdf412ee": 1,
     "42c5f2134f419063c625f321d09589e85604d87d0485658b62cc04c66b55ba28": 1,
-    "c357d1344a02c861c8c8d0daae68220dd53e492ef00ded2e29829b7a3ecbad61": 1,
-    "cc1723d310e1a6737ea2af66620e0ecd28c4c11bcc4d651647c83d3532f91259": 1,
     "fc237db0ee1e746876546483696c5d9e6e07a2a5b3f537e32cd1447a23b6a33e": 1,
     "fc937fd0d4c9d4b3ae718ac5a6421049587ba282af96613a674cf0143b8b7e80": 1
   },
@@ -1287,10 +1245,6 @@
   "packages/client/ui-settings-subagent/src/client/subagent-model-selection-card-controller.ts": {
     "e929f1267c1568f3a4ae4b581ac3250a3031313cb3f7a4a09be5c9b7685771ba": 1
   },
-  "packages/client/ui-settings-subagent/src/client/SubagentModelSelectionFields.tsx": {
-    "2d5b6de45562448cd4ddb2010ef4985ca27e147d891f74107ca3e181dade7f34": 1,
-    "d3119dab3c1fbc4bbf5f0887fe4669e0d8f8baa3c59338bbcbcca96eee050b76": 1
-  },
   "packages/client/ui-settings-web-search/src/client/WebSearchCard.tsx": {
     "c0016d688bfa862e5a45b7dfc6b52e1ee83805ad601a48a562e0e5cbb7a434b4": 1
   },
@@ -1334,12 +1288,6 @@
     "47f4c78fa4bea67ddad29961075467cf31976c2aba21eea2fd6a9c74fd5e9bc2": 2,
     "8c87ba5945443e804bafb7fd3c4f89c5d26a7765c5e3b646833cf249ef60c79d": 1
   },
-  "packages/client/ui-sidebar-documentpreview/src/client/zoom/ZoomViewport.tsx": {
-    "4aee2cfae536ea5845f718e9c958429f831a1e44502d1f217ca5ab231039ad5e": 1
-  },
-  "packages/client/ui-sidebar-documentpreview/tests/document-seat.client.spec.tsx": {
-    "0c4bd3748f429452120260788b9699e7c3e9a87efc7b015264358dd9b628b4e2": 1
-  },
   "packages/client/ui-sidebar-documentpreview/tests/excel-convert.client.spec.ts": {
     "eb11c44c852108d5b08d7a58fdaf7b983b461ad1012bdb4d2baf3d5458537d7b": 1
   },
@@ -1357,9 +1305,6 @@
     "85ab4d5e2ef80977c423e332f6d387e1988e8db0ed330a9cb9138e5cca44c0fc": 1,
     "96ed37ffac60db1ad5f1e4e2935f4e8e15951305ec0f436294a985f81e48a0ae": 1,
     "c7c52efea368a832dff4623ad4f55ac94f0c8ab38149bb6bc22abf620ef57c93": 1
-  },
-  "packages/client/ui-sidebar-documentpreview/tests/renderer-loading.client.spec.tsx": {
-    "32d4b2fe5e8bdce3ccbd4b832a291f88ba05c4d11a12742fa64895a7491855de": 1
   },
   "packages/client/ui-sidebar-files/src/client/FileNavigator.tsx": {
     "06619cfb046bc16e9b38241fb08d9023ed638411298cbc32c1d47bc188e895e2": 1,
@@ -1739,14 +1684,6 @@
   "packages/document/tool-document/tests/tool-document.spec.ts": {
     "bb018a8faf3efa0c6aceec96658ef2d1a22038ca86249cdefa6d867e12899862": 1
   },
-  "packages/experimental/auto-review/tests/auto-review.e2e.ts": {
-    "0ee8aadac6bc27549f7ddff482a2965f4ac61fc0a9cb69b53a2deb3e7a306476": 1
-  },
-  "packages/experimental/auto-review/tests/fixtures/headless-reviewer.ts": {
-    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
-    "4a260b7881fecf71e227ffc401b848e7c8416ca24482e7575cceaed8b6008484": 1,
-    "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 1
-  },
   "packages/experimental/browser-use-stagehand-native/src/worker-rpc.ts": {
     "56f29e5c0826555ba347c9e95ca836774039e8a33c754dfb12e54a37ec54878c": 1
   },
@@ -1764,9 +1701,6 @@
   },
   "packages/experimental/client-ui-connectors/src/server-form.ts": {
     "2c08d905d21f4f707a2b8e0d300da2fa7573e9e030031fa5887209c98efdc464": 1
-  },
-  "packages/experimental/client-ui-connectors/tests/custom-servers.spec.ts": {
-    "c71e669fbd370ebdb9c9b0352b56868738ccd28ce49af6272dfd9f57150b8f00": 1
   },
   "packages/experimental/client-ui-cot-translation/src/client/preferences-form.ts": {
     "21c3ba920056f7ae293e9a191ae5a8d33948ddadf4b7da06c18eea1cf0666f7f": 1
@@ -1880,19 +1814,6 @@
   "packages/experimental/client-ui-forge/src/client/viewed-files.ts": {
     "1164fc8a4c7eb50b20db35275fd66d5b102b9013e503ac2f5e283f1f03321449": 1
   },
-  "packages/experimental/client-ui-worktree/src/client/worktree-settings-form.ts": {
-    "d0444fe41fc2a6ac45f6a0c920f20a8ddf08770f9ffb92e89f5b3ea32e86f13b": 1
-  },
-  "packages/experimental/client-ui-worktree/src/client/WorktreeNameDialog.tsx": {
-    "afda96c622b952b0333ded2406edab3ef9dcb0fdcdffc11277c9c9581c4adadf": 1
-  },
-  "packages/experimental/client-ui-worktree/src/client/WorktreeProgress.tsx": {
-    "06f4966a7319b1f3ba120f439e67217118cc8f02940b07679139c98d616a2a99": 1,
-    "971dde49aa5bcd720911e0571317e6ff1c39163f3d2db675007d5556eddf7c13": 1
-  },
-  "packages/experimental/client-ui-worktree/src/client/WorktreeToggle.tsx": {
-    "1b894f71bb5d7552bc68d62aba4118cf0e00dcbe3ad2cca7e279546481396e6f": 1
-  },
   "packages/experimental/client-ui-forge/src/diff.ts": {
     "828c6df84c035b82a303b3690b5f8396bfd2939572d0b787061036419912b845": 1,
     "88e5dc9e1f55e720c0b5d1ba8120b55358c0d9b010a35d8ef83088538a4e1be2": 1
@@ -1910,9 +1831,6 @@
   "packages/experimental/client-ui-forge/src/parse.ts": {
     "be88f3b59581e1e94a030c93157b37560498332eb9c54b54d3c1b6c47203dd4a": 1,
     "c6d8c0afce84f729cb8f8bc1a6ce706f4fb170f9692bb7ed67fdd1ddbfcb15da": 1
-  },
-  "packages/experimental/worktree/src/session-worktree.ts": {
-    "83fbad19bb7e6277a1559d933e6ce4b9ad5682055e34050a547a70ff70f8a900": 1
   },
   "packages/experimental/client-ui-forge/tests/changes-tab.client.spec.tsx": {
     "1fe0aad7afa77075ef8120c9a47b20eb5c3bb16cb75fa13127ec5a4388c8c866": 1,
@@ -2020,6 +1938,19 @@
   },
   "packages/experimental/client-ui-voice-input/tests/preparation.client.spec.tsx": {
     "a8383d7849abb6d8a105a105f5635087afaa27799fe8e2b62f60ccde0972523f": 1
+  },
+  "packages/experimental/client-ui-worktree/src/client/worktree-settings-form.ts": {
+    "d0444fe41fc2a6ac45f6a0c920f20a8ddf08770f9ffb92e89f5b3ea32e86f13b": 1
+  },
+  "packages/experimental/client-ui-worktree/src/client/WorktreeNameDialog.tsx": {
+    "afda96c622b952b0333ded2406edab3ef9dcb0fdcdffc11277c9c9581c4adadf": 1
+  },
+  "packages/experimental/client-ui-worktree/src/client/WorktreeProgress.tsx": {
+    "06f4966a7319b1f3ba120f439e67217118cc8f02940b07679139c98d616a2a99": 1,
+    "971dde49aa5bcd720911e0571317e6ff1c39163f3d2db675007d5556eddf7c13": 1
+  },
+  "packages/experimental/client-ui-worktree/src/client/WorktreeToggle.tsx": {
+    "1b894f71bb5d7552bc68d62aba4118cf0e00dcbe3ad2cca7e279546481396e6f": 1
   },
   "packages/experimental/forge-github/src/graphql.ts": {
     "5d7d8ccb73ffa9951883182bb66e3565e579bba2a7e4c3feaf6c6ca757e43f33": 1,
@@ -2423,6 +2354,9 @@
   "packages/experimental/webworker-runtime/src/transport/synthetic-http.ts": {
     "7d0a4ad2e24ceac285363e8d858ffd874408e3a585fd57e2ac715897bc3c74fe": 1
   },
+  "packages/experimental/worktree/src/session-worktree.ts": {
+    "83fbad19bb7e6277a1559d933e6ce4b9ad5682055e34050a547a70ff70f8a900": 1
+  },
   "packages/extensions/cordis-client-runner/src/client/inspect-registry.ts": {
     "9d24d0a77684e70f18316b735f04737c02e6b1ea94a2610c8b7e11a8933d2767": 1
   },
@@ -2518,17 +2452,8 @@
   "packages/jobs/tool-jobs/src/index.ts": {
     "b3d88af2ca130585952533c3ff64fa98b35f390575716a431e4b6ce7757b0887": 1
   },
-  "packages/law/law-core/src/continuation.ts": {
-    "2d5d8be06eb66b8e5ccde3b8821e23ff2e4400eb78e0cf224832084e104ce455": 1
-  },
   "packages/legal/legal-evidence/src/tool/evaluate-evidence.ts": {
     "df02d2f550ad11326f5e7f3e9495322a07724d64e9340609414690b906828c55": 1
-  },
-  "packages/legal/legal-knowledge/src/judicial-interpretation/search.ts": {
-    "0423b5ee593d1447be4228188bded5530b16243ee402451e980877527f37b1ae": 1
-  },
-  "packages/legal/legal-knowledge/src/legal/search.ts": {
-    "0423b5ee593d1447be4228188bded5530b16243ee402451e980877527f37b1ae": 1
   },
   "packages/llm/llm-deepseek/src/config.ts": {
     "8180cd847f095c4383037bd59c4886c8822cf25fcff86dd542a8d5bb652f9611": 1
@@ -2565,8 +2490,7 @@
     "cfb70072aad7ddb689ea8b2a50b2ef26c6cf1190b57208162e2626e7ec2d3fa9": 1
   },
   "packages/llm/llm/src/index.ts": {
-    "bb3d73be65867ef064602a24838217643d27683f3dc607e02c932bac19d661c7": 1,
-    "c45bed56b0b1257cc11292227725934adcbf54013916a8df034fe72dd60cf10c": 1
+    "bb3d73be65867ef064602a24838217643d27683f3dc607e02c932bac19d661c7": 1
   },
   "packages/llm/plugin-package-inventory-deepseek/src/index.ts": {
     "76b1ae71385a799fec32596431c5f00a9c0f319bfbe89268502c02d0f6419384": 1
@@ -2647,7 +2571,6 @@
     "8c451fe0d3412ad7b2d3aed5bb82a61b64da2519bbd511738f49d55fc18d6b2e": 1
   },
   "packages/patent/patent-core/src/evidence/rule-set.ts": {
-    "24e211622ed5622618cf2bb36d95c1711ad854bc707ec0ffa0e35dffc92134e9": 1,
     "2d8f943e6058a61967392e2aef6393cadde6d684c24885a315f11aea3c60aba5": 1
   },
   "packages/patent/patent-core/src/graph/adapter.ts": {
@@ -2768,12 +2691,6 @@
   "packages/patent/patent-tools/src/figure/render-selector.ts": {
     "86af3ffb58fb672b467997dbf3a40e544f81e86e4051fb7b93682eb42a78aa0c": 1
   },
-  "packages/patent/patent-tools/src/figure/solver/providers/graphviz.ts": {
-    "df3dfdffb7b1cffb0b21ac199a4dd3b86fcd58a134e3e1de02ca6f4a0f8397ff": 1
-  },
-  "packages/patent/patent-tools/src/figure/vector-figure-build.ts": {
-    "ae2cf923925b1d146e81abf203c7b7ac9418d87715a450bc39b1a28274df168b": 1
-  },
   "packages/patent/patent-tools/src/tool/check-patent-figure-consistency.ts": {
     "2ac15cd355f1799efaa7876578efa0e86fe7caa5eda8520392d34d1f06a2c434": 1,
     "5eb14e07f1000a74b246519be490f8cd0331456aa3831bf2425351e7fc5d2d47": 1
@@ -2799,14 +2716,8 @@
   "packages/patent/patent-tools/src/tool/patent-legal-status.ts": {
     "c3a83607c8612dc94e652b26ebc200961ff0a7d1eea31cbd4348cd6efffe38e3": 1
   },
-  "packages/patent/patent-tools/src/tool/patent-metadata.ts": {
-    "6af0fca3cc2906cd27ab55053b22ad4a6750a384a8d5206b83e9131570c4efda": 1,
-    "7701bde87ff8a98c4e0d524722ac255f78a6dda78ca8195c7db23a6aa0c97c85": 1
-  },
   "packages/patent/patent-tools/src/tool/patent-search.ts": {
-    "38b83a664c8d5609d374dc9adc84da0f3170b72d24da4ff43fc0684ee30c9b43": 1,
-    "53b8d9fba47ac9a6307183292ab67f749a62179ae522ae7b9d0d35d32fbea2f3": 1,
-    "caca7593a5745cafcc596574cc93ad635bfd6b7d2e20ec1fe40f8bb28a0baa63": 1
+    "53b8d9fba47ac9a6307183292ab67f749a62179ae522ae7b9d0d35d32fbea2f3": 1
   },
   "packages/patent/patent-tools/src/tool/patent-workflow-run.ts": {
     "0830723cd87e06572e98d26fba9b0a821613345240785d8d04a6ff9223ddad66": 1,
@@ -2847,17 +2758,28 @@
   "packages/patent/patent-tools/tests/patent-pdf-download.spec.ts": {
     "cbf56365de322657750836d04644c035d23a623dc0c842898ca5e7372a7e1b40": 1
   },
+  "packages/patent/patent-tools/tests/patent-workflow-run-disclosure-gates.spec.ts": {
+    "bea2e5eff76b4be93fcbe8485f29414c3ab5b684188cfd5142ae3d8a51e8aeea": 1
+  },
+  "packages/patent/patent-tools/tests/patent-workflow-run-legal-manifests.spec.ts": {
+    "631c60d8ac2a4f24973789aa7f7d0c17eb241c1a425a61c12991afa4d76e377c": 1
+  },
+  "packages/patent/patent-tools/tests/patent-workflow-run-manifests.spec.ts": {
+    "40b7539c95b2382fd938dbce953032a886daf8d42ab68274e2be2ed494a46c42": 1,
+    "7aff846a927cbe3e5f0a23d807273d7325485393b30b73d3925ce662cc461c77": 1,
+    "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 3
+  },
+  "packages/patent/patent-tools/tests/patent-workflow-run-plan-compilation.spec.ts": {
+    "2438570281c0cc6b7ee38309011cbf26d2e1fd4b1969d2d1a0644e871eecdc95": 1
+  },
+  "packages/patent/patent-tools/tests/patent-workflow-run-slop-gate.spec.ts": {
+    "ff2a5528bda0aaec259c4377de3c19d7713e2e26c85166a264be9c48f3041273": 1
+  },
   "packages/patent/patent-tools/tests/structure-figure-tool.spec.ts": {
     "c6d6b7ddc2b33756effcb8a402ae9f460cf4d47927ebe3d8988bb8266c5861bd": 1
   },
   "packages/patent/patent-workflow/src/artifacts/review.ts": {
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 2
-  },
-  "packages/patent/patent-workflow/src/workflow.ts": {
-    "c029d2cbadcbc2ed6acea02c421084e13af0dc06a2555a663725e90fc9006ef3": 1
-  },
-  "packages/patent/patent-workflow/src/workflow/executor.ts": {
-    "fc03c13da37e0aafc4f783f13cb137f3390d376bcfb12f84fce267635d4b320f": 1
   },
   "packages/patent/patent-workflow/tests/workflow-retry.spec.ts": {
     "ce483db3cb12121c0a826bac069286c01ee20dc5bfa53de3e63143b43e2846ac": 1
@@ -3066,12 +2988,6 @@
   "packages/shared-texture/frame-forwarding/src/index.ts": {
     "383065ea1b29647f3664ab9f1021dc8b20247fded840333006858a3d20eed197": 1
   },
-  "packages/shell/bash-local/src/index.ts": {
-    "87c15f401fd0f5ca44a73e1fc866cba0c97e4012b2130bdbc50171c04d235831": 1
-  },
-  "packages/shell/pwsh-local/src/index.ts": {
-    "87c15f401fd0f5ca44a73e1fc866cba0c97e4012b2130bdbc50171c04d235831": 1
-  },
   "packages/shell/tool-bash-persistent/src/index.ts": {
     "654467c108d19be94c72a55f6595216296afbcd533f77360cb8ee40b6944f643": 1
   },
@@ -3120,9 +3036,6 @@
   },
   "packages/skill/skill-office/tests/render-tools.e2e.ts": {
     "9d4276401d3ba8afd716f99b270984a7483fbf188a79cffc30183cd18a1ebd8e": 1
-  },
-  "packages/skill/skill-office/tests/xlsx-validation.e2e.ts": {
-    "e50760cfa7230231a51e801b424e2620e47a7c809f8a3e2c91ec38ec7a940b45": 1
   },
   "packages/skill/tool-skill/src/index.ts": {
     "93da9471ae02056ee5b7f7cb81fc7d171fdccc1723eb91973f37310f184d8e0b": 1
@@ -3256,14 +3169,6 @@
     "b27801d2524342b01a0de5e6a90bb5e079074648a8575c2335b63bf07aa9f7ff": 1,
     "fb81f07448e1cf06cbd12c8d2d46f8cb469fe8aec4c5fac908fa77b3e5b5ade3": 1
   },
-  "packages/typert/generator/src/type-graph.ts": {
-    "261ffc01b7d80264f2f935604e2638ff03c7af173ed4e9cb8b2cfa58ca0b33eb": 1,
-    "3f0578b456663f8e5e5ee14e9caa7eaa50244974f5654c0fd1c21c82e6d39fdd": 1,
-    "694d4bc74d5d4f705858c36285c5f1401b79ed489fc63c78f542cf01e134d799": 1,
-    "b3ddb73cbcbcd720b7a17a5e4bb7337f89d48be805608a3d9350066b1a2a0566": 1,
-    "cd193b6d10e1012efe7253b9741ec958ce749fd6bb13883ff32d0dd478585e54": 2,
-    "e807f5d88b4ab08693000a4e82a8274ecf48a0409d0ac4f4748d3ba09c1d68c7": 1
-  },
   "packages/util/crypto/src/index.ts": {
     "289976adcf4b870545a3c8b4f6664022004e81f72a65eeae1b93e3457afed812": 1
   },
@@ -3328,8 +3233,6 @@
   },
   "scripts/ci-workflow.spec.ts": {
     "089dcba9c2a4d057adc5fc2d0e1b64729969e516b1fabc9a3db39c06d6e3fc8e": 1,
-    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
-    "4b341f90ae029f9a4eac4e08ded815f163b52e851b8d02f3c6327c7991e24cbc": 1,
     "7bc92b93925b303e9aa11e9c81be5eddd7a5277980f9c6acba35a97bb21ec467": 1
   },
   "scripts/clean.ts": {
@@ -3561,22 +3464,5 @@
   },
   "website/tests/page-markdown-actions.spec.ts": {
     "bc80afe52f0909fa9c8d3242e529498395d6339f465e68a94e10d62bb5ccf432": 1
-  },
-  "packages/patent/patent-tools/tests/patent-workflow-run-disclosure-gates.spec.ts": {
-    "bea2e5eff76b4be93fcbe8485f29414c3ab5b684188cfd5142ae3d8a51e8aeea": 1
-  },
-  "packages/patent/patent-tools/tests/patent-workflow-run-legal-manifests.spec.ts": {
-    "631c60d8ac2a4f24973789aa7f7d0c17eb241c1a425a61c12991afa4d76e377c": 1
-  },
-  "packages/patent/patent-tools/tests/patent-workflow-run-manifests.spec.ts": {
-    "40b7539c95b2382fd938dbce953032a886daf8d42ab68274e2be2ed494a46c42": 1,
-    "7aff846a927cbe3e5f0a23d807273d7325485393b30b73d3925ce662cc461c77": 1,
-    "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 3
-  },
-  "packages/patent/patent-tools/tests/patent-workflow-run-plan-compilation.spec.ts": {
-    "2438570281c0cc6b7ee38309011cbf26d2e1fd4b1969d2d1a0644e871eecdc95": 1
-  },
-  "packages/patent/patent-tools/tests/patent-workflow-run-slop-gate.spec.ts": {
-    "ff2a5528bda0aaec259c4377de3c19d7713e2e26c85166a264be9c48f3041273": 1
   }
 }

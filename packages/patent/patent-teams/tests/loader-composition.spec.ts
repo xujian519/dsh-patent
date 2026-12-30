@@ -59,10 +59,10 @@ async function boot(): Promise<Context> {
   ].join('\n'))
 
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   context = ctx
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-fs', FsService],
@@ -119,7 +119,7 @@ describe('dsh-patent-teams real Loader composition', () => {
       output: { schema: { type: 'json' }, render: () => [] },
       async execute() { return null },
     }))
-    await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) },
+    await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) },
       { inject: ['tools', 'systemPrompt'] }))
     expect(() => scope.ctx.tools.restrict({ deny: [...MEMBER_DENIED_TOOLS] })).not.toThrow()
     expect(ctx.tools.get('send_message', key)).toBeUndefined()
@@ -152,7 +152,7 @@ describe('dsh-patent-teams real Loader composition', () => {
 
     const key = { id: 'trimmed-member' as SessionId } as Agent
     let scope!: Scope
-    await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) },
+    await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) },
       { inject: ['tools', 'systemPrompt'] }))
     scope.ctx.tools.restrict({ allow: allow!, deny: [...MEMBER_DENIED_TOOLS] })
 

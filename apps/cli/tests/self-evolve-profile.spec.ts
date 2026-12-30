@@ -99,12 +99,12 @@ describe('the shipped self-evolve profile', () => {
     // queues through and the agent directory it resolves the caller from.
     ctx.provide('selfEvolve', { readPatterns: async () => [], requestEvolve: () => ({ requestId: 'r', status: 'queued', queuePosition: 1 }) } as never)
     ctx.provide('agents', { get: () => undefined } as never)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
-    await ctx.plugin(toolSelfEvolve)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolExecutor)
+    await ctx.use(toolSelfEvolve)
     // The registry the model reads: both tools resolve in the global view, and
     // the prompt section that advertises them is assembled too.
     expect(ctx.tools.get('self_evolve_now')).toBeDefined()

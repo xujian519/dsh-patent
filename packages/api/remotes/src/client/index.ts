@@ -9,6 +9,7 @@ import commandsRemote from '@deepseek-ai/dsh-commands/remote'
 import agentTeamsRemote from '@deepseek-ai/dsh-agent-team/remote'
 export type {} from '@deepseek-ai/dsh-agent-team/remote'
 import accountRemote from '@deepseek-ai/dsh-deepseek-account/remote'
+import accountNotificationsRemote from '@deepseek-ai/dsh-deepseek-account-notifications/remote'
 import settingsControllerRemote from '@deepseek-ai/dsh-api-settings-controller/remote'
 import officeKitRemote from '@deepseek-ai/dsh-office-kit/remote'
 import goalsRemote from '@deepseek-ai/dsh-goal/remote'
@@ -85,6 +86,7 @@ export type {
   CatalogItem, CatalogPage, CatalogQuery, InstallPreview, InstallReceipt,
   PluginMarketSource, ReceiptId, SourceId,
 } from '@deepseek-ai/dsh-api-plugin-market-controller/types'
+export type {} from '@deepseek-ai/dsh-deepseek-account-notifications/remote'
 export type {} from '@deepseek-ai/dsh-goal/remote'
 export type {} from '@deepseek-ai/dsh-schedule/remote'
 export type {} from '@deepseek-ai/dsh-office-kit/remote'
@@ -225,6 +227,7 @@ export const inject = ['remote']
 export const REMOTE_CONTRIBUTIONS: readonly TypertRemoteContribution[] = [
   productAnalyticsRemote,
   agentPresetsRemote, commandsRemote, agentTeamsRemote, settingsControllerRemote, accountRemote,
+  accountNotificationsRemote,
   goalsRemote, llmRemote, dynamicRemote, scheduleRemote,
   pluginInventoryRemote, patentWorkbenchRemote, patentWritingRemote, pluginManagerRemote, mcpManagerRemote,
   pluginMarketRemote, pluginCatalogRemote, pluginRegistryProbeRemote,

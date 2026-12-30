@@ -94,11 +94,11 @@ async function setup(): Promise<Context> {
   await mkdir(workspace, { recursive: true })
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
-  await ctx.plugin(TypertGatewayService)
-  await ctx.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
-  await ctx.plugin(PatentWritingService, { workspaceRoot: workspace })
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
+  await ctx.use(TypertGatewayService)
+  await ctx.use(PatentCase, { deviceRoot, workspaces: [workspace] })
+  await ctx.use(PatentWritingService, { workspaceRoot: workspace })
   return ctx
 }
 

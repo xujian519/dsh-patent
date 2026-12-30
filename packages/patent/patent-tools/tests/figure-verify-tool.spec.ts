@@ -50,11 +50,11 @@ async function ctxWith(
   overrides: Partial<VerifyPatentFigureDeps> = {},
 ): Promise<Context> {
   const ctx = trackContext(new Context())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   ctx.tools.register(createVerifyPatentFigureTool({
     cwd,
     ...(workRoot === null ? {} : { workRoot }),
@@ -349,11 +349,11 @@ describe('verify_patent_figure 量测缺省', () => {
       const file = join(dir, 'abs.svg')
       writeFileSync(file, svg('<text x="10" y="10" font-size="3.5" text-anchor="middle" fill="#000000" stroke="none">1</text>'))
       const ctx = trackContext(new Context())
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ctx.tools.register(createVerifyPatentFigureTool())
       const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-abs'), name: 'verify_patent_figure', arguments: { svg_path: file } })
       expect(result.isError).toBe(false)
@@ -371,11 +371,11 @@ describe('verify_patent_figure 量测缺省', () => {
         '<text x="51" y="20.75" font-size="3.5" fill="#000000" stroke="none" data-annotation-id="g1">1</text>',
       ].join('\n')))
       const ctx = trackContext(new Context())
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ctx.tools.register(createVerifyPatentFigureTool({ cwd: dir, labelGapMm: 1, labelGapToleranceMm: 0.2 }))
       const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-gap'), name: 'verify_patent_figure', arguments: { svg_path: 'gap.svg' } })
       expect(result.isError).toBe(false)
@@ -414,11 +414,11 @@ describe('generate_patent_figure → verify_patent_figure 联合复核', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const outDir = join(dir, 'figs')
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(createGeneratePatentFigureTool({
       render: () => Promise.resolve({ ok: false, code: 'render_failed', error: '矢量图型不应走 Graphviz 渲染' }),
       outputDir: outDir,
@@ -530,11 +530,11 @@ describe('verify_patent_figure 标号净距', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const outDir = join(dir, 'figs')
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(createGeneratePatentFigureTool({
       render: () => Promise.resolve({ ok: false, code: 'render_failed', error: '矢量图型不应走 Graphviz 渲染' }),
       outputDir: outDir,
@@ -652,11 +652,11 @@ describe('verify_patent_figure 字高下限', () => {
   it('部署内控下限（deps.minFontMm）在模型未传参时生效，模型传参覆盖它', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(createVerifyPatentFigureTool({ cwd: dir, minFontMm: 3 }))
     try {
       writeFileSync(join(dir, 'fig1.svg'), SMALL)

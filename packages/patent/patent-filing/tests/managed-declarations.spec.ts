@@ -43,7 +43,7 @@ describe('patent-filing managed declaration registration', () => {
       },
     } as never)
 
-    const fiber = await ctx.plugin({
+    const fiber = await ctx.use({
       name: 'patent-filing-managed-declarations-test',
       apply(scope: Context) {
         registerPatentFilingManagedDeclarations(scope)

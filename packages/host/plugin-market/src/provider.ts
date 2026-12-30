@@ -238,7 +238,7 @@ export const inject: string[] = []
  * empty `profileDir` is omitted so a web-host row gets read-only discovery.
  */
 export function apply(ctx: Context, config: ProviderConfig): void {
-  ctx.plugin(MarketProvider, {
+  ctx.use(MarketProvider, {
     ...config.profileDir !== undefined && config.profileDir !== '' ? { profileDir: config.profileDir } : {},
     ...config.sourceFile !== undefined && config.sourceFile !== '' ? { sourceFile: config.sourceFile } : {},
     ...config.registry !== undefined && config.registry !== DEFAULT_REGISTRY ? { registry: config.registry } : {},

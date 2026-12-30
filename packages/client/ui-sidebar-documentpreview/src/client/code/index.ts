@@ -6,7 +6,8 @@ import { CODE_BODY_ID } from '../contract/ids.ts'
 import { CodeBody } from './CodeBody.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 
-
+/** Built-in source viewer, also available for non-binary files without a matching extension. */
+export { CODE_BODY_ID }
 const NS = 'sidebarCodePreview'
 
 /**
@@ -26,6 +27,6 @@ export function apply(ctx: Context): void {
     sourceLines: true,
   }))
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register(
-    { name: 'sidebar.right.tab.document', key: CODE_BODY_ID }, CodeBody,
+    { name: 'sidebar.right.tab.document', key: CODE_BODY_ID, locale: 'sidebarCodePreview' }, CodeBody,
   )))
 }

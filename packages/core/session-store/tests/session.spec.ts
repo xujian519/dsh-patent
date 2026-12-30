@@ -1369,8 +1369,8 @@ describe('SessionStore', () => {
   it('publishes an entered session and emits session/created and session/event', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
 
     const created: SessionInterface[] = []
     const events: [SessionInterface, SessionEvent][] = []
@@ -1399,8 +1399,8 @@ describe('SessionStore', () => {
   it('rejects duplicate ids and supports seeding', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const a = (await fixtureLive(ctx, brandString<SessionId>('fixed')))
     await expect(fixtureLive(ctx, brandString<SessionId>('fixed'))).rejects.toThrow('already exists')
 
@@ -1417,8 +1417,8 @@ describe('SessionStore', () => {
     // detach would otherwise remove the wrong session.
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const stale = (await fixturePrepared(ctx, brandString<SessionId>('racy')))
     const live = (await fixtureLive(ctx, brandString<SessionId>('racy')))
     expect(() => ctx.sessions.enter(stale)).toThrow(/already exists/)
@@ -1429,8 +1429,8 @@ describe('SessionStore', () => {
   it('prepare() + enter() + announce() register a session and emit session/created', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const created: SessionInterface[] = []
     ctx.on('session/created', session => void created.push(session))
 
@@ -1455,10 +1455,10 @@ describe('SessionStore', () => {
     onTestFinished(async () => { await firstCtx.fiber.dispose() })
     const secondCtx = new Context()
     onTestFinished(async () => { await secondCtx.fiber.dispose() })
-    await firstCtx.plugin(SessionStore)
-    await firstCtx.plugin(MemorySessionDataService)
-    await secondCtx.plugin(SessionStore)
-    await secondCtx.plugin(MemorySessionDataService)
+    await firstCtx.use(SessionStore)
+    await firstCtx.use(MemorySessionDataService)
+    await secondCtx.use(SessionStore)
+    await secondCtx.use(MemorySessionDataService)
     const session = (await fixtureSession(ctx, brandString<SessionId>('owned-key')))
     const detachFirst = firstCtx.sessions.enter(session)
 
@@ -1476,8 +1476,8 @@ describe('SessionStore', () => {
   it('rejects direct and reentrant repeat announcements to preserve one lifecycle pair', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     let created = 0
     let disposed = 0
     let reentrantError = ''
@@ -1503,8 +1503,8 @@ describe('SessionStore', () => {
   it('defers a reentrant detach until the creation dispatch unwinds', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const order: string[] = []
     const session = (await fixturePrepared(ctx, brandString<SessionId>('reentrant-detach')))
     const detach = ctx.sessions.enter(session)
@@ -1533,8 +1533,8 @@ describe('SessionStore', () => {
   it('synthesizes a minimal current-version header for a bare-created session', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const session = (await fixtureLive(ctx, brandString<SessionId>('plain')))
     expect(session.header).toMatchObject({ version: SESSION_FORMAT_VERSION, id: 'plain', isSeeded: false })
     expect(Number.isSafeInteger(session.header.createdAt)).toBe(true)
@@ -1545,8 +1545,8 @@ describe('SessionStore', () => {
   it('attaches cwd and parentSession from meta to the header', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const session = (await fixtureLive(ctx, brandString<SessionId>('child'), {
       meta: { cwd: '/work/project', parentSession: brandString<SessionId>('parent') },
     }))
@@ -1562,8 +1562,8 @@ describe('SessionStore', () => {
   it('attaches subagent origin and delegationDepth from meta to the header', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const session = (await fixtureLive(ctx, brandString<SessionId>('delegated-child'), {
       meta: { parentSession: brandString<SessionId>('parent'), origin: 'subagent', delegationDepth: 2 },
     }))
@@ -1578,8 +1578,8 @@ describe('SessionStore', () => {
   it('attaches a side or rewind origin from meta to the header', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const session = (await fixtureLive(ctx, brandString<SessionId>('side-child'), { meta: { origin: 'side' } }))
     expect(session.header).toMatchObject({ id: 'side-child', origin: 'side' })
     expect(session.header.parentSession).toBeUndefined()
@@ -1590,8 +1590,8 @@ describe('SessionStore', () => {
   it('rejects non-JSON and invalid scalar session metadata', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const cases: Array<{ meta: unknown; error: RegExp }> = [
       { meta: { parentSession: 1n }, error: /header is not losslessly JSON-serializable/ },
       { meta: { cwd: 1 }, error: /header cwd must be a string/ },
@@ -1618,8 +1618,8 @@ describe('SessionStore', () => {
   it('rejects a non-absolute meta.cwd', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     await expect(fixtureLive(ctx, brandString<SessionId>('rel'), { meta: { cwd: 'relative/path' } })).rejects.toThrow(/cwd must be an absolute path/)
     // the rejected session was not registered
     expect(ctx.sessions.get(brandString<SessionId>('rel'))).toBeUndefined()
@@ -1635,11 +1635,11 @@ describe('SessionStore', () => {
   it('detaches sessions when the creating fiber is disposed (HMR safety)', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
 
     let session!: SessionInterface
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = await ctx.use(Object.assign(async (inner: Context) => {
       session = (await fixtureLive(inner, brandString<SessionId>('scoped')))
     }, { inject: ['sessions'] }))
     expect(ctx.sessions.get(brandString<SessionId>('scoped'))).toBe(session)
@@ -1658,8 +1658,8 @@ describe('SessionStore', () => {
   it('pairs a partial session/created announcement with disposal during rollback', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
 
     let threw = false
     const disposed: SessionInterface[] = []
@@ -1688,7 +1688,7 @@ describe('SessionStore', () => {
 
   it('pairs a detach requested by a creation listener that then throws', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
     const disposed: SessionInterface[] = []
     ctx.on('session/disposed', (session) => { disposed.push(session) })
 
@@ -1710,8 +1710,8 @@ describe('SessionStore', () => {
   it('contains session/event observer failures after the append commit point', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const session = (await fixtureLive(ctx, brandString<SessionId>('contained-event')))
@@ -1745,8 +1745,8 @@ describe('SessionStore', () => {
   it('runs internal dispatch validation on one frozen candidate before commit and resets after a veto', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const session = (await fixtureLive(ctx, brandString<SessionId>('dispatch-veto')))
     const validations: Array<{ event: SessionEvent; logLength: number; frozen: boolean }> = []
     const observed: SessionEvent[] = []
@@ -1790,8 +1790,8 @@ describe('SessionStore', () => {
   it('does not publish a surface transition rejected by internal dispatch', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const session = (await fixtureLive(ctx, brandString<SessionId>('surface-dispatch-veto')))
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
@@ -1832,8 +1832,8 @@ describe('SessionStore', () => {
   it('resolves session/event dispatch before commit so instrumentation failure cannot hide a logged event', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const session = (await fixtureLive(ctx, brandString<SessionId>('dispatch-check')))
     const observed: SessionEvent[] = []
     ctx.on('internal/dispatch', (_mode, name) => {
@@ -1853,8 +1853,8 @@ describe('SessionStore', () => {
   it('contains a reentrant observer append without reordering later observers', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const session = (await fixtureLive(ctx, brandString<SessionId>('reentrant-observer')))
@@ -1877,8 +1877,8 @@ describe('SessionStore', () => {
   it('defers detach through dispatch resolution, commit, and observer publication', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const order: string[] = []
     const session = (await fixturePrepared(ctx, brandString<SessionId>('detach-during-append')))
     const detach = ctx.sessions.enter(session)
@@ -1908,8 +1908,8 @@ describe('SessionStore', () => {
   it('observes async session/created rejection without rolling back or starving peers', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const heard: string[] = []
@@ -1930,8 +1930,8 @@ describe('SessionStore', () => {
   it('contains synchronous and async session/disposed listener failures per observer', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const heard: string[] = []
@@ -1964,8 +1964,8 @@ describe('SessionStore', () => {
   it('contains internal dispatch failure after session detachment', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const heard: SessionInterface[] = []
@@ -1988,8 +1988,8 @@ describe('SessionStore', () => {
   it('does not let internal dispatch replace the disposed callback tuple', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const replacement = (await fixtureSession(ctx, brandString<SessionId>('replacement-disposed')))
     const heard: SessionInterface[] = []
     ctx.on('internal/dispatch', (_mode, name, args) => {

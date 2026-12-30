@@ -201,7 +201,7 @@ describe('install pipeline', () => {
   it('mounts through the apply function with defaulted configuration', async () => {
     const ctx = new Context()
     const { apply } = await import('../src/provider.ts')
-    await ctx.plugin(apply, { profileDir: dir })
+    await ctx.use(apply, { profileDir: dir })
     const added = await ctx.pluginCatalog.addSource('https://example.dev/manifest.json')
     expect(added.providerId).toBe('example.dev')
     await ctx.fiber.dispose()
@@ -236,7 +236,7 @@ describe('install pipeline', () => {
     const ctx = new Context()
     const { apply } = await import('../src/provider.ts')
     const sourceFile = join(dir, 'override-sources.json')
-    await ctx.plugin(apply, { profileDir: dir, sourceFile, registry: 'https://mirror.example' })
+    await ctx.use(apply, { profileDir: dir, sourceFile, registry: 'https://mirror.example' })
     await ctx.pluginCatalog.addSource('https://example.dev/manifest.json')
     expect(readSources(sourceFile)).toHaveLength(1)
     await ctx.fiber.dispose()
@@ -294,7 +294,7 @@ describe('read-only discovery mode', () => {
   it('forwards a custom runner through apply', async () => {
     const ctx = new Context()
     const { apply } = await import('../src/provider.ts')
-    await ctx.plugin(apply, { profileDir: dir, runPnpm })
+    await ctx.use(apply, { profileDir: dir, runPnpm })
     const added = await ctx.pluginCatalog.addSource('https://example.dev/manifest.json')
     expect(added.providerId).toBe('example.dev')
     await ctx.fiber.dispose()

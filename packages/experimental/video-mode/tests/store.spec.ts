@@ -51,7 +51,7 @@ class SandboxPolicyStub extends Service {
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-video-store-')))
   ctx = new Context()
-  await ctx.plugin(LocalFileSystem, { cwd: root }).await()
+  await ctx.use(LocalFileSystem, { cwd: root }).await()
   projectPath = join(root, 'video', 'one', 'project.json')
   ledgerDir = join(root, '.host-ledgers')
   await mkdir(dirname(projectPath), { recursive: true })
@@ -151,15 +151,15 @@ describe('task journal', () => {
     await recordTask(ctx, projectPath, record({ task: { ...record().task, id: 'first' }, submittedAt: 1_000 }), root)
     const original = ctx.fs.writeText.bind(ctx.fs)
     let raced = false
-    ctx.fs.writeText = async (target, content, expected, signal, policy) => {
-      if (!raced && expected?.kind === 'replaceIfVersion') {
+    ctx.fs.writeText = async (target, content, options, signal, policy) => {
+      if (!raced && options.expected?.kind === 'replaceIfVersion') {
         raced = true
         const current = JSON.parse(await ctx.fs.readText(target)) as { tasks: MediaTaskRecord[] }
         const other = record({ task: { ...record().task, id: 'other' }, submittedAt: 500 })
-        await original(target, `${JSON.stringify({ schemaVersion: 1, tasks: [...current.tasks, other] }, null, 2)}\n`)
+        await original(target, `${JSON.stringify({ schemaVersion: 1, tasks: [...current.tasks, other] }, null, 2)}\n`, { createMode: 0o644 })
         throw new FsError('stale', 'FS_STALE_VERSION')
       }
-      return original(target, content, expected, signal, policy)
+      return original(target, content, options, signal, policy)
     }
     try {
       await recordTask(ctx, projectPath, record({ task: { ...record().task, id: 'mine' }, submittedAt: 2_000 }), root)
@@ -209,13 +209,13 @@ describe('task journal', () => {
   it('retries a guarded create that loses to a concurrent creator', async () => {
     const original = ctx.fs.writeText.bind(ctx.fs)
     let raced = false
-    ctx.fs.writeText = async (target, content, expected, signal, policy) => {
-      if (!raced && expected?.kind === 'createIfAbsent') {
+    ctx.fs.writeText = async (target, content, options, signal, policy) => {
+      if (!raced && options.expected?.kind === 'createIfAbsent') {
         raced = true
-        await original(target, `${JSON.stringify({ schemaVersion: 1, tasks: [] }, null, 2)}\n`)
+        await original(target, `${JSON.stringify({ schemaVersion: 1, tasks: [] }, null, 2)}\n`, { createMode: 0o644 })
         throw new FsError('exists', 'FS_NOT_OBSERVED')
       }
-      return original(target, content, expected, signal, policy)
+      return original(target, content, options, signal, policy)
     }
     try {
       await writeTaskRecords(ctx, projectPath, [record()], root)
@@ -289,7 +289,7 @@ describe('budget ledger', () => {
     // each read-modify-publish observes the file on its own; the retry branch
     // that reconciles them is pinned separately.
     const peer = new Context()
-    await peer.plugin(LocalFileSystem, { cwd: root }).await()
+    await peer.use(LocalFileSystem, { cwd: root }).await()
     try {
       await Promise.all([
         appendLedgerEntry(ctx, projectPath, entry({ taskId: 'local-a' }), ledgerDir, root),
@@ -310,17 +310,17 @@ describe('budget ledger', () => {
     await appendLedgerEntry(ctx, projectPath, entry({ taskId: 'a' }), ledgerDir, root)
     const original = ctx.fs.writeText.bind(ctx.fs)
     let raced = false
-    ctx.fs.writeText = async (target, content, expected, signal, policy) => {
-      if (!raced && expected?.kind === 'replaceIfVersion') {
+    ctx.fs.writeText = async (target, content, options, signal, policy) => {
+      if (!raced && options.expected?.kind === 'replaceIfVersion') {
         raced = true
         const current = JSON.parse(await ctx.fs.readText(target)) as { entries: MediaLedgerEntry[] }
         await original(target, `${JSON.stringify({
           schemaVersion: 1,
           entries: [...current.entries, entry({ taskId: 'b' })],
-        }, null, 2)}\n`)
+        }, null, 2)}\n`, { createMode: 0o644 })
         throw new FsError('stale', 'FS_STALE_VERSION')
       }
-      return original(target, content, expected, signal, policy)
+      return original(target, content, options, signal, policy)
     }
     try {
       expect(await appendLedgerEntry(ctx, projectPath, entry({ taskId: 'c' }), ledgerDir, root)).toBe(true)
@@ -338,17 +338,17 @@ describe('budget ledger', () => {
     await appendLedgerEntry(ctx, projectPath, entry({ taskId: 'seed' }), ledgerDir, root)
     const original = ctx.fs.writeText.bind(ctx.fs)
     let raced = false
-    ctx.fs.writeText = async (target, content, expected, signal, policy) => {
-      if (!raced && expected?.kind === 'replaceIfVersion') {
+    ctx.fs.writeText = async (target, content, options, signal, policy) => {
+      if (!raced && options.expected?.kind === 'replaceIfVersion') {
         raced = true
         const current = JSON.parse(await ctx.fs.readText(target)) as { entries: MediaLedgerEntry[] }
         await original(target, `${JSON.stringify({
           schemaVersion: 1,
           entries: [...current.entries, entry({ taskId: 'shared' })],
-        }, null, 2)}\n`)
+        }, null, 2)}\n`, { createMode: 0o644 })
         throw new FsError('stale', 'FS_STALE_VERSION')
       }
-      return original(target, content, expected, signal, policy)
+      return original(target, content, options, signal, policy)
     }
     try {
       expect(await appendLedgerEntry(ctx, projectPath, entry({ taskId: 'shared' }), ledgerDir, root)).toBe(false)
@@ -396,7 +396,7 @@ describe('budget ledger', () => {
   })
 
   it('rejects a ledger directory inside the session workspace', async () => {
-    await ctx.plugin(SandboxPolicyStub, { workspaceRoot: root }).await()
+    await ctx.use(SandboxPolicyStub, { workspaceRoot: root }).await()
     await expect(appendLedgerEntry(ctx, projectPath, entry(), ledgerDir, root))
       .rejects.toMatchObject({ code: 'MEDIA_STORE_INVALID' })
     await expect(appendLedgerEntry(ctx, projectPath, entry(), root, root))
@@ -404,19 +404,19 @@ describe('budget ledger', () => {
   })
 
   it('rejects a workspace root that is not absolute', async () => {
-    await ctx.plugin(SandboxPolicyStub, { workspaceRoot: 'relative' }).await()
+    await ctx.use(SandboxPolicyStub, { workspaceRoot: 'relative' }).await()
     await expect(readLedger(ctx, projectPath, ledgerDir, root)).rejects.toMatchObject({ code: 'MEDIA_STORE_INVALID' })
   })
 
   it('treats a blank workspace root as unpublished and writes outside it', async () => {
-    await ctx.plugin(SandboxPolicyStub, { workspaceRoot: '' }).await()
+    await ctx.use(SandboxPolicyStub, { workspaceRoot: '' }).await()
     const outside = await realpath(await mkdtemp(join(tmpdir(), 'dsh-video-ledger-')))
     try {
       const policies: unknown[] = []
       const original = ctx.fs.writeText.bind(ctx.fs)
-      ctx.fs.writeText = async (target, content, expected, signal, policy) => {
+      ctx.fs.writeText = async (target, content, options, signal, policy) => {
         policies.push(policy)
-        return original(target, content, expected, signal, policy)
+        return original(target, content, options, signal, policy)
       }
       expect(await appendLedgerEntry(ctx, projectPath, entry(), outside, root)).toBe(true)
       expect(policies).toEqual([{ mode: 'workspace-write', workspaceRoot: outside }])
@@ -428,7 +428,7 @@ describe('budget ledger', () => {
   })
 
   it('writes the host ledger outside the session workspace', async () => {
-    await ctx.plugin(SandboxPolicyStub, { workspaceRoot: root }).await()
+    await ctx.use(SandboxPolicyStub, { workspaceRoot: root }).await()
     const outside = await realpath(await mkdtemp(join(tmpdir(), 'dsh-video-ledger-')))
     try {
       expect(await appendLedgerEntry(ctx, projectPath, entry(), outside, root)).toBe(true)

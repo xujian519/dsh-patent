@@ -5,6 +5,7 @@
  * report a document the studio cannot render rather than showing half of it.
  */
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
+import type { RemoteDecoded } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceByteReadOptions, WorkspaceFileBytes, WorkspaceFileStat, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { isRecord } from '@deepseek-ai/dsh-value'
@@ -111,6 +112,9 @@ export class StudioReadError extends Error {
   }
 }
 
+/** The browser-decoded workspace file bytes returned by the Client Remote. */
+export type DecodedWorkspaceFileBytes = RemoteDecoded<WorkspaceFileBytes>
+
 /** The slice of the Client Remote these reads call. */
 export interface StudioRemote {
   /**
@@ -126,7 +130,7 @@ export interface StudioRemote {
     location: WorkspaceLocation,
     options: WorkspaceByteReadOptions,
     signal?: AbortSignal,
-  ): Promise<RemoteResult<WorkspaceFileBytes>>
+  ): Promise<RemoteResult<DecodedWorkspaceFileBytes>>
   /**
    * Read one file's current metadata.
    * @param sessionId - the session whose workspace resolves the path.
@@ -171,6 +175,10 @@ export function mediaKindOf(path: string): 'image' | 'video' | undefined {
   if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'].includes(suffix)) return 'image'
   if (['mp4', 'webm', 'mov', 'm4v', 'ogv'].includes(suffix)) return 'video'
   return undefined
+}
+
+async function bytesOfWindow(window: DecodedWorkspaceFileBytes): Promise<Uint8Array> {
+  return new Uint8Array(await window.data.arrayBuffer())
 }
 
 function textOf(bytes: Uint8Array): string {
@@ -383,7 +391,7 @@ async function optionalJson(
     throw new StudioReadError(result.error.message, 'read')
   }
   try {
-    return jsonOf(result.value.data)
+    return jsonOf(await bytesOfWindow(result.value))
   } catch {
     // A hand-edited ledger or journal must not hide the production document.
     return undefined
@@ -412,7 +420,7 @@ export async function readStudioProject(
     if (document.error.code === 'workspace-file/not-found') return undefined
     throw new StudioReadError(document.error.message, 'read')
   }
-  const parsed = parseProjectDocument(jsonOf(document.value.data))
+  const parsed = parseProjectDocument(jsonOf(await bytesOfWindow(document.value)))
   const files = storeFilesOf(projectPath)
   const [ledger, journal] = await Promise.all([
     optionalJson(remote, sessionId, files.ledger, signal),

@@ -24,12 +24,12 @@ afterEach(async () => {
 
 async function install(config: Record<string, unknown> = {}) {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
-  const fiber = await ctx.plugin(Pkg, config)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolExecutor)
+  const fiber = await ctx.use(Pkg, config)
   return { ctx, fiber }
 }
 
@@ -77,18 +77,18 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
     const registered: ManagedToolDeclaration[] = []
     const disposed: string[] = []
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolExecutor)
     ctx.provide('patentCasePolicy', {
       registerManagedToolDeclaration(declaration: ManagedToolDeclaration) {
         registered.push(declaration)
         return () => { disposed.push(declaration.name) }
       },
     } as never)
-    const fiber = await ctx.plugin(Pkg, {})
+    const fiber = await ctx.use(Pkg, {})
     await vi.waitFor(() => { expect(registered).toHaveLength(1) })
     expect(registered[0]).toEqual({
       name: 'query_writing_patterns',
@@ -119,11 +119,11 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
 
   it('uses its built-in defaults when a direct caller supplies no optional config', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolExecutor)
     Pkg.apply(ctx, Pkg.Config({}))
     expect(ctx.tools.getAll().some(schema => schema.name === 'query_writing_patterns')).toBe(true)
     expect((await ctx.systemPrompt.assemble()).sections.map(section => section.name))
@@ -200,12 +200,12 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
 
   it('fails loud at load when the configured corpus directory has no asset', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
-    await expect(ctx.plugin(Pkg, { patternDir: '/nonexistent/pattern-dir' })).rejects.toThrow(/无法读取写作模式资产目录/)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolExecutor)
+    await expect(ctx.use(Pkg, { patternDir: '/nonexistent/pattern-dir' })).rejects.toThrow(/无法读取写作模式资产目录/)
   })
 
   it('replaces the packaged corpus with the configured directory', async () => {

@@ -45,12 +45,12 @@ function execute(ctx: Context, name: string, args: unknown, callLabel: string) {
 
 async function setupPlugin(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(tool, {})
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(tool, {})
   return ctx
 }
 
@@ -66,11 +66,11 @@ function makeRegistry(fetchImpl: typeof fetch): ConnectorRegistry {
 
 async function setupRegistry(registry: ConnectorRegistry): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   ctx.tools.register(createPaperSearchTool(registry))
   ctx.tools.register(createPaperListSourcesTool(registry))
   return ctx
@@ -96,11 +96,11 @@ describe('dsh-tool-literature (plugin-registered tools)', () => {
 
   it('declares literature tools through patentCasePolicy and withdraws them when disposed', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
 
     const registered: ManagedToolDeclaration[] = []
     const disposed: string[] = []
@@ -110,7 +110,7 @@ describe('dsh-tool-literature (plugin-registered tools)', () => {
         return () => { disposed.push(declaration.name) }
       },
     } as never)
-    const fiber = await ctx.plugin(tool, {})
+    const fiber = await ctx.use(tool, {})
     await vi.waitFor(() => { expect(registered).toHaveLength(3) })
 
     const search = registered.find(declaration => declaration.name === 'paper_search')
@@ -184,12 +184,12 @@ describe('dsh-tool-literature (plugin-registered tools)', () => {
 
   it('unregisters the tools when its contributing fiber is disposed (HMR-safety)', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const fiber = await ctx.plugin(tool, {})
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    const fiber = await ctx.use(tool, {})
     expect(ctx.tools.getAll().some(s => s.name === 'paper_search')).toBe(true)
     expect(ctx.tools.getAll().some(s => s.name === 'paper_list_sources')).toBe(true)
     await fiber.dispose()

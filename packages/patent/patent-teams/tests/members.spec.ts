@@ -694,7 +694,7 @@ describe('installRetiredMemberGuard', () => {
     const originalSend = runtime.sendMessage
     // The guard installs its wrappers through ctx.effect, so the originals are
     // restored when that fiber unloads.
-    const fiber = ctx.plugin((scope: Context) => {
+    const fiber = ctx.use((scope: Context) => {
       scope.provide('subagents', runtime as never)
       scope.provide('agents', { get: () => undefined } as never)
       installRetiredMemberGuard(scope, stateDir)
@@ -718,7 +718,7 @@ describe('installRetiredMemberGuard', () => {
       sendMessage: vi.fn(async (_p: Agent, _id: SessionId, _c: unknown, _o: unknown) => 'msg'),
     }
     const replacement = vi.fn(async () => [])
-    const fiber = ctx.plugin((scope: Context) => {
+    const fiber = ctx.use((scope: Context) => {
       scope.provide('subagents', runtime as never)
       scope.provide('agents', { get: () => undefined } as never)
       installRetiredMemberGuard(scope, stateDir)

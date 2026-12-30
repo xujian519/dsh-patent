@@ -1136,12 +1136,12 @@ describe('Config.deliveryGate', () => {
 describe('tools/guard 交付前置门禁', () => {
   async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(PatentRule, config)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(PatentRule, config)
     return ctx
   }
 
@@ -1433,13 +1433,13 @@ describe('tools/guard 交付前置门禁', () => {
 
   it('shadow 模式：digest 不符只观测不拒绝，日志点名投影', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
-    await ctx.plugin(PatentRule, {
+    await ctx.use(PatentRule, {
       deliveryGateDigestMode: 'shadow',
       deliveryGate: [{
         tool: 'render_patent_document',
@@ -1552,13 +1552,13 @@ describe('tools/guard 交付前置门禁', () => {
 
   it('空声明告警且该条不生效', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
-    await ctx.plugin(PatentRule, { deliveryGate: [{ tool: 'render_patent_document', requires: [] }] })
+    await ctx.use(PatentRule, { deliveryGate: [{ tool: 'render_patent_document', requires: [] }] })
     ctx.tools.register(documentTool())
 
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('交付前置门禁 render_patent_document: 未声明任何前置调用'))
@@ -1567,12 +1567,12 @@ describe('tools/guard 交付前置门禁', () => {
 
   it('撤销贡献后门禁随之移除（HMR 安全）', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const fiber = await ctx.plugin(PatentRule, {
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    const fiber = await ctx.use(PatentRule, {
       deliveryGate: [{ tool: 'render_patent_document', requires: ['rule_check'] }],
     })
     ctx.tools.register(documentTool())

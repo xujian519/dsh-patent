@@ -54,7 +54,7 @@ describe('ui-patent-writing real client composition', () => {
   it('registers translations and the view through real services, maps Remote results, and disposes cleanly', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SlotRegistry)
+    await ctx.use(SlotRegistry)
     const slots = ctx.slots
     slots.register({
       name: 'root',
@@ -99,7 +99,7 @@ describe('ui-patent-writing real client composition', () => {
     }
     new TestRemote(ctx, { patentWriting: remote })
 
-    const fiber = await ctx.plugin({ apply, inject })
+    const fiber = await ctx.use({ apply, inject })
     await fiber.await()
     const entry = slots.entries('conversation.view').find(item => item.options.id === 'patent-writing')
     expect(entry).toMatchObject({

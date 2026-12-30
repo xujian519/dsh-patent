@@ -34,19 +34,19 @@ async function tempDir(): Promise<string> {
 /** A context with the tool registry and a host filesystem, before the plugin is applied. */
 async function toolContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
-  await ctx.plugin(LocalFileSystem)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolExecutor)
+  await ctx.use(LocalFileSystem)
   return ctx
 }
 
 /** Install the plugin through the Loader-equivalent config path. */
 async function install(config: Record<string, unknown> = {}) {
   const ctx = await toolContext()
-  const fiber = await ctx.plugin(Pkg, config)
+  const fiber = await ctx.use(Pkg, config)
   return { ctx, fiber }
 }
 

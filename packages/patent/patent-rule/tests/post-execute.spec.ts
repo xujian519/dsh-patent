@@ -78,12 +78,12 @@ function makeRulesFixture(): string {
 
 async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(PatentRule, config)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(PatentRule, config)
   return ctx
 }
 
@@ -272,12 +272,12 @@ describe('tools/post-execute output gate', () => {
 
   it('unregisters the output gate when its contributing fiber is disposed (HMR-safety)', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const fiber = await ctx.plugin(PatentRule, { rulesDir: makeRulesFixture() })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    const fiber = await ctx.use(PatentRule, { rulesDir: makeRulesFixture() })
     ctx.tools.register(deliveryTool('render_patent_document', '包含 BLOCKWORD 的文档'))
     expect((await executeToolFixture(ctx, exec('render_patent_document'))).isError).toBe(true)
     await fiber.dispose()
@@ -517,12 +517,12 @@ describe('tools/post-execute output gate', () => {
 
   it('apply without gateToolNames falls back to the default delivery tools', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin({
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use({
       name: 'patent-rule-raw-apply',
       inject: ['tools'],
       apply(fiber: Context, config: { rulesDir?: string }): void {

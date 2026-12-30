@@ -660,7 +660,7 @@ export class RichController {
     }
     this.publish(runtime, tabId)
     this.bridgeOf(tabId)?.adoptBytes({
-      data: snapshot.bytes,
+      data: new Blob([snapshot.bytes]),
       version: value.version,
       absolutePath: value.absolutePath,
       offset: 0,

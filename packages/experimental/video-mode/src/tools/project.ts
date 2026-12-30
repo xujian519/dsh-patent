@@ -71,7 +71,7 @@ async function mutateProject(
     path,
     read: () => readProjectSnapshot(ctx, path, cwd, signal),
     write: async (text, version) => {
-      await ctx.fs.writeText(target, text, { kind: 'replaceIfVersion', version }, signal)
+      await ctx.fs.writeText(target, text, { createMode: 0o644, expected: { kind: 'replaceIfVersion', version } }, signal)
     },
   }, apply))
   return { project, path: resolved }

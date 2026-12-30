@@ -85,8 +85,8 @@ async function mount(options: MountOptions = {}) {
   ctx.provide('remote:desktopFiles', remoteDesktopFiles as never)
   ctx.provide('remote:workspaceFiles', remoteWorkspaceFiles as never)
   const locale = await import('@deepseek-ai/dsh-client-locale/client')
-  await ctx.plugin({ inject: [...locale.inject], apply: locale.apply }).await()
-  const fiber = ctx.plugin({ apply, inject: pluginInject })
+  await ctx.use({ inject: [...locale.inject], apply: locale.apply }).await()
+  const fiber = ctx.use({ apply, inject: pluginInject })
   await fiber.await()
   const entry = slots.entries('conversation.view')[0]!
   const face = entry.inject!(SESSION as never) as InjectedFace
@@ -111,7 +111,7 @@ describe('video studio plugin body', () => {
 
   it('reads a project through the session workspace and builds versioned media URLs', async () => {
     const readBytes = vi.fn(async (_session: SessionId, location: WorkspaceLocation) => location.path.endsWith('project.json')
-      ? { ok: true, value: { data: new TextEncoder().encode(JSON.stringify(PROJECT)), eof: true } }
+      ? { ok: true, value: { data: new Blob([new TextEncoder().encode(JSON.stringify(PROJECT))]), eof: true } }
       : { ok: false, error: { code: 'workspace-file/not-found', message: 'missing' } })
     const { fiber, face } = await mount({ readBytes })
     const project = await face.loadProject('video/ep01/project.json', new AbortController().signal)

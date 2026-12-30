@@ -85,11 +85,11 @@ async function executeTool(args: unknown, deps: ExecuteToolDeps) {
   const outputDir = (args as { outputDir?: string }).outputDir
   const cwd = deps.cwd ?? outputDir
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const resolveHost = deps.omitResolveHost === true
     ? undefined
     : deps.resolveHost ?? (async () => [{ address: '93.184.216.34', family: 4 }])
@@ -849,11 +849,11 @@ describe('paper_download', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
       const ctx = new Context()
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ctx.tools.register(createPaperDownloadTool({
         registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }),
         fetchImpl: failingFetch(403),

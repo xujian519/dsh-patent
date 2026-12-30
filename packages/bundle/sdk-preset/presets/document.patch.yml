@@ -1,10 +1,4 @@
 # Generated from packages/bundle/web-app/presets/document.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.
-# Agent preset document: one `@deepseek-ai/dsh-agent-preset` declaration
-# inserted after the web patch, carrying the document-delivery agent
-# composition. A service row here MUST sit inside a group carrying an `isolate`
-# realm: without one it publishes into the root realm, where it is
-# process-global and the registry refuses the mount. Edits saved from the Web
-# editor override this row's `config.plugins` by id from the profile patch.
 - insert:
     - id: preset-document
       name: '@deepseek-ai/dsh-agent-preset'
@@ -14,9 +8,6 @@
         description: 面向产品/技术/运营/市场团队的文档交付 Agent：把需求拆解为规范成品——Markdown/Word 文档、HTML 单页工件、PDF（HTML 渲染导出）与 PPTX 演示。可挂载 OpenDesign 技能库（OPEN_DESIGN_DIR）增强模板与设计系统。交付前按 P0/P1 清单自检，登记交付物时做确定性复核。
         order: 6
         plugins:
-          # ── identity ────────────────────────────────────────────────────────────────
-
-          # The preset's own persona, shadowing the deployment default for this agent.
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
@@ -46,156 +37,55 @@
                 - Word：需要 .docx 时用 `render_doc_template`（format: docx）按模板生成，`output_path` 必填；页眉页脚、目录字段、页码等模板不覆盖的排版再用 officecli 技能加工。
                 - 交付登记：成品落盘后调用 `document_deliver`（文件、格式、P0/P1 自述、style、char_budget），阻断项先修。
                 - 长任务：一份交付物注册一个 goal；多阶段作业用 todo 跟踪；复杂文档（长报告/多章手册）可用 subagent_fork 专家互评（写作/评审角色）。
-
           - id: progress-updates
             name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
               maxBytes: 65536
-
-          # ── clock ───────────────────────────────────────────────────────────────────
-
-          # `document-quality-gate` 的 P1 页脚项要求文档名、日期与版本，persona 的
-          # 「无来源即撤回」要求日期与版本可核验：模型需要知道「今天」，没有此行时
-          # 只能绕道跑 `date`。插件在 agent/pre-step 追加一条带来源的时间快照 user
-          # 消息，模型可见且入日志。
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
-
-          # ── shell ───────────────────────────────────────────────────────────────────
-
-          # `shell-env` stays in the HOST composition: `apps/cli/src/web.ts` injects it to
-          # publish `DSH_WEB_URL`/`DSH_WEB_MODE`, and a host row that injects a service is
-          # the criterion for host-plane ownership — injection resolves before any session
-          # exists, so there is no agent to key by. Behind a preset realm those variables
-          # never reached the model's shell at all. Both shell tools consume the host
-          # registry from here; their executors (`bash-sandbox`/`pwsh-sandbox`) are
-          # host-plane too.
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'
-
           - id: tool-pwsh
             name: '@deepseek-ai/dsh-tool-pwsh'
             disabled: !!js process.platform !== 'win32'
-
-          # ── filesystem ──────────────────────────────────────────────────────────────
-
-          # Both register into the host `tools` registry and provide nothing, so
-          # they need no realm. The `fs` service and its policy stay in the host.
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
-
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
-
-          # ── background jobs ────────────────────────────────────────────────────────
-
-          # Only the model-facing controls. The task REGISTRY stays on the host plane:
-          # its producers sit outside any realm this file could put it in — `tool-bash`
-          # above resolves it with `ctx.get`, and an entry-local realm here is invisible
-          # to every sibling row, so `run_in_background` would answer "background jobs
-          # unavailable" while these controls sat in the catalog. The registry is keyed by
-          # owning agent anyway, so one host instance serves every session. What a preset
-          # chooses is whether its agent can collect and stop background work at all.
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
-
-          # 长报告与手册的交付提醒（章节交付、审阅回访、发布窗口）落在持久排程上。
-          # 只挂模型可见的排程工具；排程 REGISTRY 与触发器留在 host 平面。
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
-
-          # ── skills ──────────────────────────────────────────────────────────────────
-
-          # The skill REGISTRY lives in the host composition and is layered per scope:
-          # these rows register into THIS preset's layer of it, so they need no realm.
-          # `skill-filesystem` contributes the six delivery skills (document-brief /
-          # document-html / document-report / document-deck / document-word /
-          # document-quality-gate, listed in presets/document.md) through
-          # `customSkillDirs`; the root resolves through the package that ships them —
-          # `@deepseek-ai/dsh-web-app/skills/document` — the way the loader resolves
-          # plugin specifiers, so it follows the installation.
-          # `skill-open-design` mounts an OpenDesign checkout's Agent-Skills
-          # directories (skills/ + design-templates/) as an isolated provider when
-          # `OPEN_DESIGN_DIR` is set — without the variable it registers with no roots,
-          # an explicit empty catalog. `tool-skill` gives the agent the catalog and
-          # loader; the merged catalog also carries whatever the deployment registered
-          # globally.
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
               customSkillDirs:
                 - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-web-app/package.json')), 'skills/document')
-
           - id: skill-open-design
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
               providerName: open-design
               includeDefaultRoots: false
               customSkillDirs: !!js 'process.env.OPEN_DESIGN_DIR ? [process.env.OPEN_DESIGN_DIR + "/skills", process.env.OPEN_DESIGN_DIR + "/design-templates"] : []'
-
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
-
-          # ── deliverable registration ────────────────────────────────────────────────
-
-          # `tool-document-deliver` registers the model-facing `document_deliver` tool:
-          # after the quality gate passes it records the delivered files, formats, and
-          # P0/P1 gate state, and reads the delivered bytes itself to report its own
-          # deterministic findings (residual placeholders, undeclared anchors, empty
-          # sections, style forbidden words, the declared length budget) beside that
-          # declaration. The call is session-logged, so the delivery studio derives the
-          # deliverable list, the gate badges, and the machine-check badge without any
-          # host write RPC; the tool resolves declared files through the HOST-plane `fs`
-          # service and loads the packaged styles. It provides nothing, so it needs no
-          # realm.
           - id: tool-document-deliver
             name: '@deepseek-ai/dsh-document-deliver'
             config:
-              # The style the quality gate checks; it names the same style as the
-              # `doc-template` row below, and `tests/document-preset.spec.ts` fails
-              # when the two names drift apart.
               defaultStyle: assistant-neutral
-
-          # `doc-template` registers the model-facing `list_doc_templates` and
-          # `render_doc_template` tools over the packaged template assets and the
-          # document styles they name, so a delivery starts from a reviewed template
-          # instead of a hand-written document. `styleGuide` also injects that style's
-          # guide as a system-prompt section and is the style `document_deliver` checks
-          # against, so the words the model is told to avoid and the words the gate
-          # refuses are the same list; both rows name that style explicitly, and
-          # `tests/document-preset.spec.ts` fails when the two names drift apart. It
-          # provides nothing, so it needs no realm.
           - id: doc-template
             name: '@deepseek-ai/dsh-doc-template'
             config:
               styleGuide: assistant-neutral
-
-          # ── goals ───────────────────────────────────────────────────────────────────
-
-          # The host patch disables its own `command-goal` row and leaves the command to
-          # the preset ("presets own the human command and model-facing tool"). The goal
-          # SERVICE and its session driver stay on the host plane: the Gateway serves the
-          # goal domain as Remote endpoints whose receiver comes from a generated
-          # descriptor, so it resolves `goals` on the host and an entry-local realm here
-          # would hide it. The registry is keyed by session anyway, so one host instance
-          # serves every session. What a preset chooses is whether its agent can call the
-          # goal tool and whether its user gets the `/goal` command.
           - id: command-goal
             name: '@deepseek-ai/dsh-command-goal'
-
           - id: tool-goal
             name: '@deepseek-ai/dsh-tool-goal'
-
-          # ── plan mode ───────────────────────────────────────────────────────────────
-
-          # Plan state is per-agent by nature, so an entry-local realm is the correct
-          # lifetime. The section carries the document-delivery planning discipline
-          # first and then the standard plan-mode mechanics.
           - id: planning
             name: cordis:group
             group: true
@@ -221,18 +111,6 @@
                     Make the plan decision-complete: state the goal and success criteria; group the work into ordered steps; name what each step hands to the next; cover edge cases, failure modes, checks, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another person can carry it out without making design decisions.
 
                     When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
-
-          # ── compaction ──────────────────────────────────────────────────────────────
-
-          # `compaction-basic` reads `toolResultPrune` through `ctx.get`, so the pruner must
-          # share this realm rather than sit outside it.
-          #
-          # `tokenMeter` is deliberately NOT in this realm: the meter stays on the HOST
-          # plane, and the rows here resolve that one instance. It takes no configuration,
-          # keys every fold by Session, and owns the context-meter projection units the
-          # browser reads for every session — behind a realm those units would come and go
-          # with whichever presets happen to be mounted. What a preset chooses is whether
-          # its agent compacts at all, which is `compaction-basic` below.
           - id: compaction
             name: cordis:group
             group: true
@@ -242,53 +120,26 @@
             config:
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
-
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
-
               - id: tool-result-pruner
                 name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
                 config:
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-
-          # ── delegation ────────────────────────────────────────────────
-
-          # The `subagents` registry and its spawn/fork backends live in the HOST
-          # composition: the registry is a process singleton whose cross-session queries
-          # the api-proxy serves to the browser, and a provider name may only be
-          # registered once. This preset contributes the delegation TOOLS, which resolve
-          # that host registry.
-          #
-          # `workflows` is different — nothing outside an agent reads it — so every row
-          # that reaches it shares one entry-local realm here, and a consumer left
-          # outside would resolve a host registry this preset does not populate.
-          #
-          # `tool-subagent-report` is host-plane for the same reason as the registry,
-          # not because a preset may not want it: it registers a CONTINUABLE SETUP on
-          # that singleton rather than a tool this agent calls, and the setup list is
-          # not scope-aware — one copy per mounted preset means every child gets
-          # `report` registered once per live session, which throws on the second.
           - id: tool-subagent-control
             name: '@deepseek-ai/dsh-tool-subagent-control'
-
           - id: tool-subagent
             name: '@deepseek-ai/dsh-tool-subagent'
             config:
               provider: spawn
               toolName: subagent
-
           - id: tool-subagent-fork
             name: '@deepseek-ai/dsh-tool-subagent'
             config:
               provider: fork
               toolName: subagent_fork
-
-          # Production dsh does not install these optional providers. Install the
-          # matching Bundle in this Profile and restart the Host, then copy this
-          # preset and remove `disabled` from the matching tool row. Host availability
-          # alone grants no tool.
           - id: tool-subagent-codex
             name: '@deepseek-ai/dsh-tool-subagent'
             disabled: true
@@ -296,7 +147,6 @@
               provider: codex
               toolName: subagent_codex
               maxDepth: provider-managed
-
           - id: tool-subagent-claude-code
             name: '@deepseek-ai/dsh-tool-subagent'
             disabled: true
@@ -304,36 +154,14 @@
               provider: claude-code
               toolName: subagent_claude_code
               maxDepth: provider-managed
-
-          # ── remaining model-facing rows ─────────────────────────────────────────────
-
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
-
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:
               allowParallelInProgress: true
-
-          # `document_render` / `document_convert` / `document_recalculate`, admitted once
-          # one of the host-mounted `skill-office` skills loads. Without this row the
-          # skills are visible but their only fallback ("load `office` again") never
-          # yields a tool. `office-kit` and `skill-office` stay host rows; this row
-          # carries no config.
           - id: tool-document
             name: '@deepseek-ai/dsh-tool-document'
-
-          # The `web` service and its search provider stay in the host composition; only
-          # the model-facing tool is per-session. `fetch` is true because every shipped
-          # composition mounts the http fetch provider (`dsh-base` composes
-          # `dsh-web-fetch-http` with `fetchProvider: http`, and no bundle disables it):
-          # the persona's source rule requires each factual assertion to carry a source
-          # the reader can check, and `web_search` returns summaries — only `web_fetch`
-          # opens the cited page. The provider accepts only public HTTP(S) destinations,
-          # resolves and validates every destination, and pins every connection, so the
-          # tool cannot be pointed at a private address; a deployment that strips the
-          # provider from its own host composition must set `fetch: false` again, or
-          # `web_fetch` fails every call with WEB_PROVIDER_UNAVAILABLE.
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
             config:

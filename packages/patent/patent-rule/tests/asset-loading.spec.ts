@@ -10,12 +10,12 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(PatentRule, config)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(PatentRule, config)
   return ctx
 }
 
@@ -52,12 +52,12 @@ describe('Config validation', () => {
 
   it('rejects a non-array gateToolNames at load', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await expect(ctx.plugin(PatentRule, { gateToolNames: 42 as never })).rejects.toThrow()
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await expect(ctx.use(PatentRule, { gateToolNames: 42 as never })).rejects.toThrow()
   })
 
   it('keeps name/inject/Config/apply and has no default export', () => {

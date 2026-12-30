@@ -176,7 +176,7 @@ function readPointer(root: string): Record<string, unknown> {
 
 async function serviceFor(root: string): Promise<{ ctx: Context; service: PatentWorkbenchService }> {
   const ctx = new Context()
-  await ctx.plugin(PatentWorkbenchService, {
+  await ctx.use(PatentWorkbenchService, {
     caseRoot: root,
     restrictedEdit: true,
     approvalIssuer: FIXTURE_APPROVAL_ISSUER,
@@ -564,7 +564,7 @@ describe('WorkbenchRevisionWriter', () => {
     const root = tempRoot('dsh-workbench-revision-config-')
     const ctx = new Context()
     try {
-      await expect(ctx.plugin(PatentWorkbenchService, {
+      await expect(ctx.use(PatentWorkbenchService, {
         caseRoot: root,
         restrictedEdit: true,
       })).rejects.toThrow(/approvalIssuer/u)

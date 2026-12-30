@@ -32,7 +32,7 @@ import type { DocumentContent, DocumentScrollNavigation } from './contract/docum
 import { binaryDocumentPath, matchingDocumentPreviews } from './contract/registry.ts'
 import type { DocumentPreviewDefinition } from './contract/registry.ts'
 import { unviewableBinaryPath } from './contract/unviewable.ts'
-import { CODE_BODY_ID, MARKDOWN_BODY_ID, PLAIN_BODY_ID } from './contract/ids.ts'
+import { CODE_BODY_ID, MARKDOWN_BODY_ID } from './contract/ids.ts'
 import { clearLineMark, loadedPages, lastLineLoaded, markLine, scrollToLine } from './lines.ts'
 import css from './TextPreview.module.css'
 
@@ -84,8 +84,8 @@ export function TextPreview({
     const matched = matchingDocumentPreviews(definitions, file.path)
     if (matched.length > 0 && binaryDocumentPath(definitions, file.path)) return matched
     if (matched.length === 0 && unviewable) return matched
-    const fallback = definitions.find(definition => definition.id === PLAIN_BODY_ID)
-    return fallback === undefined ? matched : [...matched, fallback]
+    const fallback = definitions.find(definition => definition.id === CODE_BODY_ID)
+    return fallback === undefined || matched.includes(fallback) ? matched : [...matched, fallback]
   }, [definitions, file.path, unviewable])
   const selected = candidates.find(candidate => candidate.id === state?.rendererId) ?? candidates[0]
   const markdownRenderer = candidates.find(candidate => candidate.id === MARKDOWN_BODY_ID)
@@ -303,7 +303,7 @@ export function TextPreview({
       </PreviewFrame>
     )
   }
-  // A known binary suffix with no matching renderer never reads: no plain-text
+  // A known binary suffix with no matching renderer never reads: no code viewer
   // fallback, no viewer control, only the path, the unsupported line, and the
   // contributions that hand the file to the Host.
   if (selected === undefined && unviewable) {

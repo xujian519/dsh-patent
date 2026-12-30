@@ -477,7 +477,7 @@ describe('WorkbenchCaseReader', () => {
   it('exposes the reader through the typed Remote service and maps failures to stable codes', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PatentWorkbenchService, { caseRoot: baseRoot })
+      await ctx.use(PatentWorkbenchService, { caseRoot: baseRoot })
       const service = ctx.get('patentWorkbench') as PatentWorkbenchService
       expect(service).toBeInstanceOf(PatentWorkbenchService)
       const signal = new AbortController().signal

@@ -32,12 +32,12 @@ function resolveConfig(overrides: Partial<Pkg.Config> = {}): Pkg.Config {
 
 async function install(overrides: Partial<Pkg.Config> = {}) {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
-  const fiber = await ctx.plugin(Pkg, resolveConfig(overrides))
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolExecutor)
+  const fiber = await ctx.use(Pkg, resolveConfig(overrides))
   return { ctx, fiber }
 }
 
@@ -113,12 +113,12 @@ describe('@deepseek-ai/dsh-patent-law plugin surface', () => {
 
   it('fails loud when the configured lineage directory has no snapshot', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
-    await expect(ctx.plugin(Pkg, resolveConfig({ lineageDir: '/nonexistent/lineage-dir' }))).rejects.toThrow(/ENOENT|no such file/)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolExecutor)
+    await expect(ctx.use(Pkg, resolveConfig({ lineageDir: '/nonexistent/lineage-dir' }))).rejects.toThrow(/ENOENT|no such file/)
   })
 
   it('defaults every policy field to the shipped citation policy', () => {
@@ -141,12 +141,12 @@ describe('@deepseek-ai/dsh-patent-law plugin surface', () => {
 
   it('fails loud at load when the configured baseline directory has no index', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
-    await expect(ctx.plugin(Pkg, resolveConfig({ baselineDir: '/nonexistent/law-dir' }))).rejects.toThrow(/法条索引目录不可读/)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolExecutor)
+    await expect(ctx.use(Pkg, resolveConfig({ baselineDir: '/nonexistent/law-dir' }))).rejects.toThrow(/法条索引目录不可读/)
   })
 
   it('declares the cnlaw base in the assembled prompt, and withdraws it on dispose', async () => {

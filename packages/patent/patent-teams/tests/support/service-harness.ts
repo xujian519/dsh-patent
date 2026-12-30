@@ -78,7 +78,7 @@ export async function makeService(options: {
     listChildren: async () => [],
     listDescendants: async () => [],
   } as never)
-  await ctx.plugin(PatentTeamsService, {
+  await ctx.use(PatentTeamsService, {
     stateDir,
     memberProvider: 'spawn',
     maxMembers: options.maxMembers ?? 8,

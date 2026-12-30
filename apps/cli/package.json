@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh",
   "description": "dsh CLI: profile launch, plugin management, and configuration inspection",
-  "version": "0.4.0-rc.2",
+  "version": "0.4.1-alpha.1",
   "publishConfig": {
     "access": "public"
   },
@@ -119,6 +119,7 @@
     "@deepseek-ai/dsh-office-frame-forwarding-bundle": "workspace:*",
     "@deepseek-ai/dsh-session-auto-resume": "workspace:*",
     "@deepseek-ai/dsh-client-ui-exec-host": "workspace:*",
+    "@deepseek-ai/dsh-tool-cua": "workspace:*",
     "@deepseek-ai/cordis-plugin-group": "workspace:~",
     "@deepseek-ai/dsh-anonymous-user-id": "workspace:*",
     "@deepseek-ai/dsh-attachment": "workspace:*",
@@ -226,6 +227,7 @@
     "ws": "8.21.3",
     "@deepseek-ai/dsh-deepseek-auth": "workspace:*",
     "@deepseek-ai/dsh-util-bwrap": "workspace:*",
+    "@deepseek-ai/dsh-util-text-secrets": "workspace:*",
     "@deepseek-ai/dsh-host-plugin-market": "workspace:*",
     "@deepseek-ai/dsh-tool-self-evolve": "workspace:*"
   },
@@ -239,8 +241,5 @@
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
-  },
-  "scripts": {
-    "postpack": "tsx ../../scripts/stage-dsh-docs.ts --clean"
   }
 }

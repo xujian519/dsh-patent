@@ -9,11 +9,11 @@
   en: 5fb25deab26e5739
   zh: 203fad86dd0d81f4
 /agent-note-pr-ci-job-concurrency-ceiling/decision:
-  en: 2903f57292d05f90
-  zh: 4fcf221599f936a4
+  en: 82caec463f08a2fe
+  zh: 347bc4096b8acc8a
 /agent-note-pr-ci-job-concurrency-ceiling/alternatives-considered:
-  en: d98e33c2543b62c7
-  zh: 22b1ab5bf30b632f
+  en: a53bf7ef44774f77
+  zh: 38823c0b71b4b653
 /agent-note-pr-ci-job-concurrency-ceiling/consequences:
-  en: 6c453df08fc58524
-  zh: 260f79ac79fac42c
+  en: 8f8646e7a01d3246
+  zh: cccb06757929aa25

@@ -401,7 +401,7 @@
   height: 28px;
   flex: none;
   border: none;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--dsw-corner-radius-scale, 1));
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;

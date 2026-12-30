@@ -41,7 +41,7 @@ function remoteOf(files: Readonly<Record<string, unknown>>, options: {
     if (!(path in files)) return { ok: false, error: { code: 'workspace-file/not-found', message: 'missing' } } as never
     const value = files[path]
     return { ok: true, value: {
-      data: typeof value === 'string' ? new TextEncoder().encode(value) : bytesOf(value),
+      data: new Blob([Uint8Array.from(typeof value === 'string' ? new TextEncoder().encode(value) : bytesOf(value))]),
       eof: true,
     } } as never
   })
@@ -199,7 +199,7 @@ describe('project reads', () => {
     await expect(readStudioProject(remoteOf({ [projectPath]: '{oops' }), SESSION, projectPath, path => path))
       .rejects.toMatchObject({ code: 'invalid' })
     const remote: StudioRemote = {
-      readBytes: vi.fn(async () => ({ ok: true, value: { data: new Uint8Array([0xff, 0xfe]), eof: true } })) as never,
+      readBytes: vi.fn(async () => ({ ok: true, value: { data: new Blob([new Uint8Array([0xff, 0xfe])]), eof: true } })) as never,
       stat: vi.fn() as never,
     }
     await expect(readStudioProject(remote, SESSION, projectPath, path => path)).rejects.toMatchObject({ code: 'invalid' })

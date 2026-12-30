@@ -204,7 +204,7 @@ describe('managed workbench reader', () => {
     const context = await caseContext(deviceRoot, [workspace])
     const matterId = brandString<MatterId>('matter_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
     await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
-    await context.plugin(PatentWorkbenchService, {
+    await context.use(PatentWorkbenchService, {
       mode: 'device',
       caseRoot: legacyRoot,
       workspaceRoot: workspace,
@@ -231,7 +231,7 @@ describe('managed workbench reader', () => {
 
     const missingServiceContext = new Context()
     contexts.push(missingServiceContext)
-    await missingServiceContext.plugin(PatentWorkbenchService, {
+    await missingServiceContext.use(PatentWorkbenchService, {
       mode: 'managed',
       workspaceRoot: workspace,
       caseRoot: legacyRoot,
@@ -245,13 +245,13 @@ describe('managed workbench reader', () => {
 
     const invalidContext = new Context()
     contexts.push(invalidContext)
-    await expect(invalidContext.plugin(PatentWorkbenchService, { mode: 'managed' })).rejects.toThrow(/workspaceRoot/u)
+    await expect(invalidContext.use(PatentWorkbenchService, { mode: 'managed' })).rejects.toThrow(/workspaceRoot/u)
     const invalidDeviceContext = new Context()
     contexts.push(invalidDeviceContext)
-    await expect(invalidDeviceContext.plugin(PatentWorkbenchService, { mode: 'device' })).rejects.toThrow(/workspaceRoot/u)
+    await expect(invalidDeviceContext.use(PatentWorkbenchService, { mode: 'device' })).rejects.toThrow(/workspaceRoot/u)
 
     const unauthorizedContext = await caseContext(deviceRoot, [otherWorkspace])
-    await unauthorizedContext.plugin(PatentWorkbenchService, { mode: 'managed', workspaceRoot: workspace })
+    await unauthorizedContext.use(PatentWorkbenchService, { mode: 'managed', workspaceRoot: workspace })
     const unauthorizedService = unauthorizedContext.get('patentWorkbench') as PatentWorkbenchService
     const unauthorizedFailure = await unauthorizedService.listCases(signal).catch((error: unknown) => error)
     expect(remoteErrorOf(unauthorizedFailure)).toMatchObject({
@@ -308,7 +308,7 @@ describe('managed workbench reader', () => {
     const workspace = await tempRoot('dsh-workbench-legacy-barrier-workspace-')
     const deviceRoot = await tempRoot('dsh-workbench-legacy-barrier-device-')
     const context = await caseContext(deviceRoot, [workspace])
-    await context.plugin(PatentWorkbenchService, {
+    await context.use(PatentWorkbenchService, {
       mode: 'device',
       caseRoot: legacyRoot,
       workspaceRoot: workspace,
@@ -358,7 +358,7 @@ describe('managed workbench reader', () => {
     const workspace = await tempRoot('dsh-workbench-legacy-cancel-workspace-')
     const deviceRoot = await tempRoot('dsh-workbench-legacy-cancel-device-')
     const context = await caseContext(deviceRoot, [workspace])
-    await context.plugin(PatentWorkbenchService, {
+    await context.use(PatentWorkbenchService, {
       mode: 'device',
       caseRoot: legacyRoot,
       workspaceRoot: workspace,

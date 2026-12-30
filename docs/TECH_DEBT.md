@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 266 |
 | `structure.large-files` | 143 |
 | `structure.patent-large-files` | 32 |
-| `lint.v8-ignore` | 1691 |
-| `lint.patent-v8-ignore` | 613 |
+| `lint.v8-ignore` | 1686 |
+| `lint.patent-v8-ignore` | 608 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 273 |
 | `packages.patent-directories` | 23 |
@@ -420,7 +420,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/patent/patent-tools/src/tool/matter-log-append.ts` | 接受 | 939 | 单一工具入口：留档校验、路径归一与原子写入共享同一份日志格式与案件根上下文，拆分会把条目解析与路径身份比较带到多个模块。2026-12-24 文件边界硬化新增大小写/分隔符归一、案件目录内相对路径约束与声明/已记录路径比对，文件由 795 行升到 939 行，越过 800 行；仍是同一工具入口的输入校验与写入前拒绝，无第二消费方 |
 | `packages/patent/patent-tools/src/tool/patent-pdf-download.ts` | 接受 | 825 | 单一工具入口：下载预算、runner 结果校验、MANIFEST 续传与结果渲染共享同一批处理编排；2026-12-29 P1-C 增加 runner 行归一、文件校验、跨阶段 deadline 与续传告警后由 770 余行升到 825 行，拆分会把同一批处理的预算与结果状态分到多个模块，保持单文件并登记接受上限 |
 | `packages/patent/patent-tools/src/figure/solver/providers/common.ts` | 接受 | 809 | 直绘与图型提供方共享的点包含、遮挡与路径平移辅助；M6 为涂黑路径补充闭合 M/L/Z 环解析和 even-odd 孔洞判定，文件到 809 行，仍无 I/O 且由同一批提供方共同消费 |
-| `packages/patent/patent-tools/src/figure/render-check-element.ts` | 接受 | 812 | SVG 量测帧、属性/样式继承与几何提取的纯函数层；M6 增加黑色实心填充与 `fill-rule` 继承供文字压盖复核使用，文件到 812 行，仍无 I/O 与坐标决策 |
+| `packages/patent/patent-tools/src/figure/render-check-element.ts` | 接受 | 934 | SVG 量测帧、属性/样式继承与几何提取的纯函数层；M6 增加黑色实心填充与 `fill-rule` 继承供文字压盖复核使用；2026-12-30 P3-PAT 补齐严格长度解析、完整 transform 文法、行内样式后写覆盖与 CSS 关键字归一后到 934 行，仍无 I/O 与坐标决策 |
 <!-- structure-baseline:end -->
 
 ### 客户端与实验域大文件裁定（2026-11-02，Issue #654）
@@ -435,6 +435,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/client/ui-patent-workbench/src/client/locales.ts` | 1175 | 接受 | 1175 | 八种随包语言的 `patentWorkbench` 字典共用同一份 zh 键集真源，全部是文案数据而非逻辑；2026-12-18 W2 增加受限编辑、审批、对比与错误文案后越过 800 行；2026-12-20 T1F-3 增加受管案件授权、未接管、内容等待、格式不支持与未适配工具的恢复提示后到 1127 行。拆分会把键集真源与各语言字典分离，削弱 `Record<keyof typeof zh, string>` 的编译期完整性检查；2026-12-21 项目选择与受管提示增至 1175 行 |
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
+- **2026-12-30 P3-PAT 附图渲染检查语法与单位修复计入结构债**:`render-check-element.ts` 补齐严格长度与物理单位换算、完整 transform 文法、行内样式后写覆盖与 CSS 关键字归一后由 812 增至 **934** 行并按上表重定接受上限；`svg-viewport.ts` 导出共享属性读取、长度字面量与用户单位解析，`submission-page.ts` 与 `render-check-element.ts` 复用同一解析器并移除重复实现，三个改动文件与新增测试均低于 800 行；移除 `dashPatternUser`、旧 transform 扫描、`parseLengthMm` 与 `submission-page` 字号解析共 5 条不再需要的 `v8 ignore`，`lint.v8-ignore`/`lint.patent-v8-ignore` 1691/613 → **1686/608**；其余结构与抑制计数不变。
 - **2026-12-30 P2-PAT 数值词表批次计入结构债**:共享词表新增带符号数值 token 与解析函数、复合单位 token 与「摄氏度」并从根入口导出两个名字，同时移除已无包外导入方的 `NUMERIC_ANY_UNIT_ALTERNATION` 再导出，`patent-core/src/index.ts` 1168 → **1169** 行并按上表重定接受上限；改动文件与新增测试均低于 800 行，未新增 `v8 ignore`，其余结构与抑制计数不变。
 - **2026-12-30 P2-PAT 标记词法批次计入结构债**:新增 `packages/patent/patent-core/src/markup-scan.ts`（395 行，低于 800 行且各函数低于 150 行）作为 XML、HTML 与 SVG 的共享词法扫描与元素配对；`patent-core/src/index.ts` 因再导出 `scanMarkup`、`parseMarkupElements`、`textWithoutMarkup` 与 `MarkupElement` 由 1164 增至 **1168** 行，按上表重定接受上限；`patent-tools` 的 `svg-identity.ts` 与 `vector-figure.ts` 改用同一模块导出的 `findUnquotedChar` 定位开标签（该名字并入根入口同一行再导出，`index.ts` 行数不变），收紧遍因此少报一对，`scripts/duplication-baseline.json` 域内对 247 → **246**、`scripts/baseline-budgets.json` 的 `pairs` 上限同 PR 下调为 **246**；未新增 `v8 ignore`，其余结构与抑制计数不变。
 - **2026-12-29 P1-B 租约与物化路径硬化计入抑制计数**:新增 `packages/patent/patent-case/src/secure-workspace-fs.ts`（287 行，低于 800 行且各函数低于 150 行），以 POSIX 目录描述符实现物化路径发布与同描述符读取；其中 11 条带理由 `v8 ignore` 覆盖 Windows 等不支持平台失败关闭、平台 libc 常量路径、未知 errno 失败关闭、目录创建竞争重试失败、并发截断提前 EOF、非普通目标返回不可读、暂存写入未推进、linkat 竞争/失败与 fsync 后清理 close，均为内核或平台不可达/外部并发故障分支且有对应边界测试；`lint.v8-ignore`/`lint.patent-v8-ignore` 1677/602 → **1688/613**，其余结构与计数不变。

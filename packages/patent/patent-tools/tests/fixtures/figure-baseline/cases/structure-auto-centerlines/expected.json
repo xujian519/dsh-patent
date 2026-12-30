@@ -446,11 +446,15 @@
     "warnings": [
       "由 3D 模型（FreeCAD TechDraw）投影生成的结构线稿",
       "图1 top 自动中心线已跳过：featureId=m0-c1（合并 2 个特征），角色=shaft，直径=16毫米；初始与缩短候选均与图面冲突（text-crossed-by-line、centerline-crosses-leader）",
-      "渲染复核：以下事实未量测或只作近似：`<circle>` 缺少正的 r，该图元的几何未量测。这些范围内的缺陷不会出现在本报告里，近似项为估计值",
-      "渲染复核：引线接近水平或垂直方向：与最近轴线仅差 2.7°，小于 15°；指向段应与所指图线成一定角度，避免与轮廓线平行或垂直（GB/T 4457.2-2003）"
+      "渲染复核：引线接近水平或垂直方向：与最近轴线仅差 2.7°，小于 15°；指向段应与所指图线成一定角度，避免与轮廓线平行或垂直（GB/T 4457.2-2003）",
+      "渲染复核：图面文字「100」距最近的图线仅 0.6 毫米，不足 1.5 毫米净距：标号与元件名周围要留出可读的空白，不与零件轮廓、剖面线或中心线贴靠"
     ],
     "indexed": false,
     "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1/fig1_top.svg",
+        "checkedSvgSha256": "865276ac951fcbbe71f75e763dcbea54c10aee6d5a98bc6f4a3363cb4a94ccd7"
+      },
       {
         "path": "<tmp>/out/fig1/fig1_front.svg",
         "checkedSvgSha256": "c4ed995888dceb5e991913d356c22e8502b957e8f810548dd506380120ba1252"

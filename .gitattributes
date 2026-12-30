@@ -49,3 +49,7 @@ locales.ts dsh-review-layer=test
 snapshots/** dsh-review-layer=test
 *.i18n.yaml dsh-review-layer=test
 packages/*/*/src/types.ts dsh-review-layer=interface
+
+# Vendored VibeOffice Quire assets keep their upstream bytes verbatim; the vendor manifest hashes
+# every file, including license texts whose upstream whitespace would otherwise fail diff checks.
+apps/web/public/vibeoffice/** -whitespace linguist-vendored=true

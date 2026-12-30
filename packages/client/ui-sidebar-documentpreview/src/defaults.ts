@@ -30,3 +30,6 @@ export const RICH_MARKDOWN_DEFAULTS: Readonly<RichMarkdownLimits> = Object.freez
   maxBytes: 600 * 1024,
   maxOverrideBytes: 1024 * 1024,
 })
+
+/** Whether `.docx` defaults to the VibeOffice read-only renderer; PR-02 enables this deployment switch. */
+export const VIBEOFFICE_PREVIEW_DEFAULT = false

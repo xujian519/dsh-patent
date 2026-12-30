@@ -32,6 +32,7 @@ import { LazyPdfBody } from '../src/client/pdf/LazyPdfBody.tsx'
 import { PdfPageNoticeAction } from '../src/client/pdf/PageNotice.tsx'
 import { LazyExcelBody } from '../src/client/excel/LazyExcelBody.tsx'
 import { PDF_BODY_ID } from '../src/client/pdf/index.ts'
+import { VIBEOFFICE_BODY_ID } from '../src/client/vibeoffice/index.ts'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { LazyRichBody } from '../src/client/rich/LazyRichBody.tsx'
 import { Banner } from '../src/client/rich/Banner.tsx'
@@ -225,6 +226,21 @@ describe('ui-sidebar-documentpreview apply', () => {
     const excel = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel'
     expect(previews.candidates('table.csv').map(candidate => candidate.id)).toEqual([excel, sharedHighlighter])
     expect(previews.candidates('table.tsv')[0]?.id).toBe(excel)
+  })
+
+  it('registers the VibeOffice DOCX renderer only when enabled and ranks it before Office', async () => {
+    const officeId = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office'
+    const off = await boot()
+    const offPreviews = off.ctx.get('documentPreviews')
+    if (offPreviews === undefined) throw new Error('documentPreviews was not provided')
+    expect(offPreviews.candidates('claim.docx').map(candidate => candidate.id)).toEqual([officeId])
+    const on = await boot({
+      office: OFFICE_DEFAULTS, excel: EXCEL_DEFAULTS, markdown: MARKDOWN_PREVIEW_DEFAULTS, vibeOfficePreview: true,
+    })
+    const onPreviews = on.ctx.get('documentPreviews')
+    if (onPreviews === undefined) throw new Error('documentPreviews was not provided')
+    expect(onPreviews.candidates('claim.docx').map(candidate => candidate.id)).toEqual([VIBEOFFICE_BODY_ID, officeId])
+    expect(onPreviews.candidates('deck.pptx').map(candidate => candidate.id)).toEqual([officeId])
   })
 
   it('injects the synced Rich thresholds and blocks closing while a draft is dirty', async () => {

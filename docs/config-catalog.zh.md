@@ -995,6 +995,8 @@ export interface DocumentPreviewConfig {
   newFilePreview: Volatile<boolean>
   /** Rich Markdown editor soft and hard byte caps. */
   richMarkdown: Volatile<RichMarkdownLimits>
+  /** Whether `.docx` previews default to the vendored VibeOffice read-only renderer. */
+  vibeOfficePreview: Volatile<boolean>
 }
 
 /** Retained PDF limits; pending conversions share cancellation by reader lifetime. */

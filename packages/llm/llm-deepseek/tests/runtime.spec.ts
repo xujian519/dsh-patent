@@ -484,6 +484,35 @@ describe('DeepSeekAdapter against a mock server', () => {
     expect(server.requests).toHaveLength(0)
   })
 
+  it('classifies a structurally coded attachment error without an own code', async () => {
+    const server = await mockServer([])
+    class PrototypeCodedAttachmentError extends Error {
+      get code(): 'ATTACHMENT_NOT_FOUND' { return 'ATTACHMENT_NOT_FOUND' }
+    }
+    const missing = new PrototypeCodedAttachmentError('Attachment object is missing.')
+    const attachments = attachmentStoreOf(() => Promise.reject(missing))
+    const adapter = adapterOf({
+      baseURL: server.url,
+      models: [{ id: 'deepseek-v4-flash-vision-exp', inputModalities: ['text', 'image'] }],
+    }, attachments.store)
+
+    const failure: unknown = await drain(adapter.stream({
+      provider: 'deepseek-official',
+      model: 'deepseek-v4-flash-vision-exp',
+      messages: [createUserMessage({
+        content: [{ type: 'text', text: 'describe ' }, { type: 'image', attachment: imageRef }],
+        source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+      })],
+    })).then(() => undefined, (error: unknown) => error)
+    expect(failure).toMatchObject({
+      code: 'ATTACHMENT_UNAVAILABLE',
+      failure: { code: 'ATTACHMENT_UNAVAILABLE', message: 'DeepSeek Messages image attachment unavailable' },
+      cause: missing,
+    })
+    expect(failure).not.toHaveProperty('failure.diagnostic')
+    expect(server.requests).toHaveLength(0)
+  })
+
   it('rejects unknown plugin content without preparing nested images', async () => {
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const attachmentMocks = attachmentStoreOf(ref => Promise.resolve(requestImage(ref)))

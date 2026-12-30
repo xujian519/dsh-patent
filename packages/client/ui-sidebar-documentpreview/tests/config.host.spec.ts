@@ -28,10 +28,10 @@ it('accepts legacy newFilePreview values and keeps the old default', () => {
   for (const newFilePreview of [true, false]) expect(host.Config({ newFilePreview }).newFilePreview.get()).toBe(newFilePreview)
 })
 
-it('keeps the VibeOffice DOCX preview off by default and validates its switch and timeout', () => {
+it('enables the VibeOffice DOCX preview by default and validates its switch and timeout', () => {
   expect(host.Config({}).vibeOfficePreview.get()).toEqual(VIBEOFFICE_DEFAULTS)
-  expect(VIBEOFFICE_DEFAULTS).toEqual({ enabled: false, timeoutMs: 60_000 })
-  expect(host.Config({ vibeOfficePreview: { enabled: true } }).vibeOfficePreview.get()).toEqual({ enabled: true, timeoutMs: 60_000 })
+  expect(VIBEOFFICE_DEFAULTS).toEqual({ enabled: true, timeoutMs: 60_000 })
+  expect(host.Config({ vibeOfficePreview: { enabled: false } }).vibeOfficePreview.get()).toEqual({ enabled: false, timeoutMs: 60_000 })
   expect(host.Config({ vibeOfficePreview: { enabled: false, timeoutMs: 5000 } }).vibeOfficePreview.get())
     .toEqual({ enabled: false, timeoutMs: 5000 })
   expect(() => host.Config({ vibeOfficePreview: { timeoutMs: 0 } })).toThrow()

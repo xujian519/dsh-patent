@@ -33,6 +33,6 @@ export const RICH_MARKDOWN_DEFAULTS: Readonly<RichMarkdownLimits> = Object.freez
 
 /** VibeOffice read-only DOCX preview switch and render watchdog defaults. */
 export const VIBEOFFICE_DEFAULTS: Readonly<VibeOfficePreviewLimits> = Object.freeze({
-  enabled: false,
+  enabled: true,
   timeoutMs: 60_000,
 })

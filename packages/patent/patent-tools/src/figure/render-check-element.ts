@@ -7,7 +7,7 @@
  */
 
 import type { GlyphTextAnchor } from './glyph-box.ts'
-import { MM_PER_USER_UNIT, parseLengthMm } from './svg-viewport.ts'
+import { MM_PER_USER_UNIT, parseLengthMm, parseLengthUser, svgAttribute } from './svg-viewport.ts'
 
 /**
  * 圆与椭圆的折线近似边数：内接多边形的最大径向误差约 0.9%，足以量测描边与包围盒。
@@ -75,19 +75,24 @@ const NO_GEOMETRY: ElementGeometry = { kind: 'none' }
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 
 /**
- * 读取元素的表现属性原文。
+ * 读取元素的表现属性原文（与根视口共用单/双引号、大小写与名称边界规则）。
  * @param tag - 标签原文。
  * @param name - 属性名。
  * @returns 属性值；未声明时 undefined。
  */
 export function attr(tag: string, name: string): string | undefined {
-  const match = new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(tag)
-  return match?.[1]
+  return svgAttribute(tag, name)
+}
+
+/** 归一 CSS 关键字：去注释、去 `!important`、去首尾空白并 ASCII 小写；不用于颜色、URL 或字体名取值。 */
+function cssKeyword(raw: string): string {
+  return raw.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/!\s*important\s*$/i, '').trim().toLowerCase()
 }
 
 /**
  * 读取行内 `style` 里的声明值（`style="fill:none;stroke-width:0.5"`）。
- * 行内样式优先于表现属性（CSS 层叠），故取值一律经本函数再回落属性。
+ * 行内样式优先于表现属性（CSS 层叠），同一属性的重复声明以后写者为准，`!important` 优先；
+ * 取值一律经本函数再回落属性。
  * @param tag - 标签原文。
  * @param property - CSS 属性名（不区分大小写）。
  * @returns 声明值；未声明时 undefined。
@@ -95,12 +100,20 @@ export function attr(tag: string, name: string): string | undefined {
 function styleValue(tag: string, property: string): string | undefined {
   const style = attr(tag, 'style')
   if (style === undefined) return undefined
+  let winner: { readonly value: string; readonly important: boolean } | undefined
   for (const declaration of style.split(';')) {
     const colon = declaration.indexOf(':')
     if (colon < 0) continue
-    if (declaration.slice(0, colon).trim().toLowerCase() === property) return declaration.slice(colon + 1).trim()
+    if (declaration.slice(0, colon).trim().toLowerCase() !== property) continue
+    let value = declaration.slice(colon + 1).trim()
+    const importantMatch = /!\s*important\s*$/i.exec(value)
+    const important = importantMatch !== null
+    if (importantMatch !== null) value = value.slice(0, importantMatch.index).trim()
+    if (value === '') continue
+    if (winner !== undefined && winner.important && !important) continue
+    winner = { value, important }
   }
-  return undefined
+  return winner?.value
 }
 
 /**
@@ -113,11 +126,9 @@ export function styled(tag: string, name: string): string | undefined {
   return styleValue(tag, name) ?? attr(tag, name)
 }
 
-/** 解析长度（或数值）属性值：百分比与非法文本返回 undefined。 */
+/** 解析长度属性为用户单位：无单位/px 直接取值，物理单位经共享长度解析换算；百分比与非法文本返回 undefined。 */
 function numValue(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw.includes('%')) return undefined
-  const value = Number.parseFloat(raw)
-  return Number.isFinite(value) ? value : undefined
+  return raw === undefined ? undefined : parseLengthUser(raw)
 }
 
 /**
@@ -164,11 +175,14 @@ function fontSizeUser(raw: string, parentUser: number): number | undefined {
 
 /** `text-anchor` 取值 → 对齐方式；白名单之外的取值按未声明处理（沿用父级）。 */
 function textAnchorValue(raw: string | undefined): GlyphTextAnchor | undefined {
-  switch (raw) {
+  if (raw === undefined) return undefined
+  switch (cssKeyword(raw)) {
     case 'start':
+      return 'start'
     case 'middle':
+      return 'middle'
     case 'end':
-      return raw
+      return 'end'
     default:
       return undefined
   }
@@ -176,7 +190,7 @@ function textAnchorValue(raw: string | undefined): GlyphTextAnchor | undefined {
 
 /** 显式填充是否要在 DXF 里记成「未写入填充」。none、透明和白不算。 */
 function regionPaint(raw: string): boolean {
-  const value = raw.trim().toLowerCase().replace(/\s+/g, '')
+  const value = cssKeyword(raw).replace(/\s+/g, '')
   if (value === 'none' || value === 'transparent') return false
   if (value === 'white' || value === '#fff' || value === '#ffffff' || value === 'rgb(255,255,255)' || value === 'rgb(100%,100%,100%)') return false
   return true
@@ -188,7 +202,7 @@ function regionPaint(raw: string): boolean {
  * @returns 纯黑填充时 true。
  */
 function solidInkFill(raw: string): boolean {
-  const value = raw.trim().toLowerCase().replace(/\s+/g, '')
+  const value = cssKeyword(raw).replace(/\s+/g, '')
   return value === '#000000' || value === '#000' || value === 'black'
     || value === 'rgb(0,0,0)' || value === 'rgb(0%,0%,0%)'
 }
@@ -199,7 +213,7 @@ function inheritedFillRule(
   parent: 'evenodd' | undefined,
 ): 'evenodd' | undefined {
   if (raw === undefined) return parent
-  return raw.trim().toLowerCase() === 'evenodd' ? 'evenodd' : undefined
+  return cssKeyword(raw) === 'evenodd' ? 'evenodd' : undefined
 }
 
 /**
@@ -213,9 +227,34 @@ function inheritedFillRule(
 function occludingFill(raw: string | undefined): boolean {
   /* v8 ignore next -- childFrame calls this only when a fill value is declared. */
   if (raw === undefined) return false
-  const value = raw.trim().toLowerCase().replace(/\s+/g, '')
+  const value = cssKeyword(raw).replace(/\s+/g, '')
   return value === 'white' || value === '#fff' || value === '#ffffff'
     || value === 'rgb(255,255,255)' || value === 'rgb(100%,100%,100%)'
+}
+
+/** SVG 数字字面量（允许符号、小数与指数）。 */
+const SVG_NUMBER_SOURCE = '[-+]?(?:\\d*\\.\\d+|\\d+\\.?)(?:[eE][-+]?\\d+)?'
+/** `stroke-dasharray` 的逗号-空白列表文法；空项、连续逗号与前后逗号均不合法。 */
+const DASH_PATTERN = new RegExp(`^${SVG_NUMBER_SOURCE}(?:(?:\\s*,\\s*|\\s+)${SVG_NUMBER_SOURCE})*$`)
+
+/**
+ * 从指定下标读取一个有限 SVG 数值 token。
+ * @param source - 原文。
+ * @param index - 起始下标。
+ * @param pattern - 带 `y` 标志的数值正则。
+ * @returns 数值与其后下标；无匹配或非有限数时 undefined。
+ */
+function readNumberToken(
+  source: string,
+  index: number,
+  pattern: RegExp,
+): { readonly value: number; readonly end: number } | undefined {
+  pattern.lastIndex = index
+  const match = pattern.exec(source)
+  if (match === null) return undefined
+  const value = Number(match[0])
+  if (!Number.isFinite(value)) return undefined
+  return { value, end: pattern.lastIndex }
 }
 
 /**
@@ -224,10 +263,11 @@ function occludingFill(raw: string | undefined): boolean {
  * @returns 段长序列；未声明、`none`、取值非法或全为 0（等于实线）时 undefined。
  */
 export function dashPatternUser(raw: string | undefined): readonly number[] | undefined {
-  if (raw === undefined || raw.trim().toLowerCase() === 'none') return undefined
-  const parts = raw.trim().split(/[\s,]+/).map(Number)
-  /* v8 ignore next -- split always yields at least one element, so the empty guard is unreachable. */
-  if (parts.length === 0 || parts.some(value => !Number.isFinite(value) || value < 0)) return undefined
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  if (trimmed.toLowerCase() === 'none' || !DASH_PATTERN.test(trimmed)) return undefined
+  const parts = trimmed.split(/\s*,\s*|\s+/).map(Number)
+  if (parts.some(value => !Number.isFinite(value) || value < 0)) return undefined
   if (parts.every(value => value === 0)) return undefined
   // 奇数个取值按 SVG 规则重复一遍：8 2 0.4 等价于 8 2 0.4 8 2 0.4。
   return parts.length % 2 === 1 ? [...parts, ...parts] : parts
@@ -299,23 +339,80 @@ function transformStep(name: string, args: readonly number[]): Matrix | undefine
   }
 }
 
+/** 变换函数名与数值的粘性词法器。 */
+const TRANSFORM_NAME = /[a-zA-Z]+/y
+const TRANSFORM_NUMBER = new RegExp(SVG_NUMBER_SOURCE, 'y')
+
 /**
- * 解析 `transform` 属性：`translate`/`scale`/`rotate`/`matrix` 的函数序列复合。
+ * 解析 `transform` 属性：完整消费 `translate`/`scale`/`rotate`/`matrix` 的函数序列复合。
  * @param text - 属性原文；未声明时为 undefined。
- * @returns 矩阵；含未知函数、参数个数或数值非法时为 undefined（该元素未量测）。
+ * @returns 矩阵；含未知函数、参数个数或数值非法、未闭合括号或尾随垃圾时为 undefined（该元素未量测）。
  */
 function parseTransform(text: string | undefined): Matrix | undefined {
   if (text === undefined) return IDENTITY
+  if (text.trim() === '') return IDENTITY
+  let index = 0
+  const skipWhitespace = (): void => {
+    while (index < text.length && /\s/.test(text.charAt(index))) index += 1
+  }
+  const parseArguments = (): number[] | undefined => {
+    const args: number[] = []
+    skipWhitespace()
+    if (text.charAt(index) === ')') {
+      index += 1
+      return args
+    }
+    for (;;) {
+      const token = readNumberToken(text, index, TRANSFORM_NUMBER)
+      if (token === undefined) return undefined
+      args.push(token.value)
+      index = token.end
+      const beforeSpace = index
+      skipWhitespace()
+      const spaced = index > beforeSpace
+      if (index >= text.length) return undefined
+      const next = text.charAt(index)
+      if (next === ')') {
+        index += 1
+        return args
+      }
+      if (next === ',') {
+        index += 1
+        skipWhitespace()
+        if (index >= text.length || text.charAt(index) === ')' || text.charAt(index) === ',') return undefined
+        continue
+      }
+      if (!spaced) return undefined
+    }
+  }
   let matrix = IDENTITY
-  for (const match of text.matchAll(/([a-zA-Z]+)\s*\(([^)]*)\)/g)) {
-    /* v8 ignore next -- the transform pattern always captures the argument group. */
-    const args = (match[2] ?? '').split(/[\s,]+/).filter(part => part !== '').map(Number)
-    if (args.some(value => !Number.isFinite(value))) return undefined
-    const step = transformStep(match[1] as string, args)
+  let first = true
+  for (;;) {
+    skipWhitespace()
+    if (!first) {
+      if (index >= text.length) return matrix
+      if (text.charAt(index) === ',') {
+        index += 1
+        skipWhitespace()
+        if (index >= text.length || text.charAt(index) === ',') return undefined
+      }
+    } else if (text.charAt(index) === ',') {
+      return undefined
+    }
+    first = false
+    TRANSFORM_NAME.lastIndex = index
+    const name = TRANSFORM_NAME.exec(text)
+    if (name === null) return undefined
+    index = TRANSFORM_NAME.lastIndex
+    skipWhitespace()
+    if (text.charAt(index) !== '(') return undefined
+    index += 1
+    const args = parseArguments()
+    if (args === undefined) return undefined
+    const step = transformStep(name[0], args)
     if (step === undefined) return undefined
     matrix = multiply(matrix, step)
   }
-  return matrix
 }
 
 /** 路径命令与其参数（`d` 中显式写出的命令各成一组）。 */
@@ -358,13 +455,10 @@ function pathGroups(source: string): PathGroup[] | undefined {
       skipSeparators()
       if (index >= source.length) break
       if (PATH_COMMAND.test(source.charAt(index))) break
-      PATH_NUMBER.lastIndex = index
-      const match = PATH_NUMBER.exec(source)
-      if (match === null) return undefined
-      const value = Number(match[0])
-      if (!Number.isFinite(value)) return undefined
-      args.push(value)
-      index = PATH_NUMBER.lastIndex
+      const token = readNumberToken(source, index, PATH_NUMBER)
+      if (token === undefined) return undefined
+      args.push(token.value)
+      index = token.end
     }
     groups.push({ name, args })
   }
@@ -662,6 +756,20 @@ function ellipsePoints(cx: number, cy: number, rx: number, ry: number): Point[] 
   return points
 }
 
+/** 读取可缺省坐标：缺省按 0，声明了非法长度时记录未量测原因并返回 undefined。 */
+function optionalNum(
+  tag: string,
+  name: string,
+  note: (reason: string) => void,
+  element: string,
+): number | undefined {
+  const raw = styled(tag, name)
+  if (raw === undefined) return 0
+  const value = numValue(raw)
+  if (value === undefined) note(`\`<${element}>\` 的 ${name} 不是合法长度，该图元的几何未量测`)
+  return value
+}
+
 /**
  * 元素的几何：认识的图形元素给出子路径（坐标原始，未变换）。
  * @param name - 元素名（小写）。
@@ -704,8 +812,10 @@ export function geometryOf(
         note('`<rect>` 缺少正的 width/height，该图元的几何未量测')
         return NO_GEOMETRY
       }
-      const x = num(tag, 'x') ?? 0
-      const y = num(tag, 'y') ?? 0
+      const x = optionalNum(tag, 'x', note, 'rect')
+      if (x === undefined) return NO_GEOMETRY
+      const y = optionalNum(tag, 'y', note, 'rect')
+      if (y === undefined) return NO_GEOMETRY
       return { kind: 'paths', subpaths: [{ points: [[x, y], [x + width, y], [x + width, y + height], [x, y + height]], closed: true }] }
     }
     case 'circle': {
@@ -714,7 +824,11 @@ export function geometryOf(
         note('`<circle>` 缺少正的 r，该图元的几何未量测')
         return NO_GEOMETRY
       }
-      const points = ellipsePoints(num(tag, 'cx') ?? 0, num(tag, 'cy') ?? 0, radius, radius)
+      const cx = optionalNum(tag, 'cx', note, 'circle')
+      if (cx === undefined) return NO_GEOMETRY
+      const cy = optionalNum(tag, 'cy', note, 'circle')
+      if (cy === undefined) return NO_GEOMETRY
+      const points = ellipsePoints(cx, cy, radius, radius)
       return { kind: 'paths', subpaths: [{ points, closed: true }] }
     }
     case 'ellipse': {
@@ -724,7 +838,11 @@ export function geometryOf(
         note('`<ellipse>` 缺少正的 rx/ry，该图元的几何未量测')
         return NO_GEOMETRY
       }
-      const points = ellipsePoints(num(tag, 'cx') ?? 0, num(tag, 'cy') ?? 0, rx, ry)
+      const cx = optionalNum(tag, 'cx', note, 'ellipse')
+      if (cx === undefined) return NO_GEOMETRY
+      const cy = optionalNum(tag, 'cy', note, 'ellipse')
+      if (cy === undefined) return NO_GEOMETRY
+      const points = ellipsePoints(cx, cy, rx, ry)
       return { kind: 'paths', subpaths: [{ points, closed: true }] }
     }
     case 'path': {
@@ -784,6 +902,11 @@ export function childFrame(
   const fillRule = inheritedFillRule(fillRuleRaw, parent.fillRule)
   const solidInk = fill === undefined ? parent.solidInk : solidInkFill(fill)
   const rawFontSize = styled(tag, 'font-size')
+  const rawStrokeWidth = styled(tag, 'stroke-width')
+  const strokeWidth = numValue(rawStrokeWidth)
+  if (rawStrokeWidth !== undefined && strokeWidth === undefined) {
+    note('`stroke-width` 不是合法长度，按父级线宽估算')
+  }
   let fontSize = parent.fontSizeUser
   if (rawFontSize !== undefined) {
     const resolved = fontSizeUser(rawFontSize, parent.fontSizeUser)
@@ -795,8 +918,8 @@ export function childFrame(
   }
   return {
     matrix: multiply(parent.matrix, transform),
-    strokeWidthMm: numValue(styled(tag, 'stroke-width')) ?? parent.strokeWidthMm,
-    stroked: stroke === undefined ? parent.stroked : stroke !== 'none',
+    strokeWidthMm: strokeWidth ?? parent.strokeWidthMm,
+    stroked: stroke === undefined ? parent.stroked : cssKeyword(stroke) !== 'none',
     occludes: fill === undefined ? parent.occludes : occludingFill(fill),
     regionFill,
     ...(fillRule === undefined ? {} : { fillRule }),
@@ -804,7 +927,7 @@ export function childFrame(
     fontSizeUser: fontSize,
     textAnchor: textAnchorValue(styled(tag, 'text-anchor')) ?? parent.textAnchor,
     // `display: none` 的子树不渲染：既不算墨迹，也不再逐元素记为未量测。
-    skip: parent.skip || styled(tag, 'display') === 'none' || DEFINITION_CONTAINERS.has(name),
+    skip: parent.skip || cssKeyword(styled(tag, 'display') ?? '') === 'none' || DEFINITION_CONTAINERS.has(name),
     ...(group === undefined ? {} : { group }),
     ...(role === undefined ? {} : { role }),
   }

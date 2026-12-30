@@ -241,12 +241,12 @@
 | 233 | F-PAT-346 | PAT-GG | Low | chart 证据总预算因每目标保底 1 码点而被目标数量绕过 | 待批准 |
 | 234 | F-PAT-347 | PAT-GH | Medium | 图面分析 Schema 放行纯空白 refNumber，空白占位被当作已评估图面证据 | 已修复（PR #1305） |
 | 235 | F-PAT-348 | PAT-GI | Low | SVG 路径平移忽略非法逗号与符号，畸形 path 被静默清洗成合法输出 | 待批准 |
-| 236 | F-PAT-349 | PAT-GJ | Low | 渲染检查元素属性读取只支持双引号，合法单引号 SVG 被当作几何/样式缺失 | 待批准 |
-| 237 | F-PAT-350 | PAT-GK | Low | 渲染检查 parseFloat 放行非法长度后缀，物理单位也未按视口换算 | 待批准 |
-| 238 | F-PAT-351 | PAT-GL | Low | transform 只扫描函数片段，尾随垃圾和未闭合函数被忽略或部分执行 | 待批准 |
-| 239 | F-PAT-352 | PAT-GM | Low | 行内 style 取首个声明，CSS 后写 display:none/stroke:none 不生效仍被量测 | 待批准 |
-| 240 | F-PAT-353 | PAT-GN | Low | stroke-dasharray 把前后/连续逗号解析成 0，非法虚线写法被静默接受 | 待批准 |
-| 241 | F-PAT-354 | PAT-GO | Low | stroke/display 与 none 大小写敏感比较，合法 NONE 声明仍被量测 | 待批准 |
+| 236 | F-PAT-349 | PAT-GJ | Low | 渲染检查元素属性读取只支持双引号，合法单引号 SVG 被当作几何/样式缺失 | 已修复（PR #1340） |
+| 237 | F-PAT-350 | PAT-GK | Low | 渲染检查 parseFloat 放行非法长度后缀，物理单位也未按视口换算 | 已修复（PR #1340） |
+| 238 | F-PAT-351 | PAT-GL | Low | transform 只扫描函数片段，尾随垃圾和未闭合函数被忽略或部分执行 | 已修复（PR #1340） |
+| 239 | F-PAT-352 | PAT-GM | Low | 行内 style 取首个声明，CSS 后写 display:none/stroke:none 不生效仍被量测 | 已修复（PR #1340） |
+| 240 | F-PAT-353 | PAT-GN | Low | stroke-dasharray 把前后/连续逗号解析成 0，非法虚线写法被静默接受 | 已修复（PR #1340） |
+| 241 | F-PAT-354 | PAT-GO | Low | stroke/display 与 none 大小写敏感比较，合法 NONE 声明仍被量测 | 已修复（PR #1340） |
 | 242 | F-PAT-355 | PAT-GP | Low | 案卷日志/附图引用工具以 startsWith('..') 判越界，误拒 `..draft` 等合法路径 | 待批准 |
 | 243 | F-PAT-356 | PAT-GQ | Low | 质量账本、filing gates 与持久化 revision log 轮次校验不足，负/小数/不安全轮次仍被接受 | 待批准 |
 | 244 | F-PAT-357 | PAT-GR | Low | 实用新型图面分析按数组下标回退，明确图2的分析被套到图1并改写定位 | 待批准 |

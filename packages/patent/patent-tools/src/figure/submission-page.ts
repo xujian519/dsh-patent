@@ -19,7 +19,7 @@ import { scanSvgVisibleTexts } from '@deepseek-ai/dsh-patent-core'
 import { formatMm as fmtMm } from './mm-primitives.ts'
 import { assertSafeSvg, DEFAULT_SVG_MAX_BYTES, SvgAnnotateError } from './svg-annotate.ts'
 import { captionMetadataElement, stripCaptionEvidence } from './svg-caption-metadata.ts'
-import { parseLengthMm, resolveSvgViewport } from './svg-viewport.ts'
+import { parseLengthLiteral, parseLengthMm, resolveSvgViewport } from './svg-viewport.ts'
 import { escapeXmlAttribute } from './vector-figure.ts'
 import type { OfficeProfile, TargetOffice } from './office-profile.ts'
 import {
@@ -77,21 +77,15 @@ export const NON_BODY_TEXT_ROLES: ReadonlySet<string> = new Set(['caption', 'she
  *
  * 无单位与 `px` 都是用户单位（SVG 1.1 起 1 px = 1 用户单位），乘视口换算比；
  * `mm`/`cm`/`in`/`pt`/`pc` 是绝对长度，由 {@link parseLengthMm} 直接取毫米。
- * `em`/`%` 等相对单位需要父级字号或视口，`parseLengthMm` 返回 undefined，该元素跳过。
+ * `em`/`%` 等相对单位需要父级字号或视口，无法解析，该元素跳过。
  * @param raw - `font-size` 属性原文。
  * @param userUnitToMmY - 用户单位 → 毫米的纵向换算比。
  * @returns 字号（毫米）；无法解析或非正时 undefined。
  */
 function fontSizeMm(raw: string, userUnitToMmY: number): number | undefined {
-  const match = /^\s*(\d+(?:\.\d+)?)\s*([a-z%]*)\s*$/i.exec(raw)
-  if (match === null) return undefined
-  const value = Number(match[1])
-  /* v8 ignore next -- the pattern admits only decimal digits; a 400-digit value is the sole non-finite case */
-  if (!Number.isFinite(value)) return undefined
-  if (value <= 0) return undefined
-  /* v8 ignore next -- the unit group always participates, matching the scan-side font-size parser */
-  const unit = (match[2] ?? '').toLowerCase()
-  if (unit === '' || unit === 'px') return value * userUnitToMmY
+  const literal = parseLengthLiteral(raw)
+  if (literal === undefined || literal.value <= 0) return undefined
+  if (literal.unit === '' || literal.unit === 'px') return literal.value * userUnitToMmY
   return parseLengthMm(raw)
 }
 

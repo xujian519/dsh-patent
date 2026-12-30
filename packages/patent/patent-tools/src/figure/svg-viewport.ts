@@ -63,42 +63,80 @@ type SvgViewport = {
 }
 
 /**
- * 根元素属性的值（第一个匹配的 `name="…"` 或 `name='…'`，属性名不区分大小写）。
+ * 根元素或元素属性的值（第一个匹配的 `name="…"` 或 `name='…'`，属性名不区分大小写）。
  *
  * 属性名前面必须是空白或标签起点：`\b` 会让 `width` 命中 `stroke-width`，
  * 把线宽当成画布尺寸；单引号在合法 SVG 里与双引号等价。
- * @param openTag - 根元素开始标签。
+ * @param openTag - 元素开始标签原文。
  * @param name - 属性名（大小写不敏感）。
  * @returns 属性值原文；未声明时 undefined。
  */
-function attribute(openTag: string, name: string): string | undefined {
+export function svgAttribute(openTag: string, name: string): string | undefined {
   const pattern = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i')
   const match = pattern.exec(openTag)
   return match?.[1] ?? match?.[2]
 }
 
+/** SVG/CSS 长度字面量：符号、小数或指数数值与单位。 */
+const LENGTH_PATTERN = /^\s*([-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?)\s*([a-z%]*)\s*$/i
+
+/** 解析后的 SVG/CSS 长度字面量。 */
+export interface SvgLengthLiteral {
+  /** 数值部分。 */
+  readonly value: number
+  /** 小写单位；无单位为空串。 */
+  readonly unit: string
+}
+
 /**
- * 解析 SVG 长度值为毫米（支持 mm/cm/in/pt/px 与无单位，无单位按 CSS 像素）。
+ * 解析 SVG/CSS 长度字面量：拒绝尾随文本、不完整指数与非有限数值。
+ * @param raw - 长度属性原文。
+ * @returns 数值与小写单位；无法解析时 undefined。
+ */
+export function parseLengthLiteral(raw: string): SvgLengthLiteral | undefined {
+  const match = LENGTH_PATTERN.exec(raw)
+  if (match === null) return undefined
+  const value = Number(match[1])
+  if (!Number.isFinite(value)) return undefined
+  return { value, unit: (match[2] as string).toLowerCase() }
+}
+
+/**
+ * 解析 SVG 长度值（用户单位）：无单位与 `px` 即用户单位，`mm`/`cm`/`in`/`pt`/`pc` 经
+ * {@link parseLengthMm} 按 96 dpi 换算；百分比与其他单位或非法文本返回 undefined。
+ * @param raw - 长度属性原文。
+ * @returns 用户单位长度；无法解析时 undefined。
+ */
+export function parseLengthUser(raw: string): number | undefined {
+  const literal = parseLengthLiteral(raw)
+  if (literal === undefined) return undefined
+  if (literal.unit === '' || literal.unit === 'px') return literal.value
+  const mm = parseLengthMm(raw)
+  return mm === undefined ? undefined : mm / MM_PER_USER_UNIT
+}
+
+/**
+ * 解析 SVG 长度值为毫米（支持 mm/cm/in/pt/pc/px 与无单位，无单位按 CSS 像素）。
  * @param raw - 长度属性原文。
  * @returns 毫米值；无法解析（含百分比、`auto` 等相对值）时 undefined。
  */
 export function parseLengthMm(raw: string): number | undefined {
-  const match = /^\s*(-?\d+(?:\.\d+)?)\s*([a-z%]*)\s*$/i.exec(raw)
-  if (match === null) return undefined
-  const value = Number(match[1])
-  /* v8 ignore next -- the unit group always participates, so the fallback is unreachable. */
-  switch ((match[2] ?? '').toLowerCase()) {
+  const literal = parseLengthLiteral(raw)
+  if (literal === undefined) return undefined
+  switch (literal.unit) {
     case '':
     case 'px':
-      return (value / PX_PER_INCH) * MM_PER_INCH
+      return (literal.value / PX_PER_INCH) * MM_PER_INCH
     case 'mm':
-      return value
+      return literal.value
     case 'cm':
-      return value * 10
+      return literal.value * 10
     case 'in':
-      return value * MM_PER_INCH
+      return literal.value * MM_PER_INCH
     case 'pt':
-      return (value / PT_PER_INCH) * MM_PER_INCH
+      return (literal.value / PT_PER_INCH) * MM_PER_INCH
+    case 'pc':
+      return literal.value * 12 * (MM_PER_INCH / PT_PER_INCH)
     default:
       return undefined
   }
@@ -161,17 +199,17 @@ function parseAspectRatio(raw: string | undefined): AspectRatio {
  * @returns 视口映射。
  */
 export function resolveSvgViewport(openTag: string): SvgViewport {
-  const declaredWidth = attribute(openTag, 'width')
-  const declaredHeight = attribute(openTag, 'height')
+  const declaredWidth = svgAttribute(openTag, 'width')
+  const declaredHeight = svgAttribute(openTag, 'height')
   const widthMm = declaredWidth === undefined ? undefined : parseLengthMm(declaredWidth)
   const heightMm = declaredHeight === undefined ? undefined : parseLengthMm(declaredHeight)
   const declared = {
     ...(widthMm === undefined ? {} : { widthMm }),
     ...(heightMm === undefined ? {} : { heightMm }),
   }
-  const viewBox = parseViewBox(attribute(openTag, 'viewBox'))
+  const viewBox = parseViewBox(svgAttribute(openTag, 'viewBox'))
   if (viewBox === undefined) {
-    const note = attribute(openTag, 'viewBox') === undefined
+    const note = svgAttribute(openTag, 'viewBox') === undefined
       ? undefined
       : '根元素的 viewBox 无法解析，用户单位按 96 dpi 像素换算'
     return {
@@ -187,7 +225,7 @@ export function resolveSvgViewport(openTag: string): SvgViewport {
   }
   const viewportWidthMm = widthMm ?? viewBox.width * MM_PER_USER_UNIT
   const viewportHeightMm = heightMm ?? viewBox.height * MM_PER_USER_UNIT
-  const aspect = parseAspectRatio(attribute(openTag, 'preserveAspectRatio'))
+  const aspect = parseAspectRatio(svgAttribute(openTag, 'preserveAspectRatio'))
   const base = { ...declared, viewportWidthMm, viewportHeightMm, viewBox }
   if (aspect.kind === 'none') {
     return {

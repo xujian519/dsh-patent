@@ -279,6 +279,23 @@ describe('validateSpecification 正式提交阻断口径', () => {
     expect(placeholder.formalBlockingPassed).toBe(false)
   })
 
+  it('权项引用语命中时阻断正式提交', () => {
+    const text = VALID_SPEC.replace(
+      '本发明提供一种高精度检测装置，包括壳体。',
+      '如权利要求1至3中任意一项所述，本发明提供一种高精度检测装置，包括壳体。',
+    )
+    const out = validateSpecification({
+      text,
+      title: '一种检测装置',
+      patent_type: 'invention',
+      has_drawings: false,
+    })
+    const citation = out.violations.find(v => v.rule === 'claim_citation_phrase')
+    expect(citation?.severity).toBe('error')
+    expect(citation?.blocking).toBe(true)
+    expect(out.formalBlockingPassed).toBe(false)
+  })
+
   it('非阻断的 description error 不使 formalBlockingPassed 失败', () => {
     const text = [
       '## 技术领域',

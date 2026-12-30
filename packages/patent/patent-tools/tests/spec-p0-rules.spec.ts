@@ -225,6 +225,17 @@ describe('prohibitions and title', () => {
       '如权利要求第1项所述',
       '根据权利要求1-3所述',
       '参见上述权利要求2所述',
+      '如权利要求1至3中任意一项所述',
+      '根据权利要求1或2中任何一项所述',
+      '如权利要求1至3其中任一项所述',
+      '如权利要求1至3中任一所述',
+      '如权利要求1至3中任意一个所述',
+      '如权利要求1中所述',
+      '权利要求1所述',
+      '权利要求1所述的方法',
+      '权利要求1、2和4所述',
+      '权利要求一至三所述',
+      '如权利要求1—3所述',
     ]) {
       expect(checkSpecProhibitions(`${phrase}的装置。`).map(v => v.rule), phrase).toEqual(['claim_citation_phrase'])
     }
@@ -232,6 +243,8 @@ describe('prohibitions and title', () => {
 
   it('does not report a mention of the claims that is not a citation phrase', () => {
     expect(checkSpecProhibitions('权利要求书的保护范围以权利要求的内容为准。')).toEqual([])
+    expect(checkSpecProhibitions('权利要求1的技术方案在说明书中另有记载。')).toEqual([])
+    expect(checkSpecProhibitions('如权利要求1的装置用于检测并且其制造方法包括多个步骤和参数所述。')).toEqual([])
   })
 
   it('reports nothing in clean text', () => {

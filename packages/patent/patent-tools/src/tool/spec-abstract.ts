@@ -30,9 +30,16 @@ const QUANTITY_PREDICATE = new RegExp(`(?:${QUANTITY_WORDS.join('|')})(?:为|是
 /** Name-plus-digits that are figure references or procedural labels, not component marks. */
 const NON_MARK_NAME = /^(?:图|附图|权利要求|实施例|步骤|表|式)$|(?:图|权利要求|实施例|步骤|方案|方式)$/
 
+/**
+ * What may not follow a reference mark: digits and letters still belonging to
+ * the number (full-width included), or a unit/measure word that makes the
+ * digits a quantity (「2mm」「80℃」「2个」「3层」).
+ */
+const NUMBER_FOLLOWER = '(?![0-9０-９A-Za-zＡ-Ｚａ-ｚ℃℉°%％]|(?:个|只|种|层|根|块|条|片|套|组|对|次|步|份|倍|台|件|枚|支))'
+
 /** Name-plus-digits pattern shared by the checker and {@link parenthesizeMarks}. */
 function markPattern(): RegExp {
-  return new RegExp(`([\\u4e00-\\u9fff]{2,10})(${NUMERAL_REF_SOURCE})(?=[，。；、\\s]|$)`, 'gu')
+  return new RegExp(`([\\u4e00-\\u9fff]{2,10})(${NUMERAL_REF_SOURCE})${NUMBER_FOLLOWER}`, 'gu')
 }
 
 /** Whether a name-plus-digits phrase names a component rather than a figure or quantity. */

@@ -176,6 +176,19 @@ describe('VibeOffice body', () => {
     expect(screen.getByText(en.failed.replace('{message}', en.failedGeneric))).toBeDefined()
   })
 
+  it.each([
+    ['engine-not-ready', en.failedEngineNotReady],
+    ['unreadable', en.failedUnreadable],
+    ['missing-bytes', en.failedMissingBytes],
+  ] as const)('maps the %s failure code to localized copy', (code, detail) => {
+    renderBody()
+    const iframe = screen.getByTitle(en.frame) as HTMLIFrameElement
+    const child = childOf(iframe)
+    fireEvent.load(iframe)
+    reply(child, { source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', code })
+    expect(screen.getByText(en.failed.replace('{message}', detail))).toBeDefined()
+  })
+
   it('times out when the iframe page never greets', () => {
     vi.useFakeTimers()
     renderBody()
@@ -361,5 +374,27 @@ describe('VibeOffice body', () => {
     expect(parseChildMessage({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'rendered', pages: -1 })).toBeUndefined()
     expect(parseChildMessage({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'rendered', pages: 1.5 })).toBeUndefined()
     expect(parseChildMessage({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'unknown' })).toBeUndefined()
+  })
+
+  it('keeps the first 500 characters of a failure reply', () => {
+    const exact = 'a'.repeat(500)
+    expect(parseChildMessage({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', message: exact }))
+      .toEqual({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', message: exact })
+    expect(parseChildMessage({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', message: `${exact}b` }))
+      .toEqual({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', message: exact })
+    expect(parseChildMessage({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', message: '汉'.repeat(501) }))
+      .toEqual({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', message: '汉'.repeat(500) })
+  })
+
+  it('parses known failure codes and drops unknown ones', () => {
+    const codes = ['engine-not-ready', 'unreadable', 'missing-bytes'] as const
+    for (const code of codes) {
+      expect(parseChildMessage({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', code }))
+        .toEqual({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', code, message: '' })
+    }
+    expect(parseChildMessage({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', code: 'other', message: 'x' }))
+      .toEqual({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', message: 'x' })
+    expect(parseChildMessage({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', code: 7 }))
+      .toEqual({ source: VIBEOFFICE_MESSAGE_SOURCE, type: 'failed', message: '' })
   })
 })

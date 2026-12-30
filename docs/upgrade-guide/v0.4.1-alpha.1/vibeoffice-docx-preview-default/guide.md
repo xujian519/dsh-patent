@@ -22,4 +22,4 @@ No action is required to use the new default. To keep the previous Office previe
       enabled: false
 ```
 
-Optionally set `vibeOfficePreview.timeoutMs` (default `60000`) to change how long one render may wait before the retryable failure view. Confirm the change by reopening a `.docx`: the preview header shows "Office document" and no longer loads the VibeOffice iframe.
+An override replaces the whole `config` of that row; if the profile already sets other `ui-sidebar-documentpreview` keys such as `office` or `excel`, keep them in the same `config` block. Optionally set `vibeOfficePreview.timeoutMs` (default `60000`) to change how long one render may wait before the retryable failure view. Confirm the change by reopening a `.docx`: the preview header shows "Office document" and no longer loads the VibeOffice iframe.

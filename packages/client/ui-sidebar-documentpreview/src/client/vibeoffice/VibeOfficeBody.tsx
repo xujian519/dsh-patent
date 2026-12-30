@@ -76,7 +76,21 @@ export function VibeOfficeBody(props: VibeOfficeBodyProps): ReactNode {
         setStatus('ready')
         return
       }
-      fail(message.message !== '' ? message.message : t('failedGeneric'))
+      let detail: string
+      switch (message.code) {
+        case 'engine-not-ready':
+          detail = t('failedEngineNotReady')
+          break
+        case 'unreadable':
+          detail = t('failedUnreadable')
+          break
+        case 'missing-bytes':
+          detail = t('failedMissingBytes')
+          break
+        default:
+          detail = message.message !== '' ? message.message : t('failedGeneric')
+      }
+      fail(detail)
     }
     window.addEventListener('message', onMessage)
     return () => { window.removeEventListener('message', onMessage) }

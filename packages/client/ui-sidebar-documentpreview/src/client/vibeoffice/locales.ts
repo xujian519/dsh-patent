@@ -8,6 +8,9 @@ export const zh = {
   failed: '无法显示此文档预览：{message}',
   timeout: '渲染超时',
   failedGeneric: '渲染失败',
+  failedEngineNotReady: '文档预览引擎未能就绪',
+  failedUnreadable: '无法读取文档内容',
+  failedMissingBytes: '未收到文档数据',
   retry: '重试',
 } satisfies Record<string, string>
 
@@ -22,6 +25,9 @@ export const en = {
   failed: 'Cannot display this document preview: {message}',
   timeout: 'Rendering timed out',
   failedGeneric: 'Rendering failed',
+  failedEngineNotReady: 'The document preview engine did not become ready',
+  failedUnreadable: 'The document could not be read',
+  failedMissingBytes: 'The document bytes are missing',
   retry: 'Retry',
 } satisfies Record<VibeOfficePreviewKey, string>
 
@@ -40,6 +46,9 @@ export const ja = {
   'failed': 'このドキュメントプレビューを表示できません: {message}',
   'timeout': 'レンダリングがタイムアウトしました',
   'failedGeneric': 'レンダリングに失敗しました',
+  'failedEngineNotReady': 'ドキュメントプレビューエンジンの準備ができませんでした',
+  'failedUnreadable': 'ドキュメントを読み込めませんでした',
+  'failedMissingBytes': 'ドキュメントのデータがありません',
   'retry': '再試行',
 } satisfies Record<keyof typeof en, string>
 
@@ -51,6 +60,9 @@ export const es = {
   failed: 'No se puede mostrar esta vista previa del documento: {message}',
   timeout: 'Se agotó el tiempo de representación',
   failedGeneric: 'Error de representación',
+  failedEngineNotReady: 'El motor de vista previa del documento no está listo',
+  failedUnreadable: 'No se pudo leer el documento',
+  failedMissingBytes: 'Faltan los datos del documento',
   retry: 'Reintentar',
 } satisfies Record<keyof typeof en, string>
 
@@ -62,6 +74,9 @@ export const fr = {
   failed: "Impossible d'afficher cet aperçu du document : {message}",
   timeout: 'Le rendu a expiré',
   failedGeneric: 'Le rendu a échoué',
+  failedEngineNotReady: "Le moteur d'aperçu du document n'est pas prêt",
+  failedUnreadable: 'Impossible de lire le document',
+  failedMissingBytes: 'Les données du document sont absentes',
   retry: 'Réessayer',
 } satisfies Record<keyof typeof en, string>
 
@@ -73,6 +88,9 @@ export const de = {
   failed: 'Diese Dokumentvorschau kann nicht angezeigt werden: {message}',
   timeout: 'Zeitüberschreitung beim Rendern',
   failedGeneric: 'Rendern fehlgeschlagen',
+  failedEngineNotReady: 'Die Dokumentvorschau-Engine ist nicht bereit',
+  failedUnreadable: 'Das Dokument konnte nicht gelesen werden',
+  failedMissingBytes: 'Die Dokumentdaten fehlen',
   retry: 'Erneut versuchen',
 } satisfies Record<keyof typeof en, string>
 
@@ -84,6 +102,9 @@ export const ru = {
   failed: 'Не удалось отобразить предпросмотр документа: {message}',
   timeout: 'Время отрисовки истекло',
   failedGeneric: 'Ошибка отрисовки',
+  failedEngineNotReady: 'Движок предпросмотра документа не готов',
+  failedUnreadable: 'Не удалось прочитать документ',
+  failedMissingBytes: 'Отсутствуют данные документа',
   retry: 'Повторить',
 } satisfies Record<keyof typeof en, string>
 
@@ -95,5 +116,8 @@ export const pt = {
   failed: 'Não é possível exibir esta visualização do documento: {message}',
   timeout: 'Tempo limite de renderização esgotado',
   failedGeneric: 'Falha na renderização',
+  failedEngineNotReady: 'O mecanismo de visualização do documento não está pronto',
+  failedUnreadable: 'Não foi possível ler o documento',
+  failedMissingBytes: 'Os dados do documento estão ausentes',
   retry: 'Tentar novamente',
 } satisfies Record<keyof typeof en, string>

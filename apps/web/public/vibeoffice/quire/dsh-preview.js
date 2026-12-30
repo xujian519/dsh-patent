@@ -32,6 +32,12 @@ html.dsh-quire-preview, html.dsh-quire-preview body { background: #fff; }
 
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+  function codedError(code) {
+    const error = new Error(code)
+    error.previewCode = code
+    return error
+  }
+
   function installChrome() {
     const root = document.documentElement
     if (!root.classList.contains('dsh-quire-preview')) root.classList.add('dsh-quire-preview')
@@ -66,7 +72,7 @@ html.dsh-quire-preview, html.dsh-quire-preview body { background: #fff; }
 
   async function waitReady() {
     for (let i = 0; i < 600 && !ready(); i++) await delay(50)
-    if (!ready()) throw new Error('The document preview engine did not become ready.')
+    if (!ready()) throw codedError('engine-not-ready')
   }
 
   function lockDocument() {
@@ -81,7 +87,7 @@ html.dsh-quire-preview, html.dsh-quire-preview body { background: #fff; }
     await waitReady()
     const L = window.L
     const result = await L.docx.read(buffer)
-    if (!result || !result.doc) throw new Error('The document could not be read.')
+    if (!result || !result.doc) throw codedError('unreadable')
     L.app.loadDoc(result.doc, 'document', { saved: true })
     // loadDoc resets the editor for the new document, so lock after it returns.
     lockDocument()
@@ -109,16 +115,16 @@ html.dsh-quire-preview, html.dsh-quire-preview body { background: #fff; }
     }
     if (data.type !== 'open') return
     if (!(data.bytes instanceof ArrayBuffer)) {
-      post({ type: 'failed', message: 'The document bytes are missing.' })
+      post({ type: 'failed', code: 'missing-bytes' })
       return
     }
     const sequence = ++openSequence
     render(data.bytes).then(
       (pages) => { if (sequence === openSequence) post({ type: 'rendered', pages }) },
       (error) => {
-        if (sequence === openSequence) {
-          post({ type: 'failed', message: String(error && error.message ? error.message : error) })
-        }
+        if (sequence !== openSequence) return
+        if (error && error.previewCode) post({ type: 'failed', code: error.previewCode })
+        else post({ type: 'failed', message: String(error && error.message ? error.message : error) })
       },
     )
   })

@@ -9624,7 +9624,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR 待创建，创建后回填编号）；`packages/document/document-deliver/src/checks.ts` 改为共享 HTML tokenizer，注释结束统一识别 `-->`、`--!>`、`<!-->`、`<!--->` 与未闭合 EOF，可见投影、markup 投影、空节和预算共用同一范围扫描；abrupt-closing 注释后的浏览器可见占位符与阻断级禁用词恢复为 block，注释内部内容仍按 markup 给 warn。回归覆盖见 `packages/document/document-deliver/tests/checks-visible-gate.spec.ts`。
+- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR #1349）；`packages/document/document-deliver/src/checks.ts` 改为共享 HTML tokenizer，注释结束统一识别 `-->`、`--!>`、`<!-->`、`<!--->` 与未闭合 EOF，可见投影、markup 投影、空节和预算共用同一范围扫描；abrupt-closing 注释后的浏览器可见占位符与阻断级禁用词恢复为 block，注释内部内容仍按 markup 给 warn。回归覆盖见 `packages/document/document-deliver/tests/checks-visible-gate.spec.ts`。
 ## F-DOC-114 旧版 XLS 预览固定返回空 unsupportedFeatures，真实图表被静默省略而无提示
 
 - 位置：`packages/client/ui-sidebar-documentpreview/src/client/excel/xls.ts` 的 `mapXlsWorkbook` 最后无条件返回 `unsupportedFeatures: []`；`convertXls` 直接把 SheetJS 可读取的单元格映射出来，没有检查 BIFF 中的图表、图片、形状或条件格式，也没有沿用 XLSX 归档的视觉内容探测与提示。
@@ -10103,7 +10103,7 @@
 
 扩展证据（2026-12-24，不可见注释误报）：同一原始源码匹配不仅造成漏检，也把非可见注释误报为阻断。真实 Markdown `<!-- {{secret}} -->` 加“正文”由 `htmlRenderer` 输出为原注释加 `<p>正文</p>`，浏览器只显示“正文”；真实 `checkDocumentText(md,{format:'markdown'})` 却返回 `placeholder block`，而把同一生成 HTML 交 HTML 分支只返回 `warn`。Markdown 原始 HTML 注释属于非可见 markup，占位符/禁用词不应阻断登记；这与 F-DOC-083 对 HTML 注释应忽略的策略对齐，不能因为 `quotedRanges` 只覆盖围栏/行内代码就把它留在 unquoted 集合。修复 PAT-AAE 的可见节点模型必须同时投影 Markdown raw HTML comments、属性、script/style 等非可见 ranges，并覆盖未闭合注释的可靠失败方向；新增 HTML/Markdown 两格式注释内占位符、阻断禁用词、注释外真实正文阻断对照、行号与预算/空节测试，断言不可见注释不产生 block 或假精确诊断。
 
-- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR 待创建，创建后回填编号）；placeholder 与 anti_pattern 改为扫描同一份 `GateProjection`：HTML/Markdown 可见文本先解码字符引用（命名实体使用 `entities` 的严格 HTML 解码，数字实体保留既有码点边界；HTML 数字引用按浏览器规则允许缺分号，Markdown 仍要求分号），跨标签、注释、Markdown 强调与链接文字合并为同一可见流，命中位置经 source offset 回映源码行号；代码/引用、HTML 注释/属性/`script`/`style` 仍保留 warn，双重编码不二次解码，Markdown raw HTML 注释也不再误报 block。回归覆盖见 `checks-visible-gate.spec.ts`。
+- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR #1349）；placeholder 与 anti_pattern 改为扫描同一份 `GateProjection`：HTML/Markdown 可见文本先解码字符引用（命名实体使用 `entities` 的严格 HTML 解码，数字实体保留既有码点边界；HTML 数字引用按浏览器规则允许缺分号，Markdown 仍要求分号），跨标签、注释、Markdown 强调与链接文字合并为同一可见流，命中位置经 source offset 回映源码行号；代码/引用、HTML 注释/属性/`script`/`style` 仍保留 warn，双重编码不二次解码，Markdown raw HTML 注释也不再误报 block。回归覆盖见 `checks-visible-gate.spec.ts`。
 ## F-DOC-143 broken_anchor 不按 HTML 属性规则解码链接目标，编码的片段链接会漏报或误报
 
 - 位置：`packages/document/document-deliver/src/checks.ts` 的 `HTML_FRAGMENT` 从原始标签字符串捕获 `href/src` 值，`anchorDrafts` 只执行 `decodeURIComponent`，没有先按 HTML 属性词法解码命名字符引用与数字引用。于是源文本 `&#35;missing` 没被识别为以 `#` 开头的片段链接，而部分编码只改变比较字符串并产生错误锚点名。
@@ -10225,7 +10225,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR 待创建，创建后回填编号）；可见投影构建统一跳过 Unicode `Default_Ignorable_Code_Point`（覆盖 U+200B、U+2060、U+FEFF、U+00AD、U+200E、U+2063 等），同时保留每个投影字符对应的源码 offset，因此不可见格式字符不能拆断占位符或阻断词，报告行号仍指向原始源码；普通空格与正常词语边界不做合并。回归覆盖见 `checks-visible-gate.spec.ts`。
+- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR #1349）；可见投影构建统一跳过 Unicode `Default_Ignorable_Code_Point`（覆盖 U+200B、U+2060、U+FEFF、U+00AD、U+200E、U+2063 等），同时保留每个投影字符对应的源码 offset，因此不可见格式字符不能拆断占位符或阻断词，报告行号仍指向原始源码；普通空格与正常词语边界不做合并。回归覆盖见 `checks-visible-gate.spec.ts`。
 ## F-DOC-150 length_budget 对 Markdown 直接统计源码控制符，粗体、标题和链接目标膨胀可见字数并误报超预算
 
 - 位置：`packages/document/document-deliver/src/checks.ts` 的 `budgetDrafts` 只在 `format === 'html'` 时调用 `visibleText`；Markdown 直接执行 `text.replace(/\s/gu,'').length`。注释假设 Markdown body 已是 prose，但 `**`、`#`、链接目标 URL、表格分隔符和围栏围栏等均是渲染时移除或不作为读者正文字符的语法/属性。
@@ -10510,7 +10510,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR 待创建，创建后回填编号）；HTML tokenizer 按 tag-open 状态要求 `<` 或 `</` 后直接为 ASCII 字母，`< code>` 作为可见文本、`</ code>` 作为 bogus comment，不再开启或关闭 quoted range；合法 `<code>`/`<pre>` 与 `script`/`style` 内容的既有 warn 语义保持不变。回归覆盖见 `checks-visible-gate.spec.ts`。
+- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR #1349）；HTML tokenizer 按 tag-open 状态要求 `<` 或 `</` 后直接为 ASCII 字母，`< code>` 作为可见文本、`</ code>` 作为 bogus comment，不再开启或关闭 quoted range；合法 `<code>`/`<pre>` 与 `script`/`style` 内容的既有 warn 语义保持不变。回归覆盖见 `checks-visible-gate.spec.ts`。
 ## F-DOC-166 未闭合 HTML 开始标签被 visibleText 当正文，隐藏属性中的占位符被错误阻断
 
 - 位置：`packages/document/document-deliver/src/checks.ts` 的 `visibleText` 在识别到合法元素名后执行 `text.indexOf('>', TAG_OPENING.lastIndex)`；当 `tagEnd === -1` 时直接 `body += text.slice(opening)`，把浏览器在 EOF tag state 中丢弃的未闭合开始标签及其全部属性源码当成可见正文。`HTML_TAG`/`htmlMarkupRanges` 又要求完整 `>`，无法把这段剩余源码标为隐藏属性。
@@ -10552,7 +10552,7 @@
 
 扩展证据（2026-12-24）：误套 Markdown 规则还会造成其他可见阻断降级与假断链。真实 `checkDocumentText(反引号+绝对+反引号,{style:patent-standard})` 把禁用词“绝对”判为 `anti_pattern warn`（引用代码不影响判定），同一 Word 可见字面文本去掉反引号后为 `block`；普通字面文本 `[go](#missing)` 在 Word 中不是超链接，真实门禁却返回 `broken_anchor warn`。这些症状与三反引号占位符共用同一根因，PAT-ABJ 的 DOCX 格式模式必须同时关闭 Markdown inline-code、fence 与链接正则语义，只有 reader 明确报告的真实代码样式/超链接/标题节点才可进入相应范围或结构判断。
 
-- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR 待创建，创建后回填编号）；`checkDocumentText` 新增 `format: 'docx'` 与结构化 `docxHeadings` 输入，`tool.ts` 对 DOCX 投影显式传入该格式，并从 `extractDocxText` 的 `sections[].headingLevel` 计算真实 Word 标题偏移；DOCX 不再套用 Markdown fence、行内代码、链接或强调语义，字面三反引号/反引号中的占位符仍为 block，`[go](#missing)` 不产生 broken_anchor，字面 `#` 普通段落不触发空节，真实 Word 标题仍检查空节。真实 DOCX 集成回归见 `packages/document/document-deliver/tests/document-deliver.spec.ts`。
+- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR #1349）；`checkDocumentText` 新增 `format: 'docx'` 与结构化 `docxHeadings` 输入，`tool.ts` 对 DOCX 投影显式传入该格式，并从 `extractDocxText` 的 `sections[].headingLevel` 计算真实 Word 标题偏移；DOCX 不再套用 Markdown fence、行内代码、链接或强调语义，字面三反引号/反引号中的占位符仍为 block，`[go](#missing)` 不产生 broken_anchor，字面 `#` 普通段落不触发空节，真实 Word 标题仍检查空节。真实 DOCX 集成回归见 `packages/document/document-deliver/tests/document-deliver.spec.ts`。
 ## F-DOC-169 HTML 可见文本扫描忽略 hidden、内联 display:none 与默认关闭的 details/dialog，隐藏子树仍阻断登记并膨胀字数预算
 
 - 位置：`packages/document/document-deliver/src/checks.ts` 的 `visibleText`、`htmlQuotedRanges`、`htmlMarkupRanges` 与 `anchorDrafts` 只按元素名/注释/属性文本扫描，不维护元素子树范围，也不读取标准 boolean `hidden` 属性、内联 `style` 的 `display:none` 或原生 `details`/`dialog` 的显示状态。隐藏元素内的文本节点因而仍进入预算并在 placeholder/anti_pattern 检查中按普通正文命中。

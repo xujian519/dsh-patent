@@ -3628,6 +3628,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1339 关系匹配改为在同端点全部候选中选择满足声明 kind 与 direction 的关系，反向端点仅在声明或实际无向时允许，未声明条件按存在性匹配，失败诊断从同端点最接近候选给出 kind、direction 或 reversed。
 
 ## F-PAT-381 显式要求图示的特征仅有文字支持时仍返回 complete=true，矩阵摘要也报告待核实 0、矛盾 0
 
@@ -3641,6 +3642,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1339 figureNeeded 为 true 且未定位图面时行状态改为 pending_verification 并输出 blocking 级别的 figure-needed-not-shown 事项，complete 与摘要待核实计数同步反映缺口，figureNeeded 未声明或 false 的行为保持。
 
 ## F-PAT-382 流程图环检测只用一次 DFS 回边并按节点集合去重，共享节点的未标注第二环完全漏报
 

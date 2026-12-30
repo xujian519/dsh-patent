@@ -341,3 +341,50 @@ describe('checkUtilityModelSubjectMatter', () => {
     ])
   })
 })
+
+describe('非专利文献引证语境（F-PAT-373）', () => {
+  it('技术对象中的「会议」不触发引证检查，会议论文与会议录缺出处仍报', () => {
+    expect(checkBackgroundCitations(spec('现有技术的会议系统存在回声消除不彻底的问题。'))).toEqual([])
+    expect(checkBackgroundCitations(spec('现有技术的会议终端存在回声消除不彻底的问题。'))).toEqual([])
+    expect(checkBackgroundCitations(spec('视频会议设备难以同步音视频。'))).toEqual([])
+    expect(checkBackgroundCitations(spec('会议室中的投屏设备存在时延。'))).toEqual([])
+    expect(checkBackgroundCitations(spec('现有技术的会议论文指出该结构存在缺陷。'))[0]?.message).toContain('未注明出处')
+    expect(checkBackgroundCitations(spec('现有技术的会议录指出该结构存在缺陷。'))[0]?.message).toContain('未注明出处')
+    expect(checkBackgroundCitations(spec('会议论文《检测技术》指出该结构存在缺陷。'))).toEqual([])
+    expect(checkBackgroundCitations(spec('现有技术的期刊《检测技术》指出该结构存在缺陷。'))).toEqual([])
+    expect(checkBackgroundCitations(spec('现有技术的论文引用了一种检测结构。'))[0]?.message).toContain('未注明出处')
+  })
+})
+
+describe('有益效果对比关系（F-PAT-372）', () => {
+  it('对比度、对比剂等复词与否定对比句不消除警告', () => {
+    expect(checkEffectComparison(spec('', '有益效果：本发明的图像对比度提高，检测灵敏度增强。'))[0]?.rule).toBe('effect_prior_art_comparison')
+    expect(checkEffectComparison(spec('', '有益效果：加入对比剂后图像增强效果明显。'))[0]?.rule).toBe('effect_prior_art_comparison')
+    expect(checkEffectComparison(spec('', '有益效果：通过图像对比增强提高了检测效果。'))[0]?.rule).toBe('effect_prior_art_comparison')
+    expect(checkEffectComparison(spec('', '本发明的有益效果是：提高了检测精度，未与现有技术进行对比。'))[0]?.rule).toBe('effect_prior_art_comparison')
+    expect(checkEffectComparison(spec('', '本发明的有益效果是：提高了检测精度，无需与现有技术对比。'))[0]?.rule).toBe('effect_prior_art_comparison')
+  })
+
+  it('肯定且实际的比较对象消除警告', () => {
+    expect(checkEffectComparison(spec('', '有益效果：与现有技术相比，检测精度提高 20%。'))).toEqual([])
+    expect(checkEffectComparison(spec('', '有益效果：相对于对比例1，检测精度提高 20%。'))).toEqual([])
+    expect(checkEffectComparison(spec('', '本发明的有益效果是：与现有技术对比，误报率明显降低。'))).toEqual([])
+    expect(checkEffectComparison(spec('', '本发明的有益效果是：较现有技术检测精度提高 20%。'))).toEqual([])
+  })
+})
+
+describe('序列表标记语境（F-PAT-371）', () => {
+  it('设备序列号等通用编号不触发序列表警告', () => {
+    expect(checkSequenceListing(spec('', '每台设备具有唯一序列号，用于远程管理。'))).toEqual([])
+    expect(checkSequenceListing(spec('', '软件流水号记录订单序列号字段。'))).toEqual([])
+    expect(checkSequenceListing(spec('', '追溯编号与产品序列号一一对应。'))).toEqual([])
+    expect(checkSequenceListing(spec('', '本发明不使用生物序列。'))).toEqual([])
+  })
+
+  it('真实序列标记仍触发序列表警告，写明独立序列表后不报', () => {
+    expect(checkSequenceListing(spec('', '本发明使用 SEQ ID NO: 1 所示序列。'))[0]?.rule).toBe('sequence_listing')
+    expect(checkSequenceListing(spec('', '核苷酸序列为 ATGCGTACGTTAGCGCTAGCTAGCTAG。'))[0]?.rule).toBe('sequence_listing')
+    expect(checkSequenceListing(spec('', '多肽序列为 Ala-Gly-Ser-Thr-Val。'))[0]?.rule).toBe('sequence_listing')
+    expect(checkSequenceListing(spec('', '序列见独立序列表，包含 SEQ ID NO: 1。'))).toEqual([])
+  })
+})

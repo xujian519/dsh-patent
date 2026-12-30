@@ -21,10 +21,14 @@ const PROBLEM_PATTERNS: readonly RegExp[] = [
   /为了解决[^。]{0,60}(?:问题|不足|缺陷)/u,
 ]
 
-/** Sentences that state the technical solution. */
+/**
+ * Sentences that state the technical solution. A bare「技术方案」is not enough:
+ * the summary often restates「现有技术方案」while the invention's own solution
+ * is missing, so the word needs a solution lead-in or the invention as subject.
+ */
 const SOLUTION_PATTERNS: readonly RegExp[] = [
-  /技术方案/u,
   /本发明(?:提供|给出|公开)/u,
+  /(?<!现有)(?<!背景)(?<!对比)(?<!上述)技术方案(?:为|是|如下|包括)/u,
   /采用(?:如下|以下)技术方案/u,
   /为解决上述技术问题/u,
 ]

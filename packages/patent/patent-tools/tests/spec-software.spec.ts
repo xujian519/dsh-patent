@@ -200,3 +200,35 @@ describe('looksLikeComputerProgram', () => {
     expect(looksLikeComputerProgram('一种螺栓，包括螺杆与螺母', '1. 一种螺栓')).toBe(false)
   })
 })
+
+describe('checkSoftwareDisclosure 佐证绑定到披露对象（F-PAT-362）', () => {
+  it('无关段落中的数量与权重不消除训练数据或模型结构警告', () => {
+    const training = checkSoftwareDisclosure('本实施例使用训练数据对模型进行训练。本装置包括螺栓，数量为 4 个。', 'software')
+    expect(training.some(violation => violation.rule === 'software_training_data_disclosure')).toBe(true)
+
+    const structure = checkSoftwareDisclosure('使用神经网络模型进行识别。所述设备权重为固定常数。', 'software')
+    expect(structure.some(violation => violation.rule === 'software_model_structure_disclosure')).toBe(true)
+
+    const business = checkSoftwareDisclosure('使用神经网络模型进行评分。所述业务权重为 0.5。', 'software')
+    expect(business.some(violation => violation.rule === 'software_model_structure_disclosure')).toBe(true)
+
+    const effectWeight = checkSoftwareDisclosure('使用神经网络模型进行识别。评估时对不同指标设置效果权重。', 'software')
+    expect(effectWeight.some(violation => violation.rule === 'software_model_structure_disclosure')).toBe(true)
+  })
+
+  it('相邻句写明训练数据细节、相邻段写明模型结构时不再报', () => {
+    const training = checkSoftwareDisclosure('本实施例使用训练集对模型进行训练。训练集包含 10 万条样本，按 8:1:1 划分为训练、验证与测试子集。', 'software')
+    expect(training.some(violation => violation.rule === 'software_training_data_disclosure')).toBe(false)
+
+    const structure = checkSoftwareDisclosure('使用神经网络模型对图像进行识别。\n\n所述模型包括编码器与解码器，编码器为 12 层 Transformer 块。', 'software')
+    expect(structure.some(violation => violation.rule === 'software_model_structure_disclosure')).toBe(false)
+  })
+
+  it('模型权重等真实结构信息通过，缩写规则不受影响', () => {
+    const weights = checkSoftwareDisclosure('使用神经网络模型对图像进行识别，所述网络的权重通过反向传播训练得到。', 'software')
+    expect(weights.some(violation => violation.rule === 'software_model_structure_disclosure')).toBe(false)
+
+    const abbreviations = checkSoftwareDisclosure('使用神经网络模型进行识别。本实施例使用训练数据对模型进行训练，用 GPU 计算。', 'software')
+    expect(abbreviations.some(violation => violation.rule === 'software_abbreviation_undefined')).toBe(false)
+  })
+})

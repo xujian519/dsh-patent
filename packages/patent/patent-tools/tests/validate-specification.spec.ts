@@ -119,6 +119,24 @@ describe('validateSpecification', () => {
     expect(v.map(x => x.message).join()).toContain('有益效果')
   })
 
+  it('does not accept a restated prior-art solution as the invention solution', () => {
+    const restated = '## 技术领域\n本发明涉及一种检测装置。\n## 背景技术\n现有检测装置精度不足。\n## 发明内容\n本发明要解决现有技术方案精度不足的问题。本发明的有益效果是：提高精度。\n## 具体实施方式\n实施例1：本实施例提供一种检测装置。'
+    const restatedViolations = validateSpecification({ text: restated }).violations.filter(x => x.rule === 'invention_content_elements')
+    expect(restatedViolations.map(x => x.message).join()).toContain('未写明技术方案')
+
+    const background = '## 技术领域\n本发明涉及一种检测装置。\n## 背景技术\n现有检测装置精度不足。\n## 发明内容\n针对现有技术方案精度不足的问题。本发明的有益效果是：提高检测精度。\n## 具体实施方式\n实施例1：本实施例提供一种检测装置。'
+    expect(validateSpecification({ text: background }).violations.filter(x => x.rule === 'invention_content_elements').map(x => x.message).join()).toContain('未写明技术方案')
+
+    const effectOnly = '## 技术领域\n本发明涉及一种检测装置。\n## 背景技术\n现有检测装置精度不足。\n## 发明内容\n本发明要解决现有检测装置精度不足的技术问题。本发明的有益效果是：提高上述技术方案的检测精度。\n## 具体实施方式\n实施例1：本实施例提供一种检测装置。'
+    expect(validateSpecification({ text: effectOnly }).violations.filter(x => x.rule === 'invention_content_elements').map(x => x.message).join()).toContain('未写明技术方案')
+
+    const provided = '## 技术领域\n本发明涉及一种检测装置。\n## 背景技术\n现有检测装置精度不足。\n## 发明内容\n本发明要解决现有检测装置精度不足的技术问题。本发明提供一种高精度检测装置。本发明的有益效果是：提高检测精度。\n## 具体实施方式\n实施例1：本实施例提供一种检测装置。'
+    expect(validateSpecification({ text: provided }).violations.filter(x => x.rule === 'invention_content_elements')).toEqual([])
+
+    const below = '## 技术领域\n本发明涉及一种检测装置。\n## 背景技术\n现有检测装置精度不足。\n## 发明内容\n本发明要解决现有检测装置精度不足的技术问题。技术方案如下：一种高精度检测装置。本发明的有益效果是：提高检测精度。\n## 具体实施方式\n实施例1：本实施例提供一种检测装置。'
+    expect(validateSpecification({ text: below }).violations.filter(x => x.rule === 'invention_content_elements')).toEqual([])
+  })
+
   it('does not check a summary heading the Chinese templates do not emit', () => {
     const text = VALID_SPEC.replace('## 发明内容', '## SUMMARY OF THE INVENTION')
     const v = validateSpecification({ text }).violations.filter(x => x.rule === 'invention_content_elements')
@@ -521,6 +539,23 @@ describe('effect quantification', () => {
   it('flags unquantified effect sentences', () => {
     expect(checkEffectQuantification('所述装置效果显著提升。')).toEqual(['所述装置效果显著提升'])
     expect(checkEffectQuantification('所述装置效果提升了20%。')).toEqual([])
+  })
+
+  it('does not flag negated or retracted effect statements (F-PAT-375)', () => {
+    expect(checkEffectQuantification('本发明没有显著提高检测精度。')).toEqual([])
+    expect(checkEffectQuantification('本发明未显著改善检测精度。')).toEqual([])
+    expect(checkEffectQuantification('本发明未能有效降低误报率。')).toEqual([])
+    expect(checkEffectQuantification('本发明显著提高检测精度并不成立。')).toEqual([])
+    expect(checkEffectQuantification('不利于显著提高检测精度。')).toEqual([])
+    expect(checkEffectQuantification('现有技术没有显著提高检测精度。')).toEqual([])
+    expect(checkEffectQuantification('本发明显著提高了检测精度。')).toEqual(['本发明显著提高了检测精度'])
+    expect(checkEffectQuantification('本发明显著提高检测精度 20%。')).toEqual([])
+    expect(checkEffectQuantification('本发明并非不能显著提高检测精度。')).toEqual(['本发明并非不能显著提高检测精度'])
+  })
+
+  it('validateSpecification skips negated effect statements (F-PAT-375)', () => {
+    const text = '## 技术领域\n本发明涉及一种检测装置。\n## 背景技术\n现有技术没有显著提高检测精度。\n## 发明内容\n本发明要解决现有检测装置精度不足的技术问题。本发明提供一种高精度检测装置。本发明的有益效果是：与现有技术相比，检测精度提高20%。\n## 具体实施方式\n实施例1：本实施例提供一种检测装置。'
+    expect(validateSpecification({ text }).violations.some(x => x.rule === 'effect_data_quantified')).toBe(false)
   })
 })
 

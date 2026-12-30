@@ -25,8 +25,11 @@ import type { FigureAnalysisResult, SpecNotAssessed, SpecViolation } from './spe
  */
 const STANDARD_REFERENCE = /(?:标准\s*(?:号|编号)|(?:GB|ISO|IEC|ASTM|JIS|DIN|EN|ANSI)\s*[/／\s-]*[A-Z]?\s*\d)/
 
+/** Non-patent literature wording; a bare「会议」inside「会议系统」names a technical object instead. */
+const NON_PATENT_CLAIM = '非专利文献|期刊|论文|会议论文|会议录|会议集|Proceedings'
+
 /** Sentences that claim a specific prior-art document. */
-const CITATION_CLAIM = new RegExp(`(?:专利号|公开号|公告号|对比文件\\s*\\d|专利文献|非专利文献|期刊|论文|会议)|${STANDARD_REFERENCE.source}`)
+const CITATION_CLAIM = new RegExp(`(?:专利号|公开号|公告号|对比文件\\s*\\d|专利文献|${NON_PATENT_CLAIM})|${STANDARD_REFERENCE.source}`)
 
 /** A jurisdiction token or number prefix in a patent citation. */
 const CITATION_COUNTRY = /(?:CN|US|EP|JP|KR|WO|DE|FR|GB|TW)\s*\d|中国|美国|欧洲|日本|韩国|德国|英国|世界知识产权组织/
@@ -37,15 +40,18 @@ const CITATION_NUMBER = /(?:[A-Z]{2}\s*)?\d{4,}/
 /** A publication date in Chinese or numeric form. */
 const CITATION_DATE = /\d{4}\s*年|\d{4}\s*[-/.]\s*\d{1,2}|公开日|公告日|申请日/
 
-/** Comparison markers that tie an effect to prior art. */
-const EFFECT_COMPARISON = /相比|相对于|与.{0,20}相比|较现有技术|对比|现有技术/
+/** Comparison relations that tie an effect to prior art;「对比度」「对比剂」「对比增强」are compounds, not relations. */
+const EFFECT_COMPARISON = /(?:相比|相对于|较(?:现有技术|对比例|比较例|对照例|对比文件)|(?:与|和|同|跟)[^，。；]{1,20}?(?:相比|比较|对比)(?!度|剂|增强))/g
+
+/** Wording before a comparison relation that negates it (「未与现有技术对比」). */
+const COMPARISON_NEGATION = /(?:未(?!来)|没有|无需|无须|不再|并非|尚未)/
 
 /** Three-letter amino-acid chains joined by a hyphen. */
 const AMINO_ACID_CHAIN =
   '(?:Ala|Arg|Asn|Asp|Cys|Gln|Glu|Gly|His|Ile|Leu|Lys|Met|Phe|Pro|Ser|Thr|Trp|Tyr|Val)[-–—]'
 
 /** Sequence markers: database ids, nucleotide runs, or three-letter amino-acid chains. */
-const SEQUENCE_MARKER = new RegExp(`SEQ\\s*ID\\s*NO|序列号|[ACGTU]{20,}|${AMINO_ACID_CHAIN}`, 'i')
+const SEQUENCE_MARKER = new RegExp(`SEQ\\s*ID\\s*NO|[ACGTU]{20,}|${AMINO_ACID_CHAIN}`, 'i')
 
 /** An independent sequence-listing reference. */
 const SEQUENCE_LISTING = /序列表|Sequence\s+Listing|ST\.26/i
@@ -101,6 +107,22 @@ export function checkBackgroundCitations(text: string): SpecViolation[] {
 }
 
 /**
+ * Whether an effect passage states a comparison object positively. The
+ * relation must be in a clause without a preceding negation, so「未与现有技术
+ * 对比」and a bare「现有技术」elsewhere do not count.
+ * @param effects - the beneficial-effects passage.
+ * @returns true when one clause names a comparison relation positively.
+ */
+function hasEffectComparison(effects: string): boolean {
+  for (const clause of effects.split(/[，,；;。]/)) {
+    for (const match of clause.matchAll(EFFECT_COMPARISON)) {
+      if (!COMPARISON_NEGATION.test(clause.slice(0, match.index))) return true
+    }
+  }
+  return false
+}
+
+/**
  * Beneficial effects must be tied to prior art; an effect sentence without a
  * comparison object cannot support inventiveness.
  * @param text - the specification text.
@@ -112,7 +134,7 @@ export function checkEffectComparison(text: string): SpecViolation[] {
   if (start < 0) return []
   /* v8 ignore next -- split always yields at least one element. */
   const effects = summary.slice(start).split(/\n{2,}/)[0]?.trim() ?? ''
-  if (Array.from(effects).length < 12 || EFFECT_COMPARISON.test(effects)) return []
+  if (Array.from(effects).length < 12 || hasEffectComparison(effects)) return []
   return [{
     rule: 'effect_prior_art_comparison',
     family: 'description',

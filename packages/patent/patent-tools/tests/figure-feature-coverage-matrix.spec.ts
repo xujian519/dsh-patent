@@ -358,8 +358,117 @@ describe('D4 feature coverage matrix', () => {
     expect(planMissingComponent.rows[0]?.issues.map(issue => issue.code)).toContain('plan-component-missing')
 
     const needsFigureOnlyText = build([{ claimId: 'claim_1', feature: '采用铝合金材料制成', figureNeeded: true }])
-    expect(needsFigureOnlyText.rows[0]?.status).toBe('text_only')
-    expect(needsFigureOnlyText.rows[0]?.issues.map(issue => issue.code)).toContain('figure-needed-not-shown')
+    expect(needsFigureOnlyText.rows[0]?.status).toBe('pending_verification')
+    expect(needsFigureOnlyText.rows[0]?.issues).toEqual([
+      expect.objectContaining({ code: 'figure-needed-not-shown', severity: 'blocking' }),
+    ])
+    expect(needsFigureOnlyText.complete).toBe(false)
+    expect(needsFigureOnlyText.counts.pending_verification).toBe(1)
+    expect(needsFigureOnlyText.summary).toContain('待核实 1')
+  })
+
+  it('selects the matching relation among multiple endpoint candidates regardless of order (F-PAT-380)', () => {
+    const sharedEvidence = [evidence('具体实施方式#1', '壳体1支撑所述弹簧2')]
+    const relations = [
+      relation('rel-support', 'shell', 'spring', 'supports', 'directed', sharedEvidence),
+      relation('rel-connect', 'shell', 'spring', 'connects', 'directed', sharedEvidence),
+      relation('rel-adjacent', 'shell', 'spring', 'adjacent', 'undirected', sharedEvidence),
+    ]
+    const relationIds = ['rel-support', 'rel-connect', 'rel-adjacent'].map(id => id as RelationId)
+    const features: readonly FeatureCoverageFeature[] = [
+      { claimId: 'claim_1', feature: '壳体1支撑弹簧2', relation: { source: '1', target: '2', kind: 'connects', direction: 'directed' } },
+      { claimId: 'claim_2', feature: '壳体1支撑弹簧2', relation: { source: '1', target: '2', kind: 'adjacent', direction: 'undirected' } },
+      { claimId: 'claim_3', feature: '壳体1支撑弹簧2', relation: { source: '1', target: '2', direction: 'undirected' } },
+      { claimId: 'claim_4', feature: '壳体1支撑弹簧2', relation: { source: '2', target: '1', kind: 'adjacent', direction: 'undirected' } },
+      { claimId: 'claim_5', feature: '壳体1支撑弹簧2', relation: { source: '2', target: '1', kind: 'adjacent' } },
+    ]
+    for (const ordered of [relations, [...relations].reverse()]) {
+      const matrix = build(features, {
+        pdir: baseDocument({ relations: ordered, figures: [figureOne({ relations: relationIds })] }),
+      })
+      expect(matrix.rows.map(row => row.status)).toEqual(Array.from({ length: 5 }, () => 'shown'))
+      expect(matrix.complete).toBe(true)
+      expect(matrix.rows[0]?.figures[0]?.relations).toContain('rel-connect')
+      for (const row of matrix.rows.slice(1)) {
+        expect(row.figures[0]?.relations).toContain('rel-adjacent')
+      }
+    }
+
+    const mismatches = build([
+      { claimId: 'claim_1', feature: '壳体1支撑弹簧2', relation: { source: '1', target: '2', kind: 'supports', direction: 'undirected' } },
+      { claimId: 'claim_2', feature: '壳体1支撑弹簧2', relation: { source: '2', target: '1', kind: 'supports', direction: 'undirected' } },
+      { claimId: 'claim_3', feature: '壳体1支撑弹簧2', relation: { source: '2', target: '1', kind: 'connects', direction: 'undirected' } },
+    ])
+    expect(mismatches.rows[0]?.issues.map(issue => issue.code)).toContain('relation-direction-mismatch')
+    expect(mismatches.rows[1]?.issues.map(issue => issue.code)).toContain('relation-direction-mismatch')
+    expect(mismatches.rows[2]?.issues.map(issue => issue.code)).toContain('relation-kind-mismatch')
+  })
+
+  it('counts figureNeeded features without a figure as pending gaps and keeps complete consistent (F-PAT-381)', () => {
+    const requiredText = build([{ claimId: 'claim_1', feature: '采用铝合金材料制成', figureNeeded: true }])
+    expect(requiredText.rows[0]?.status).toBe('pending_verification')
+    expect(requiredText.rows[0]?.issues).toEqual([
+      expect.objectContaining({ code: 'figure-needed-not-shown', severity: 'blocking' }),
+    ])
+    expect(requiredText.complete).toBe(false)
+    expect(requiredText.counts.pending_verification).toBe(1)
+    expect(requiredText.summary).toContain('待核实 1')
+
+    const optionalText = build([{ claimId: 'claim_1', feature: '采用铝合金材料制成' }])
+    expect(optionalText.rows[0]?.status).toBe('text_only')
+    expect(optionalText.rows[0]?.issues).toEqual([])
+    expect(optionalText.complete).toBe(true)
+
+    const shownRequired = build([{ claimId: 'claim_1', feature: '壳体1支撑弹簧2', figureNeeded: true }])
+    expect(shownRequired.rows[0]?.status).toBe('shown')
+    expect(shownRequired.complete).toBe(true)
+    expect(shownRequired.counts.shown).toBe(1)
+
+    const noFigureNeeded = build([{ claimId: 'claim_1', feature: '壳体1', figureNeeded: false }])
+    expect(noFigureNeeded.rows[0]?.status).toBe('no_figure_needed')
+    expect(noFigureNeeded.complete).toBe(true)
+
+    const partial = build([
+      { claimId: 'claim_1', feature: '壳体1支撑弹簧2', figureNeeded: true },
+      { claimId: 'claim_2', feature: '采用铝合金材料制成', figureNeeded: true },
+    ])
+    expect(partial.rows.map(row => row.status)).toEqual(['shown', 'pending_verification'])
+    expect(partial.complete).toBe(false)
+    expect(partial.counts.shown).toBe(1)
+    expect(partial.counts.pending_verification).toBe(1)
+    expect(partial.summary).toContain('待核实 1')
+    expect(partial.rows[1]?.issues).toEqual([
+      expect.objectContaining({ code: 'figure-needed-not-shown', severity: 'blocking' }),
+    ])
+
+    const mixed = build([
+      {
+        claimId: 'claim_1',
+        feature: '壳体1连接弹簧2',
+        relation: { source: '1', target: '2', kind: 'connects' },
+        figureNeeded: true,
+      },
+      { claimId: 'claim_2', feature: '采用铝合金材料制成', figureNeeded: true },
+    ])
+    expect(mixed.rows.map(row => row.status)).toEqual(['contradiction', 'pending_verification'])
+    expect(mixed.complete).toBe(false)
+    expect(mixed.counts.contradiction).toBe(1)
+    expect(mixed.counts.pending_verification).toBe(1)
+    expect(mixed.summary).toContain('矛盾 1')
+    expect(mixed.summary).toContain('待核实 1')
+
+    const withoutSpec = buildFeatureCoverageMatrix({
+      caseId: CASE_ID,
+      pdir: baseDocument(),
+      plan: planOf(),
+      features: [{ claimId: 'claim_1', feature: '采用铝合金材料制成', figureNeeded: true }],
+    })
+    expect(withoutSpec.rows[0]?.status).toBe('pending_verification')
+    expect(withoutSpec.rows[0]?.issues).toEqual([
+      expect.objectContaining({ code: 'figure-needed-not-shown', severity: 'blocking' }),
+    ])
+    expect(withoutSpec.complete).toBe(false)
+    expect(withoutSpec.counts.pending_verification).toBe(1)
   })
 
   it('preserves customer drawing original regions and requires confirmation and source', () => {

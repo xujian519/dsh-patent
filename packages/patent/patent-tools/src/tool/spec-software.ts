@@ -67,8 +67,11 @@ const BUSINESS_TERMS = new RegExp([
  */
 const TRAINING_MODEL_SENTENCE = /(?:训练|微调|预训练)[^。；！？]{0,40}(?:模型|神经网络)|(?:模型|神经网络)[^。；！？]{0,40}(?:训练|微调|预训练)/
 
-/** What a training disclosure must name: source, scale, or labels of the data. */
-const TRAINING_DATA_TERMS = ['数据集', '训练集', '验证集', '测试集', '样本', '标注', '采集', '来源', '规模', '数量', '比例', '划分', '批次']
+/** Training-data objects whose source, scale, split, or labelling makes training reproducible. */
+const TRAINING_DATA_OBJECT = /(?:训练数据|训练集|验证集|测试集|数据集|样本|标注|采集)/
+
+/** What a training-data sentence must state about that object. */
+const TRAINING_DATA_DETAIL = /(?:来源|规模|数量|比例|划分|批次|采集|标注)/
 
 /** A mention of a learned model, which A26.3 requires to be reproducible. */
 const MODEL_MENTION = /神经网络|深度学习|机器学习|语言模型|大模型|transformer|随机森林|支持向量机|svm|决策树|梯度提升/i
@@ -78,7 +81,13 @@ const MODEL_MENTION = /神经网络|深度学习|机器学习|语言模型|大�
  * vocabulary: generic words (「参数」「结构」「节点」「维度」) appear in almost
  * every description and would let the check pass without any structure.
  */
-const STRUCTURE_TERMS = ['层数', '卷积', '池化', '激活函数', '注意力', '残差', '编码器', '解码器', '隐藏层', '隐层', '全连接', '输入层', '输出层', '网络结构', '模型结构', '权重', '超参数', '特征维度', '节点数', '神经元']
+const MODEL_ARCHITECTURE_TERMS = ['卷积', '池化', '激活函数', '残差', '编码器', '解码器', '隐藏层', '隐层', '全连接', '输入层', '输出层', '网络结构', '模型结构', '超参数', '特征维度', '神经元']
+
+/** Structure terms that also name non-model quantities, so they count only beside a model word. */
+const AMBIGUOUS_STRUCTURE_TERMS = ['层数', '注意力', '权重', '节点数']
+
+/** Wording that puts ambiguous structure terms in a model or network context. */
+const MODEL_CONTEXT = /(?:模型|网络|神经网络|机器学习|深度学习|训练|反向传播)/
 
 /** An uppercase abbreviation token; step labels such as `S1` are filtered out below. */
 const ABBREVIATION = /\b[A-Z][A-Z0-9]{1,7}\b/g
@@ -219,14 +228,34 @@ export function checkSoftwareDisclosure(text: string, techDomain: TechDomain | u
 }
 
 /**
+ * Whether a training-data statement beside a training sentence names both the
+ * data object and a detail about it. Adjacent sentences count, because the
+ * detail often follows the training statement.
+ * @param sentences - the specification split into sentences.
+ * @param trainingIndex - the sentence that names model training.
+ * @returns true when the data object and its detail share a sentence next to the training one.
+ */
+function hasTrainingDataDetail(sentences: readonly string[], trainingIndex: number): boolean {
+  for (let offset = -1; offset <= 1; offset += 1) {
+    const sentence = sentences[trainingIndex + offset]
+    if (sentence !== undefined && TRAINING_DATA_OBJECT.test(sentence) && TRAINING_DATA_DETAIL.test(sentence)) return true
+  }
+  return false
+}
+
+/**
  * A specification that trains a model must name the training data's source,
- * scale, or labelling; otherwise the model cannot be reproduced from it.
+ * scale, or labelling; otherwise the model cannot be reproduced from it. The
+ * data object and the detail must sit in a sentence beside the training
+ * statement, so a bare「数量」elsewhere in the text is not evidence.
  * @param text - the specification text.
  * @returns one warning when a training context appears with no data detail.
  */
 function trainingDataViolation(text: string): SpecViolation[] {
-  if (!TRAINING_MODEL_SENTENCE.test(text)) return []
-  if (TRAINING_DATA_TERMS.some(term => text.includes(term))) return []
+  const sentences = text.split(/[。；！？\n]+/)
+  const trainingIndex = sentences.findIndex(sentence => TRAINING_MODEL_SENTENCE.test(sentence))
+  if (trainingIndex < 0) return []
+  if (hasTrainingDataDetail(sentences, trainingIndex)) return []
   return [{
     rule: 'software_training_data_disclosure',
     family: 'description',
@@ -238,6 +267,21 @@ function trainingDataViolation(text: string): SpecViolation[] {
 }
 
 /**
+ * Whether the text describes a model architecture: an architecture-specific
+ * term in any sentence, or an ambiguous term (「权重」「注意力」「层数」「节点数」)
+ * in a sentence that also names a model or network.
+ * @param text - the specification text.
+ * @returns true when one sentence supplies a model structure term in context.
+ */
+function hasModelStructure(text: string): boolean {
+  for (const sentence of text.split(/[。；！？\n]+/)) {
+    if (MODEL_ARCHITECTURE_TERMS.some(term => sentence.includes(term))) return true
+    if (AMBIGUOUS_STRUCTURE_TERMS.some(term => sentence.includes(term)) && MODEL_CONTEXT.test(sentence)) return true
+  }
+  return false
+}
+
+/**
  * A specification that mentions a learned model must describe its structure;
  * otherwise the algorithm is disclosed as a name only.
  * @param text - the specification text.
@@ -245,7 +289,7 @@ function trainingDataViolation(text: string): SpecViolation[] {
  */
 function modelStructureViolation(text: string): SpecViolation[] {
   if (!MODEL_MENTION.test(text)) return []
-  if (STRUCTURE_TERMS.some(term => text.includes(term))) return []
+  if (hasModelStructure(text)) return []
   return [{
     rule: 'software_model_structure_disclosure',
     family: 'description',

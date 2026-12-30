@@ -13,6 +13,12 @@
 import type { AdversaryDispute } from './types.ts'
 import { GROUND_TO_STATUTE } from './types.ts'
 import { deriveClaimRefs } from '../claim-chart/runtime/claim-refs.ts'
+import {
+  REJECTION_LABELS,
+  REJECTION_PATTERNS,
+  extractCitations,
+  type NoticeRejectionType,
+} from '../notice/office-action.ts'
 
 /**
  * 换位审查报告：评估最终意见陈述书的论证强度。
@@ -153,12 +159,14 @@ export function detectMissedRejections(
   const missedRejections: string[] = []
 
   for (const ground of officeAction.rejectionTypes) {
-    // 检查 final_draft 是否回应了该驳回理由
-    // 字面判据：检查是否包含相关关键词
-    const keywords = getRejectionKeywords(ground)
-    const hasResponse = keywords.some(kw => finalDraft.includes(kw))
+    const key = groundKey(ground)
+    // `other` 未识别到具体条款，没有可核对的中文关键词，交由证据缺口的未评估项报告。
+    if (key === 'other') continue
+    // 字面判据：已知驳回类型检查其关键词表；未知 ground 无法验证，按未回应报告。
+    const keywords = rejectionKeywordsFor(ground)
+    const hasResponse = keywords !== undefined && keywords.some(kw => finalDraft.includes(kw))
     if (!hasResponse) {
-      missedRejections.push(ground)
+      missedRejections.push(typeof ground === 'string' ? ground : String(ground))
     }
   }
 
@@ -183,12 +191,11 @@ export function detectEvidenceGaps(
 ): string[] {
   const gaps: string[] = []
 
-  // 检查 1：有对比文件但最终产物未引用
+  // 检查 1：有对比文件但最终产物未引用可定位的文献标识；无可定位标识时保留未评估。
   if (referenceDocuments.trim().length > 0 && finalDraft.trim().length > 0) {
-    // 字面判据：检查 final_draft 是否包含对比文件中的关键词
     const refKeywords = extractReferenceKeywords(referenceDocuments)
-    const citedCount = refKeywords.filter(kw => finalDraft.includes(kw)).length
-    if (citedCount === 0 && refKeywords.length > 0) {
+    const cited = refKeywords.some(keyword => referenceTokenPattern(keyword).test(finalDraft))
+    if (!cited && refKeywords.length > 0) {
       gaps.push('最终产物未引用对比文件内容')
     }
   }
@@ -196,13 +203,20 @@ export function detectEvidenceGaps(
   // 检查 2：通知书提到创造性问题但最终产物未充分论证。
   // 驳回类型既可能是规范化的英文键，也可能是中文原文，两者都要识别。
   const raisesInventiveness = (officeAction?.rejectionTypes ?? []).some(
-    ground => ground === 'inventiveness' || getRejectionKeywords(ground).includes('创造性'),
+    ground => rejectionKeywordsFor(ground)?.includes('创造性') ?? false,
   )
   if (raisesInventiveness) {
     const hasInventivenessArgument = finalDraft.includes('创造性') || finalDraft.includes('A22.3')
     if (!hasInventivenessArgument) {
       gaps.push('通知书指出创造性问题但最终产物未论证')
     }
+  }
+
+  const raisesOther = (officeAction?.rejectionTypes ?? []).some(
+    ground => groundKey(ground) === 'other',
+  )
+  if (raisesOther) {
+    gaps.push('通知书含未识别到具体条款的驳回理由（other），关键词换位复核未评估')
   }
 
   return gaps
@@ -435,42 +449,108 @@ export function buildReviewSummary(
   return parts.join('；')
 }
 
+/** 换位复核除通知书驳回类型外仍接受的程序理由标签。 */
+type LegacyRejectionGround =
+  | 'utility'
+  | 'claim-clarity'
+  | 'necessary-features'
+  | 'amendment'
+  | 'utility-model-subject-matter'
+
+/** 换位复核认识的驳回类型集合。 */
+type ReviewRejectionGround = NoticeRejectionType | LegacyRejectionGround
+
 /**
- * 获取驳回类型对应的关键词（字面覆盖判据）。
- * 设计边界：关键词表是判据本身，不做同义词扩展或语义匹配。
+ * 驳回类型到中文关键词的完整闭集表（字面覆盖判据）。
+ *
+ * 通知书驳回类型的标签与词表取自 `notice/office-action.ts`，避免解析与复核两处漂移。
+ * `other` 没有可核对的具体条款，空表表示未评估；关键词表不做同义词扩展或语义匹配。
  */
-function getRejectionKeywords(ground: string): string[] {
-  const keywordMap: Record<string, string[]> = {
-    novelty: ['新颖性', 'A22.2', '第二十二条第二款'],
-    inventiveness: ['创造性', 'A22.3', '第二十二条第三款', '三步法'],
-    utility: ['实用性', 'A22.4', '第二十二条第四款'],
-    disclosure: ['说明不充分', '充分公开', 'A26.3', '第二十六条第三款'],
-    clarity: ['不清楚', '权利要求不清楚', 'A26.4', '第二十六条第四款'],
-    support: ['得不到说明书支持', '说明书支持', 'A26.4', '第二十六条第四款'],
-    'claim-clarity': ['权利要求不清楚', '不清楚', 'A26.4', '第二十六条第四款'],
-    'necessary-features': ['必要技术特征', 'A26.4', '第二十六条第四款'],
-    amendment: ['修改超范围', 'A33', '第三十三条'],
-    scope: ['修改超范围', 'A33', '第三十三条'],
-  }
-  return keywordMap[ground] ?? [ground]
+const REJECTION_KEYWORDS = {
+  inventiveness: [...REJECTION_PATTERNS.inventiveness, '创造性', 'A22.3', '第二十二条第三款', '三步法'],
+  novelty: [...REJECTION_PATTERNS.novelty, '新颖性', 'A22.2', '第二十二条第二款'],
+  clarity: [...REJECTION_PATTERNS.clarity, '权利要求不清楚', 'A26.4', '第二十六条第四款'],
+  support: [...REJECTION_PATTERNS.support, '说明书支持', 'A26.4', '第二十六条第四款'],
+  disclosure: [...REJECTION_PATTERNS.disclosure, '说明不充分', 'A26.3', '第二十六条第三款'],
+  scope: [...REJECTION_PATTERNS.scope, '修改超范围', 'A33', '第三十三条'],
+  formal: [...REJECTION_PATTERNS.formal, REJECTION_LABELS.formal, '形式问题'],
+  other: [],
+  utility: ['实用性', 'A22.4', '第二十二条第四款'],
+  'claim-clarity': ['权利要求不清楚', '不清楚', 'A26.4', '第二十六条第四款'],
+  'necessary-features': ['必要技术特征', 'A26.4', '第二十六条第四款'],
+  amendment: ['修改超范围', 'A33', '第三十三条'],
+  'utility-model-subject-matter': ['不属于实用新型', '实用新型客体', '第2条第3款', '专利法第2条第3款', '客体'],
+} satisfies Record<ReviewRejectionGround, readonly string[]>
+
+/** 按小写类型键索引的关键词表。 */
+const REJECTION_KEYWORD_MAP: ReadonlyMap<string, readonly string[]> = new Map(Object.entries(REJECTION_KEYWORDS))
+
+/**
+ * 归一化驳回类型键；非字符串运行时值返回空串，避免在公开函数入口抛出 TypeError。
+ * @param ground - 驳回类型键或中文关键词原文。
+ * @returns 小写去空白后的键；不可用时为空串。
+ */
+function groundKey(ground: unknown): string {
+  return typeof ground === 'string' ? ground.trim().toLowerCase() : ''
 }
 
 /**
- * 从对比文件文本提取关键词（数字与专利号等字面标记）。
- * 设计边界：不做语义抽取；未命中只表示字面未引用。
+ * 获取驳回类型对应的关键词（字面覆盖判据）。
+ * @param ground - 驳回类型键或中文关键词原文。
+ * @returns 关键词列表；未知类型返回 undefined，不能按英文字面判已回应。
+ */
+function rejectionKeywordsFor(ground: unknown): readonly string[] | undefined {
+  const normalized = groundKey(ground)
+  if (normalized.length === 0) return undefined
+  const direct = REJECTION_KEYWORD_MAP.get(normalized)
+  if (direct !== undefined) return direct
+  for (const keywords of REJECTION_KEYWORD_MAP.values()) {
+    if (keywords.some(keyword => keyword.toLowerCase() === normalized)) return keywords
+  }
+  return undefined
+}
+
+/** 对比文件标识提取上限。 */
+const REFERENCE_TOKEN_LIMIT = 5
+
+/** 单篇对比文件在终稿中可接受的引用标识：专利公开号或 D/对比文件 序号。 */
+const D_LABEL = /^D\d+$/u
+
+/**
+ * 从对比文件文本提取可定位的引用标识：专利公开号、`D1` / `对比文件 N` 标号。
+ *
+ * 年份、日期、段落号与普通数字没有文献身份，不进入候选；没有可靠标识时返回空表，
+ * 由调用方保留为未评估。
+ * @param referenceDocuments - 对比文件原文或引用信息。
+ * @returns 规范化后的引用标识列表（最多 5 个）。
  */
 function extractReferenceKeywords(referenceDocuments: string): string[] {
-  // 字面标记：提取数字、专利号等
-  const patterns = [
-    /CN\d+[A-Z]/g, // 中国专利号
-    /\b\d{4,}\b/g, // 4位以上数字
-  ]
-  const keywords: string[] = []
-  for (const pattern of patterns) {
-    const matches = referenceDocuments.match(pattern)
-    if (matches !== null) {
-      keywords.push(...matches.slice(0, 5)) // 限制数量
-    }
+  const tokens = extractCitations(referenceDocuments).map(citation => citation.documentNumber)
+  for (const match of referenceDocuments.matchAll(/(?<![a-z0-9])D[\s\-]*(\d+)(?![a-z0-9])/giu)) {
+    tokens.push(`D${match[1]}`)
   }
-  return [...new Set(keywords)]
+  for (const match of referenceDocuments.matchAll(/对比文件[\s\-]*(\d+)/gu)) {
+    tokens.push(`D${match[1]}`)
+  }
+  return [...new Set(tokens)].slice(0, REFERENCE_TOKEN_LIMIT)
+}
+
+/**
+ * 把引用标识编译为完整 token 边界的匹配式：允许排版空格/连字符与大小写差异，
+ * 并要求前后不是字母或数字，避免编号子串误命中；D 标号同时接受「对比文件 N」写法。
+ * @param token - 规范化的引用标识。
+ * @returns 忽略大小写的匹配式。
+ */
+function referenceTokenPattern(token: string): RegExp {
+  if (D_LABEL.test(token)) {
+    const number = token.slice(1)
+    return new RegExp(
+      `(?:(?<![a-z0-9])D[\\s\\-]*${number}|对比文件[\\s\\-]*${number})(?![a-z0-9])`,
+      'iu',
+    )
+  }
+  const body = token.split('')
+    .map(char => char.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+    .join('[\\s\\-]*')
+  return new RegExp(`(?<![a-z0-9])${body}(?![a-z0-9])`, 'iu')
 }

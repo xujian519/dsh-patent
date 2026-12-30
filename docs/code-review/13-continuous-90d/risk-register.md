@@ -381,9 +381,9 @@
 | 373 | F-PAT-486 | PAT-LQ | Low | 评审报告把已评估的 advisory 提示计入未评估并放进未评估分组 | 待批准 |
 | 374 | F-PAT-487 | PAT-LR | Medium | 对抗审查静默丢弃 formal/other 等未映射驳回理由，不记 unverified 也不报漏答 | 待批准 |
 | 375 | F-PAT-488 | PAT-LS | Low | assessEvidenceIndependent 把空答复计划等同无法评估，跳过全部遗漏理由检查 | 待批准 |
-| 376 | F-PAT-489 | PAT-LT | Medium | 换位复核关键词表漏 formal，完整中文形式缺陷答复仍被判遗漏并降为 insufficient | 待批准 |
-| 377 | F-PAT-490 | PAT-LU | Medium | 换位复核把年份等四位数字当对比文件引用，只写申请年份也跳过证据缺口 | 待批准 |
-| 378 | F-PAT-491 | PAT-LV | Low | 换位复核关键词表原型键 constructor/toString/__proto__ 令检测函数抛 TypeError | 待批准 |
+| 376 | F-PAT-489 | PAT-LT | Medium | 换位复核关键词表漏 formal，完整中文形式缺陷答复仍被判遗漏并降为 insufficient | 已修复（PR #1341） |
+| 377 | F-PAT-490 | PAT-LU | Medium | 换位复核把年份等四位数字当对比文件引用，只写申请年份也跳过证据缺口 | 已修复（PR #1341） |
+| 378 | F-PAT-491 | PAT-LV | Low | 换位复核关键词表原型键 constructor/toString/__proto__ 令检测函数抛 TypeError | 已修复（PR #1341） |
 | 379 | F-PAT-492 | PAT-LW | Medium | patent_metadata 的 timeout 只传给第一通道，CNIPR 回退改用默认长期限 | 待批准 |
 | 380 | F-PAT-493 | PAT-LX | Medium | patent_analysis_report 接受空串/纯空白权项，空文本仍得清晰度 100 分和已识别特征洞察 | 待批准 |
 | 381 | F-PAT-494 | PAT-LY | Low | 草稿复核账本不校验轮次顺序/唯一性，倒序或重复轮次翻转末轮销账结论 | 待批准 |

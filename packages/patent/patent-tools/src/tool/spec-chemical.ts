@@ -36,7 +36,10 @@ const UNIT_SUFFIX = /(?:[%℃°]|wt|vol|mg|g|kg|t|ml|mL|L|l|μm|um|nm|mm|cm|m|mo
 const BIOLOGICAL_MATERIAL = /(?:菌株|菌种|微生物|细胞株|细胞系|杂交瘤|转化体|宿主细胞|噬菌体|质粒|工程菌)/
 
 /** Deposit wording that makes the biological material available to the public. */
-const DEPOSIT_MARKER = /(?:保藏|CCTCC|CGMCC|ATCC|DSM\s*\d|NBRC|CIP\s*\d|保藏编号|保藏日期|保藏单位)/
+const DEPOSIT_UNIT = /(?:CCTCC|CGMCC|ATCC|DSM\s*\d|NBRC|CIP\s*\d|KCTC|KCCM|NRRL|FERM|(?:培养物|菌种)?保藏中心|保藏管理委员会)/i
+
+/** A deposit accession number or date; without one, a depository name alone does not identify the material. */
+const DEPOSIT_RECORD = /(?:\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|[A-Za-z]+\s*(?:NO|No)?\s*[:：.]?\s*[A-Z]?\d{2,}|\d{3,})/
 
 /** A declaration that a group is optionally substituted without naming the substituents. */
 const OPTIONAL_SUBSTITUTION = /(?:任选取代|任意取代|取代或未取代)/
@@ -70,8 +73,14 @@ const PREPARATION_USE = /在制备[^。；]{0,40}药物[^。；]{0,20}(?:中|中
 // oxlint-disable-next-line @stylistic/max-len -- one alternation keeps the range and single-value forms visibly parallel
 const PERCENTAGE = /(\d+(?:\.\d+)?)\s*(?:(?:%|％|wt\s*%|重量\s*%)(?:\s*[-–—~～至到]\s*(\d+(?:\.\d+)?)\s*(?:%|％|wt\s*%|重量\s*%))?|[-–—~～至到]\s*(\d+(?:\.\d+)?)\s*(?:%|％|wt\s*%|重量\s*%))/g
 
-/** Wording that gives the balance of a composition, so range maxima may legitimately exceed 100. */
-const BALANCE_TERM = /(?:余量|余下|补足|加至|加水至)/
+/** Wording that fills the rest of a composition: 「余量」 alone, or a remainder verb followed by the material that fills it. */
+const BALANCE_COMPONENT = /(?:余量|(?:余下|补足|加至|加水至)[^，。；、,;]{0,12}?(?:辅料|溶剂|载体|水|油|填料|稀释剂|余量|至\s*100\s*[%％]))/
+
+/** Wording that marks a percentage as an effect or process indicator rather than a component content. */
+const EFFECT_INDICATOR = /(?:提高|降低|增加|减少|提升|下降|增幅|降幅|上升|增长|收率|产率|纯度|转化率|选择性|相对于|相比|较现有技术|比现有技术)/
+
+/** A percentage that is the balance target itself (「补足至 100%」), not a component content. */
+const BALANCE_TARGET = /(?:补足|补至|加至|加水至|余下|剩余)\s*至?\s*$/
 
 /** A closed composition, whose stated components must account for the whole. */
 const CLOSED_FORM = /(?:由|基本上由)[^。；]{0,60}(?:组成|构成)/
@@ -89,11 +98,14 @@ const CHINESE_DIGITS: Readonly<Record<string, number>> = {
   零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
 }
 
-/** Herb and prescription wording that triggers the traditional-medicine source check. */
-const HERB_PRESCRIPTION = /(?:中药|中药材|药材|饮片)/
+/** A herb name immediately followed by its dose in mass, e.g. 「黄芪 30 g」 or 「当归(15 g)」. */
+const HERB_DOSE = /[\p{Script=Han}]{2,6}\s*[（(]?\s*\d+(?:\.\d+)?\s*(?:g|克|kg|千克|mg|毫克|重量份|份)/gu
 
-/** A measured herb amount, which a traditional-medicine prescription states in mass. */
-const HERB_AMOUNT = /\d+(?:\.\d+)?\s*(?:g|克|kg|千克|mg|毫克|重量份|份)/
+/** Prescription or traditional-medicine wording that puts the text in a herb-dosing context. */
+const HERB_CONTEXT = /(?:中药|中药材|药材|饮片|处方|药方|组方|药味)/
+
+/** Wording inside a dose phrase that names equipment, packaging, or an excipient instead of a herb. */
+const NON_HERB_DOSE = /(?:辅料|溶剂|载体|填料|稀释剂|防腐剂|矫味剂|甜味剂|稳定剂|设备|装置|仪器|总重|包装|规格|每袋|每瓶|每盒|每片|每粒|乳糖|淀粉|蔗糖|糊精|乙醇|甘油|纤维素|聚乙二醇|吐温)/
 
 /**
  * A Latin binomial in a botanical context: a parenthesized name after a herb,
@@ -181,13 +193,15 @@ export function checkChemicalClaimSubjectMatter(
 
 /**
  * Composition percentages that cannot add up to 100%. The rule reads one claim
- * at a time and only when at least two percentages are stated; a composition
- * that states「余量」is skipped because the balance component absorbs the rest.
+ * at a time and only counts component percentages: a percentage preceded by an
+ * effect or process indicator within its clause (「耐热性提高 20%」「收率 85%」)
+ * or by a balance verb (「补足至 100%」) is left out.
  *
  * The criterion is satisfiability, not the sum of the maxima: ranges whose
  * maxima exceed 100% are ordinary (「A 10–60%，B 40–80%」allows 40% + 60%). The
- * claim is unclear when the minima already exceed 100% — no selection works —
- * or when a closed composition's maxima stay below 100%.
+ * claim is unclear when the minima already exceed 100% — no selection works,
+ * even with a balance component — or when a closed composition's maxima stay
+ * below 100% and no balance component fills the rest.
  * @param number - the claim number, for the message.
  * @param subject - the claim subject.
  * @param text - the claim text.
@@ -195,14 +209,19 @@ export function checkChemicalClaimSubjectMatter(
  */
 function compositionTotalViolation(number: number, subject: string, text: string): SpecViolation | undefined {
   if (!/(?:组合物|组合|配方|重量份)/.test(subject) && !/(?:组合物|组合|配方)/.test(text)) return undefined
-  if (BALANCE_TERM.test(text)) return undefined
   let minimum = 0
   let maximum = 0
   let count = 0
-  for (const match of text.matchAll(PERCENTAGE)) {
-    count += 1
-    minimum += Number(match[1])
-    maximum += Number(match[2] ?? match[3] ?? match[1])
+  for (const clause of text.split(/[，,；;。]/)) {
+    let from = 0
+    for (const match of clause.matchAll(PERCENTAGE)) {
+      const prefix = clause.slice(from, match.index)
+      from = match.index + match[0].length
+      if (EFFECT_INDICATOR.test(prefix) || BALANCE_TARGET.test(prefix)) continue
+      count += 1
+      minimum += Number(match[1])
+      maximum += Number(match[2] ?? match[3] ?? match[1])
+    }
   }
   if (count < 2) return undefined
   if (minimum > 100) {
@@ -214,7 +233,7 @@ function compositionTotalViolation(number: number, subject: string, text: string
       suggestion: '把各组分下限收敛到合计不超过 100%，或用「余量」「补足至 100%」限定平衡组分，并检查各范围的端点组合是否都可实施',
     }
   }
-  if (maximum >= 100 || !CLOSED_FORM.test(text)) return undefined
+  if (maximum >= 100 || !CLOSED_FORM.test(text) || BALANCE_COMPONENT.test(text)) return undefined
   return {
     rule: 'chem_composition_total',
     family: 'claims',
@@ -280,8 +299,9 @@ function unitViolations(text: string): SpecViolation[] {
 }
 
 /**
- * Embodiment numbers that repeat or skip. Only a run with at least two
- * parseable numbers is checked, so an unrelated「实施例」mention is not reported.
+ * Embodiment numbers that repeat or skip. Only headings whose number parses as
+ * a plain 1–99 numeral take part, so an unparseable or out-of-range heading is
+ * ignored instead of hiding the rest of the document.
  * @param text - the specification text.
  * @returns one warning when numbers repeat or a gap appears.
  */
@@ -290,8 +310,7 @@ function embodimentNumberingViolations(text: string): SpecViolation[] {
   for (const match of [...text.matchAll(EMBODIMENT_HEADING), ...text.matchAll(EMBODIMENT_INLINE)]) {
     // oxlint-disable-next-line typescript/no-non-null-assertion -- the pattern's only capture group always participates
     const value = parseEmbodimentNumber(match[1]!)
-    if (value === undefined) return []
-    numbers.push(value)
+    if (value !== undefined) numbers.push(value)
   }
   if (numbers.length < 2) return []
   const duplicates = numbers.filter((value, index) => numbers.indexOf(value) !== index)
@@ -325,7 +344,10 @@ function embodimentNumberingViolations(text: string): SpecViolation[] {
  * @returns the number, or `undefined` when the form is not a plain 1–99 numeral.
  */
 function parseEmbodimentNumber(raw: string): number | undefined {
-  if (/^[0-9]+$/.test(raw)) return Number(raw)
+  if (/^[0-9]+$/.test(raw)) {
+    const value = Number(raw)
+    return value >= 1 && value <= 99 ? value : undefined
+  }
   const tenIndex = raw.indexOf('十')
   if (tenIndex === -1) {
     if (raw.length !== 1) return undefined
@@ -363,16 +385,19 @@ function markushDisclosureViolations(text: string): SpecViolation[] {
 
 /**
  * A traditional-medicine prescription that gives herb amounts but no botanical
- * source. The Latin binomial is what makes the herb's origin verifiable.
+ * source. A dose counts only when it follows a herb name in the same phrase;
+ * equipment weight, packaging size, and excipient amounts are not herb doses.
+ * The Latin binomial is what makes the herb's origin verifiable.
  * @param text - the specification text.
  * @returns one warning when the botanical source is absent.
  */
 function herbSourceViolations(text: string): SpecViolation[] {
-  if (!HERB_PRESCRIPTION.test(text)) return []
-  if (!HERB_AMOUNT.test(text)) return []
+  if (!HERB_CONTEXT.test(text)) return []
   if (LATIN_BINOMIAL.test(text)) return []
-  // oxlint-disable-next-line typescript/no-non-null-assertion -- the matched term is a substring of text
-  const location = locateMatch(text, [HERB_PRESCRIPTION.exec(text)![0]])!
+  const dose = [...text.matchAll(HERB_DOSE)].find(match => !NON_HERB_DOSE.test(match[0]))
+  if (dose === undefined) return []
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- the matched dose is a substring of text
+  const location = locateMatch(text, [dose[0]])!
   return [{
     rule: 'chem_herb_source',
     family: 'description',
@@ -386,7 +411,26 @@ function herbSourceViolations(text: string): SpecViolation[] {
 }
 
 /**
- * Biological material mentioned without a deposit. Whether a deposit is
+ * The material mention's clause through the end of its sentence, where the
+ * deposit record stands either before or after the mention
+ * (「保藏编号…的大肠杆菌菌株」「大肠杆菌菌株，保藏于…，保藏编号…」) and a later
+ * mention in the same sentence does not inherit an earlier material's record.
+ */
+function depositWindow(source: string, index: number): string {
+  let sentenceStart = index
+  while (sentenceStart > 0 && !'。；;\n'.includes(source.charAt(sentenceStart - 1))) sentenceStart -= 1
+  let clauseStart = index
+  while (clauseStart > sentenceStart && !'，,'.includes(source.charAt(clauseStart - 1))) clauseStart -= 1
+  let sentenceEnd = index
+  while (sentenceEnd < source.length && !'。；;\n'.includes(source.charAt(sentenceEnd))) sentenceEnd += 1
+  return source.slice(clauseStart, sentenceEnd)
+}
+
+/**
+ * Biological material mentioned without verifiable deposit information. A
+ * recognized depository together with an accession number or date in the
+ * mention's clause (or the next clause of the sentence) covers that mention;
+ * storing conditions or a depository name alone do not. Whether a deposit is
  * required depends on public availability, so the rule reports a warning rather
  * than an error.
  * @param text - the specification text.
@@ -395,9 +439,13 @@ function herbSourceViolations(text: string): SpecViolation[] {
  */
 function depositViolations(text: string, claims: string): SpecViolation[] {
   const combined = `${text}\n${claims}`
-  const material = BIOLOGICAL_MATERIAL.exec(combined)?.[0]
-  if (material === undefined) return []
-  if (DEPOSIT_MARKER.test(combined)) return []
+  const mention = [...combined.matchAll(new RegExp(BIOLOGICAL_MATERIAL.source, 'g'))]
+    .find((match) => {
+      const window = depositWindow(combined, match.index)
+      return !DEPOSIT_UNIT.test(window) || !DEPOSIT_RECORD.test(window)
+    })
+  if (mention === undefined) return []
+  const material = mention[0]
   const inSpecification = locateMatch(text, [material])
   // oxlint-disable-next-line typescript/no-non-null-assertion -- the material is a substring of one of the two texts
   const location = (inSpecification ?? locateMatch(claims, [material]))!
@@ -406,8 +454,8 @@ function depositViolations(text: string, claims: string): SpecViolation[] {
     family: 'description',
     severity: 'warning',
     section: inSpecification === undefined ? '权利要求书' : '具体实施方式',
-    message: `申请涉及生物材料「${material}」，但说明书与权利要求书均未记载保藏信息：公众可能无法获得该材料（《专利法》第二十六条第三款）`,
-    suggestion: '若该材料公众不能得到，补写保藏单位名称、地址、保藏日期与保藏编号（如「CCTCC NO: C2024123」），并在请求书中声明；已有公开来源的，写明来源与获取方式',
+    message: `申请涉及生物材料「${material}」，但说明书与权利要求书均未在该材料附近记载保藏单位与保藏编号（或日期）：公众可能无法获得该材料（《专利法》第二十六条第三款）`,
+    suggestion: '若该材料公众不能得到，在材料附近补写保藏单位名称、地址、保藏日期与保藏编号（如「保藏编号 CCTCC NO: C2024123」），并在请求书中声明；仅写保存条件或保存位置不构成保藏；已有公开来源的，写明来源与获取方式',
     line: location.line,
     matchedSentence: location.matchedSentence,
   }]

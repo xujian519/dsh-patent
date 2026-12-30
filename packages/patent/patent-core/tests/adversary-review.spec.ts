@@ -99,6 +99,72 @@ describe('detectMissedRejections', () => {
     const missed = detectMissedRejections('test', undefined)
     expect(missed).toEqual([])
   })
+
+  it('中文完整回应形式缺陷时不报遗漏，真实遗漏仍报告', () => {
+    const formalResponse = '本申请已对形式缺陷逐项更正：修正格式、规范书写并消除明显错误。'
+    expect(detectMissedRejections(formalResponse, { rejectionTypes: ['formal'] })).toEqual([])
+    expect(detectMissedRejections(formalResponse, { rejectionTypes: ['Formal', 'FORMAL'] })).toEqual([])
+    expect(detectMissedRejections('本申请具有创造性', { rejectionTypes: ['formal'] })).toEqual(['formal'])
+  })
+
+  it('每个合法驳回类型都有中文关键词，中文驳回类型别名也能识别', () => {
+    const responses: Array<[string, string]> = [
+      ['inventiveness', '本申请具备创造性'],
+      ['novelty', '本申请具备新颖性'],
+      ['clarity', '已克服权利要求不清楚的缺陷'],
+      ['support', '已证明权利要求得到说明书支持'],
+      ['disclosure', '已补充说明不充分之处'],
+      ['scope', '修改未超出原说明书范围'],
+      ['formal', '已修正形式问题'],
+      ['utility-model-subject-matter', '已澄清不属于实用新型保护客体'],
+    ]
+    for (const [ground, draft] of responses) {
+      expect(detectMissedRejections(draft, { rejectionTypes: [ground] }), ground).toEqual([])
+      expect(detectMissedRejections('本申请符合专利法规定', { rejectionTypes: [ground] }), ground).toEqual([ground])
+    }
+    expect(detectMissedRejections('已克服创造性问题', { rejectionTypes: ['创造性'] })).toEqual([])
+    expect(detectMissedRejections('已对形式缺陷作出更正', { rejectionTypes: ['形式缺陷'] })).toEqual([])
+  })
+
+  it('其他审查意见单列为未评估而不判遗漏，未知 ground 不按英文字面判已回应', () => {
+    expect(detectMissedRejections('form其他内容', { rejectionTypes: ['other'] })).toEqual([])
+    expect(detectMissedRejections('Other', { rejectionTypes: ['Other'] })).toEqual([])
+    expect(detectMissedRejections('mystery-ground', { rejectionTypes: ['mystery-ground'] })).toEqual([
+      'mystery-ground',
+    ])
+    expect(detectEvidenceGaps('本申请符合专利法规定', '', { rejectionTypes: ['mystery-ground'] })).toEqual([])
+    const report = reviewFinalDraft({
+      finalDraft: 'form其他内容',
+      officeAction: { rejectionTypes: ['other'] },
+    })
+    expect(report.missedRejections).toEqual([])
+    expect(report.evidenceGaps).toContain('通知书含未识别到具体条款的驳回理由（other），关键词换位复核未评估')
+    expect(report.argumentStrength).not.toBe('insufficient')
+  })
+
+  it('真实换位复核与门禁处理器对中文形式缺陷答复判定通过', async () => {
+    const finalDraft = '本申请已对形式缺陷逐项更正：修正格式、规范书写并消除明显错误。'
+    const report = reviewFinalDraft({
+      finalDraft,
+      officeAction: { rejectionTypes: ['formal'], affectedClaims: [1] },
+    })
+    expect(report.missedRejections).toEqual([])
+    expect(report.argumentStrength).toBe('strong')
+    expect(report.summary).not.toContain('遗漏')
+
+    const handler = new AdversaryReviewHandler()
+    const passed = await handler.execute({
+      state: { draft: finalDraft, office_action: JSON.stringify({ rejectionTypes: ['formal'] }) },
+    })
+    expect(passed.adversary_review_passed).toBe(true)
+    expect((passed.adversary_review_full_report as AdversaryReviewReport).argumentStrength).toBe('strong')
+
+    const failed = await handler.execute({
+      state: { draft: '本申请具有创造性', office_action: JSON.stringify({ rejectionTypes: ['formal'] }) },
+    })
+    expect(failed.adversary_review_passed).toBe(false)
+    expect((failed.adversary_review_full_report as AdversaryReviewReport).argumentStrength).toBe('insufficient')
+  })
 })
 
 describe('detectEvidenceGaps', () => {
@@ -126,6 +192,67 @@ describe('detectEvidenceGaps', () => {
   it('无输入时返回空', () => {
     const gaps = detectEvidenceGaps('', '', undefined)
     expect(gaps).toEqual([])
+  })
+
+  it('相同年份、段号与申请号数字不视为引用对比文件', () => {
+    const reference = 'CN1234567A，公开日2018年，段落[0004]，申请号201810123456.7，公开了壳体与弹簧。'
+    for (const finalDraft of [
+      '本申请于2018年提交。',
+      '本申请对应段落[0004]，具有创造性。',
+      '本申请号201810123456.7，具有创造性。',
+      '对比文件公开了壳体与弹簧。',
+    ]) {
+      expect(detectEvidenceGaps(finalDraft, reference, undefined), finalDraft).toEqual([
+        '最终产物未引用对比文件内容',
+      ])
+    }
+  })
+
+  it('真实公开号、带空格与种类后缀的引用不算缺口，编号子串不误命中', () => {
+    const reference = 'CN1234567A、US 7654321 B2、EP1234567A1、WO2018123456A1、D3 公开了壳体。'
+    expect(detectEvidenceGaps(
+      '参见 CN 1234567 A、US7654321B2、EP 1234567 A1、WO 2018123456 A1 与对比文件 3。',
+      reference,
+      undefined,
+    )).toEqual([])
+    expect(detectEvidenceGaps('参见 CN1234567A1。', 'CN1234567A 公开了壳体。', undefined)).toEqual([
+      '最终产物未引用对比文件内容',
+    ])
+    expect(detectEvidenceGaps('参见 D30。', 'D3 公开了壳体。', undefined)).toEqual([
+      '最终产物未引用对比文件内容',
+    ])
+  })
+
+  it('D 标号与对比文件标号等价，正文引用但无文献标识时仍报告缺口', () => {
+    expect(detectEvidenceGaps('D1 公开了壳体。', '对比文件 1 公开了壳体。', undefined)).toEqual([])
+    expect(detectEvidenceGaps('对比文件2公开了壳体。', 'D2 公开了壳体。', undefined)).toEqual([])
+    expect(detectEvidenceGaps('本申请于2018年提交，见第0004段。', '对比文件公开于2018年，段落[0004]。', undefined))
+      .toEqual([])
+  })
+
+  it('真实换位复核中普通四位数字不消除对比文件缺口并降低论证强度', () => {
+    const report = reviewFinalDraft({
+      finalDraft: '本申请于2018年提交，具有创造性。',
+      referenceDocuments: 'CN1234567A，公开日2018年，公开了壳体与弹簧。',
+      claims: '权利要求1',
+      officeAction: { rejectionTypes: ['inventiveness'], affectedClaims: [1] },
+    })
+    expect(report.evidenceGaps).toContain('最终产物未引用对比文件内容')
+    expect(report.argumentStrength).toBe('weak')
+
+    const handler = new AdversaryReviewHandler()
+    return handler.execute({
+      state: {
+        draft: '本申请于2018年提交，具有创造性。',
+        reference_documents: 'CN1234567A，公开日2018年，公开了壳体与弹簧。',
+        claims: '权利要求1',
+        office_action: JSON.stringify({ rejectionTypes: ['inventiveness'], affectedClaims: [1] }),
+      },
+    }).then((result) => {
+      const report = result.adversary_review_full_report as AdversaryReviewReport
+      expect(report.evidenceGaps).toContain('最终产物未引用对比文件内容')
+      expect(result.adversary_review_passed).toBe(true)
+    })
   })
 })
 

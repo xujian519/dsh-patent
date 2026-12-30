@@ -24,6 +24,18 @@ const AREAS = ['packages/', 'apps/', 'scripts/', 'website/'] as const
 /** Source extensions an inventory gate scans, including tests and configuration files. */
 const SOURCE_EXTENSIONS = /\.(?:[cm]?[jt]s|[jt]sx)$/u
 
+/** Repository-owned bridge inside the vendored VibeOffice tree that first-party gates still scan. */
+const FIRST_PARTY_VIBEOFFICE_FILES: ReadonlySet<string> = new Set(['apps/web/public/vibeoffice/quire/dsh-preview.js'])
+
+/**
+ * Whether a repository path is a copied third-party VibeOffice asset.
+ * @param file - repository-relative path with forward slashes.
+ * @returns `true` for vendored VibeOffice files other than the repository-owned bridge.
+ */
+export function isVendoredVibeOfficeAsset(file: string): boolean {
+  return file.startsWith('apps/web/public/vibeoffice/') && !FIRST_PARTY_VIBEOFFICE_FILES.has(file)
+}
+
 /** Existing finding counts, keyed by repository path and syntax fingerprint. */
 export type InventoryBaseline = Record<string, Record<string, number>>
 
@@ -54,11 +66,12 @@ export interface InventoryGate<T extends InventoryFinding> {
 /**
  * Whether a repository path belongs to an inventory gate's corpus.
  * @param file - repository-relative path with forward slashes.
- * @returns `true` for first-party source outside vendored code and frozen archived notes.
+ * @returns `true` for first-party source outside vendored code, vendored VibeOffice assets and frozen archived notes.
  */
 export function isInventorySource(file: string): boolean {
   return SOURCE_EXTENSIONS.test(file)
     && !file.startsWith('vendor/')
+    && !isVendoredVibeOfficeAsset(file)
     && !file.startsWith('.agents/notes/archived/')
 }
 

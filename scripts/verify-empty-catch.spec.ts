@@ -138,6 +138,7 @@ describe('empty catch source discovery', () => {
       'scripts/input.mjs',
       'website/input.cjs',
       'config.ts',
+      'apps/web/public/vibeoffice/quire/dsh-preview.js',
     ]
     for (const file of files) write(root, file, broken)
     git(root, 'add', '.')
@@ -145,10 +146,11 @@ describe('empty catch source discovery', () => {
     expect(() => verifyEmptyCatch(root)).toThrow(/verify-empty-catch: an empty catch/u)
   })
 
-  it('includes untracked source while excluding ignored files, vendor, archives and other extensions', () => {
+  it('includes untracked source while excluding ignored files, vendor, vendored VibeOffice assets, archives and other extensions', () => {
     const root = fixture()
     write(root, '.gitignore', 'ignored/\n')
-    for (const file of ['ignored/input.ts', 'vendor/input.ts', '.agents/notes/archived/input.ts', 'docs/input.md']) {
+    for (const file of ['ignored/input.ts', 'vendor/input.ts', '.agents/notes/archived/input.ts',
+      'apps/web/public/vibeoffice/common/chart-draw.js', 'docs/input.md']) {
       write(root, file, broken)
     }
     git(root, 'add', '.')

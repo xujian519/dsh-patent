@@ -18,16 +18,26 @@ export const COMMERCIAL_ADVERTISING_TERMS = [
 /** Internal-process markers that must not reach a filed specification. */
 const INTERNAL_LEAKAGE_TERMS = ['内部复核稿', 'AI 辅助生成', 'AI辅助生成', 'HITL', '内部使用'] as const
 
+/** A claim number in a citation: digits or Chinese numerals, optionally an ordinal `第…项`. */
+const CLAIM_CITATION_REF = '(?:第\\s*)?(?:\\d+|[一二三四五六七八九十百零〇]+)\\s*项?'
+
+/** A list or range of claim numbers joined by 和/与/及/或, 顿号, comma, or range marks. */
+const CLAIM_CITATION_LIST = `${CLAIM_CITATION_REF}(?:\\s*[、,，和与及或至到\\-–—~～]\\s*${CLAIM_CITATION_REF})*`
+
+/** The trailing qualifier of a claim list: `中任一项`, `中任意一项`, `中任何一项`, `中任一`, `中`, or `任一项` alone. */
+const CLAIM_CITATION_QUALIFIER =
+  '(?:(?:中|其中)\\s*(?:任意一项|任意一个|任何一项|任一项|任一个|任一)?|任意一项|任意一个|任何一项|任一项|任一个|任一)'
+
 /**
  * A description citing a claim by number, which 细则第二十条第三款 forbids.
- *
- * The middle class covers the citation forms that appear in filed text: several
- * numbers joined by 和/与/及/或、a range (`1至3`、`1-3`), the ordinal form
- * (`第1项`), and the trailing `中任一项`. Leaving one of these out silently lets
- * that phrasing through, because the whole phrase must reach `所述`.
+ * The lead-in verb (`如`/`根据`/`按照`/`依据`/`参见`) is optional: bare
+ * `权利要求1所述` is banned wording too. The citation is read as its own
+ * grammar — claim-number tokens joined by list connectors, an optional
+ * `中任一项`-style qualifier, then `所述` — so a total length limit before `所述`
+ * keeps a distant `所述` from turning ordinary prose into a citation.
  */
 const CLAIM_CITATION_RE =
-  /(?:如|根据|按照|依据|参见)\s*(?:上述|前述)?\s*权利要求\s*[\d一二三四五六七八九十百零〇第项或和与及至到之任中、,，\s\-–—~～]{1,24}所述/
+  new RegExp(`(?:如|根据|按照|依据|参见)?\\s*(?:上述|前述)?\\s*权利要求\\s*(?=[^。；\\n]{0,24}所述)${CLAIM_CITATION_LIST}\\s*(?:${CLAIM_CITATION_QUALIFIER}\\s*)?所述`)
 
 /** Product-model wording that does not belong in an invention title. */
 const MODEL_NUMBER_RE = /[A-Za-z]{2,}[-\s]?\d{2,}/

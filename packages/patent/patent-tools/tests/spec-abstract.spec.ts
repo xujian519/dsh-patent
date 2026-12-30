@@ -199,3 +199,30 @@ describe('checkAbstract', () => {
     expect(checkAbstract({ abstract: '   ' }, true)).toEqual([])
   })
 })
+
+describe('摘要裸标号后边界（F-PAT-374）', () => {
+  it('标号后紧跟连词、动词或助词时同样报错并自动补括号', () => {
+    const cases = [
+      ['本发明包括壳体1与支架。', ['壳体（1）']],
+      ['本发明包括壳体1连接于底座。', ['壳体（1）']],
+      ['本发明包括壳体1的端部。', ['壳体（1）']],
+      ['本发明包括壳体1和盖板2。', ['壳体（1）', '盖板（2）']],
+      ['本发明包括壳体1、盖板2。', ['壳体（1）', '盖板（2）']],
+      ['本发明包括壳体1', ['壳体（1）']],
+      ['本发明包括壳体1 。', ['壳体（1）']],
+      ['本发明包括壳体１与支架。', ['壳体（１）']],
+    ] as const
+    for (const [abstract, marked] of cases) {
+      expect(checkAbstract({ abstract }, false).some(violation => violation.rule === 'abstract_mark_parentheses'), abstract).toBe(true)
+      const fixed = parenthesizeMarks(abstract)
+      for (const mark of marked) expect(fixed, abstract).toContain(mark)
+      expect(checkAbstract({ abstract: fixed }, false).some(violation => violation.rule === 'abstract_mark_parentheses'), abstract).toBe(false)
+    }
+  })
+
+  it('数量与单位语境不当作裸标号', () => {
+    for (const abstract of ['本体的长度为2mm。', '本体的温度为80℃。', '本体的长度为2。', '本发明包括2个壳体。', '本发明包括3层结构。']) {
+      expect(checkAbstract({ abstract }, false).some(violation => violation.rule === 'abstract_mark_parentheses'), abstract).toBe(false)
+    }
+  })
+})

@@ -27,7 +27,7 @@ import { NUMERAL_REF_SOURCE, isNumeralToken } from './numeral-token.ts'
 const ANNOTATION_PATTERNS: readonly { pattern: RegExp; hint: string }[] = [
   { pattern: /^(?:注|注意|说明|备注|提示)\s*[:：]/, hint: '注释前缀' },
   { pattern: /(?:如图|见图|参见图|见附图)|see\s+fig/i, hint: '正文引用' },
-  { pattern: /\d+(?:\.\d+)?\s*(?:mm|cm|dm|km|nm|μm|µm|um|英寸|毫米|厘米|分米|微米|纳米)/i, hint: '尺寸标注' },
+  { pattern: /\d+(?:\.\d+)?\s*(?:mm|cm|dm|km|nm|μm|µm|um|m|英寸|毫米|厘米|分米|微米|纳米)(?![A-Za-z])/, hint: '尺寸标注' },
   { pattern: /(?:比例|缩放比|放大|缩小)\s*[:：]?\s*\d+\s*[:：/]\s*\d+|actual\s+size|\bscale\s*\d/i, hint: '比例标注' },
   { pattern: /[。；;]$/, hint: '句末标点' },
 ]

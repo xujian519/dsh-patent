@@ -73,3 +73,17 @@ describe('figureWordingWarnings', () => {
     expect(figureWordingWarnings(['（１０）'], [])).toEqual([expect.stringContaining('数字与括号或引号连用')])
   })
 })
+
+describe('米制尺寸标注（F-PAT-378）', () => {
+  it('米制尺寸与毫米同样报尺寸标注，非单位后缀不误报', () => {
+    for (const label of ['10m', '10 m', '长度10m', '高度 5 m', '1.5m', '10mm', '10cm', '10km']) {
+      const warnings = figureWordingWarnings([label], [])
+      expect(warnings.some(warning => warning.includes('尺寸标注')), label).toBe(true)
+    }
+    for (const label of ['10max', '10ms', '10mM']) {
+      const warnings = figureWordingWarnings([label], [])
+      expect(warnings.some(warning => warning.includes('尺寸标注')), label).toBe(false)
+    }
+    expect(figureWordingWarnings(['比例 1:2'], []).some(warning => warning.includes('比例标注'))).toBe(true)
+  })
+})

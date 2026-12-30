@@ -142,6 +142,23 @@ describe('detectMissedRejections', () => {
     expect(report.argumentStrength).not.toBe('insufficient')
   })
 
+
+  it('原型同名与非字符串 ground 不抛 TypeError，未知理由进入未验证报告', () => {
+    for (const ground of ['constructor', 'toString', '__proto__', 'valueOf', 'hasOwnProperty']) {
+      expect(detectMissedRejections('本申请具有创造性。', { rejectionTypes: [ground] }), ground).toEqual([ground])
+      expect(detectEvidenceGaps('本申请具有创造性。', '', { rejectionTypes: [ground] }), ground).toEqual([])
+    }
+    const nonStrings = [42, null, undefined] as unknown as string[]
+    expect(detectMissedRejections('本申请具有创造性', { rejectionTypes: nonStrings })).toEqual(['42', 'null', 'undefined'])
+    expect(detectEvidenceGaps('本申请具有创造性', '', { rejectionTypes: nonStrings })).toEqual([])
+    const report = reviewFinalDraft({
+      finalDraft: '本申请具有创造性。',
+      officeAction: { rejectionTypes: ['constructor', 'toString'] },
+    })
+    expect(report.missedRejections).toEqual(['constructor', 'toString'])
+    expect(report.argumentStrength).toBe('insufficient')
+  })
+
   it('真实换位复核与门禁处理器对中文形式缺陷答复判定通过', async () => {
     const finalDraft = '本申请已对形式缺陷逐项更正：修正格式、规范书写并消除明显错误。'
     const report = reviewFinalDraft({

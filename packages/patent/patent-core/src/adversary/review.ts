@@ -159,13 +159,14 @@ export function detectMissedRejections(
   const missedRejections: string[] = []
 
   for (const ground of officeAction.rejectionTypes) {
+    const key = groundKey(ground)
     // `other` 未识别到具体条款，没有可核对的中文关键词，交由证据缺口的未评估项报告。
-    if (ground.trim().toLowerCase() === 'other') continue
+    if (key === 'other') continue
     // 字面判据：已知驳回类型检查其关键词表；未知 ground 无法验证，按未回应报告。
     const keywords = rejectionKeywordsFor(ground)
     const hasResponse = keywords !== undefined && keywords.some(kw => finalDraft.includes(kw))
     if (!hasResponse) {
-      missedRejections.push(ground)
+      missedRejections.push(typeof ground === 'string' ? ground : String(ground))
     }
   }
 
@@ -212,7 +213,7 @@ export function detectEvidenceGaps(
   }
 
   const raisesOther = (officeAction?.rejectionTypes ?? []).some(
-    ground => ground.trim().toLowerCase() === 'other',
+    ground => groundKey(ground) === 'other',
   )
   if (raisesOther) {
     gaps.push('通知书含未识别到具体条款的驳回理由（other），关键词换位复核未评估')
@@ -485,12 +486,22 @@ const REJECTION_KEYWORDS = {
 const REJECTION_KEYWORD_MAP: ReadonlyMap<string, readonly string[]> = new Map(Object.entries(REJECTION_KEYWORDS))
 
 /**
+ * 归一化驳回类型键；非字符串运行时值返回空串，避免在公开函数入口抛出 TypeError。
+ * @param ground - 驳回类型键或中文关键词原文。
+ * @returns 小写去空白后的键；不可用时为空串。
+ */
+function groundKey(ground: unknown): string {
+  return typeof ground === 'string' ? ground.trim().toLowerCase() : ''
+}
+
+/**
  * 获取驳回类型对应的关键词（字面覆盖判据）。
  * @param ground - 驳回类型键或中文关键词原文。
  * @returns 关键词列表；未知类型返回 undefined，不能按英文字面判已回应。
  */
-function rejectionKeywordsFor(ground: string): readonly string[] | undefined {
-  const normalized = ground.trim().toLowerCase()
+function rejectionKeywordsFor(ground: unknown): readonly string[] | undefined {
+  const normalized = groundKey(ground)
+  if (normalized.length === 0) return undefined
   const direct = REJECTION_KEYWORD_MAP.get(normalized)
   if (direct !== undefined) return direct
   for (const keywords of REJECTION_KEYWORD_MAP.values()) {

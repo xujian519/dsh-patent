@@ -123,7 +123,7 @@ describe('visible-text gate', () => {
     expect(levels('&#91TBD&#93', { format: 'html' }, 'placeholder')).toEqual(['block'])
     expect(levels('&#x7EDD对可行', { format: 'html', style: FORBIDDEN }, 'anti_pattern')).toContain('block')
     expect(levels('绝&#23545可行', { format: 'html', style: FORBIDDEN }, 'anti_pattern')).toContain('block')
-    // CommonMark keeps the named-reference semicolon; a numeric entity is still valid Markdown.
+    // Markdown also uses the loose numeric rule; CommonMark would keep a missing-semicolon literal, so this is deliberately fail-closed.
     expect(levels('&#x7EDD对可行', { style: FORBIDDEN }, 'anti_pattern')).toEqual(['block'])
     expect(levels('&copy对可行', { style: FORBIDDEN }, 'anti_pattern')).toEqual([])
   })

@@ -10103,7 +10103,7 @@
 
 扩展证据（2026-12-24，不可见注释误报）：同一原始源码匹配不仅造成漏检，也把非可见注释误报为阻断。真实 Markdown `<!-- {{secret}} -->` 加“正文”由 `htmlRenderer` 输出为原注释加 `<p>正文</p>`，浏览器只显示“正文”；真实 `checkDocumentText(md,{format:'markdown'})` 却返回 `placeholder block`，而把同一生成 HTML 交 HTML 分支只返回 `warn`。Markdown 原始 HTML 注释属于非可见 markup，占位符/禁用词不应阻断登记；这与 F-DOC-083 对 HTML 注释应忽略的策略对齐，不能因为 `quotedRanges` 只覆盖围栏/行内代码就把它留在 unquoted 集合。修复 PAT-AAE 的可见节点模型必须同时投影 Markdown raw HTML comments、属性、script/style 等非可见 ranges，并覆盖未闭合注释的可靠失败方向；新增 HTML/Markdown 两格式注释内占位符、阻断禁用词、注释外真实正文阻断对照、行号与预算/空节测试，断言不可见注释不产生 block 或假精确诊断。
 
-- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR #1349）；placeholder 与 anti_pattern 改为扫描同一份 `GateProjection`：HTML/Markdown 可见文本先解码字符引用（命名实体使用 `entities` 的严格 HTML 解码，数字实体保留既有码点边界；HTML 数字引用按浏览器规则允许缺分号，Markdown 仍要求分号），跨标签、注释、Markdown 强调与链接文字合并为同一可见流，命中位置经 source offset 回映源码行号；代码/引用、HTML 注释/属性/`script`/`style` 仍保留 warn，双重编码不二次解码，Markdown raw HTML 注释也不再误报 block。回归覆盖见 `checks-visible-gate.spec.ts`。
+- 修复：已实施于分支 `fix/review-90d-p2-doc-visible-gate`（PR #1349）；placeholder 与 anti_pattern 改为扫描同一份 `GateProjection`：HTML/Markdown 可见文本先解码字符引用（命名实体使用 `entities` 的严格 HTML 解码，数字实体保留既有码点边界；HTML 数字引用按浏览器规则允许缺分号（Markdown 路径同样使用宽松数字规则，属 fail-closed 取舍，可能对畸形 Markdown 散文过度阻断；命名实体仍要求分号）），跨标签、注释、Markdown 强调与链接文字合并为同一可见流，命中位置经 source offset 回映源码行号；代码/引用、HTML 注释/属性/`script`/`style` 仍保留 warn，双重编码不二次解码，Markdown raw HTML 注释也不再误报 block。回归覆盖见 `checks-visible-gate.spec.ts`。
 ## F-DOC-143 broken_anchor 不按 HTML 属性规则解码链接目标，编码的片段链接会漏报或误报
 
 - 位置：`packages/document/document-deliver/src/checks.ts` 的 `HTML_FRAGMENT` 从原始标签字符串捕获 `href/src` 值，`anchorDrafts` 只执行 `decodeURIComponent`，没有先按 HTML 属性词法解码命名字符引用与数字引用。于是源文本 `&#35;missing` 没被识别为以 `#` 开头的片段链接，而部分编码只改变比较字符串并产生错误锚点名。

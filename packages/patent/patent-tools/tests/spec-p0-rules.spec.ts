@@ -314,6 +314,14 @@ describe('clarity in context', () => {
     expect(checkClarity('温度约 10%，厚度 5%左右，可能较好。')[0]?.rule).toBe('clarity')
     expect(checkClarity('约10%和约10%')[0]?.message).toContain('约10')
   })
+
+  it('flags a vague quantity written with a sign, and keeps a range separator off the sign（F-PAT-358）', () => {
+    expect(checkClarity('温度约为-10℃。')[0]?.rule).toBe('clarity')
+    expect(checkClarity('温度约-10℃。')[0]?.message).toContain('约-10')
+    expect(checkClarity('变化量约−3%。')[0]?.rule).toBe('clarity')
+    expect(checkClarity('压力为-2左右。')[0]?.message).toContain('-2左右')
+    expect(checkClarity('温度为20-30左右。')[0]?.message).toContain('30左右')
+  })
 })
 
 describe('P0 acceptance through validateSpecification', () => {

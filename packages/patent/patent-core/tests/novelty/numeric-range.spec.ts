@@ -454,3 +454,48 @@ describe('readNumericVerdict / isNumericVerdict', () => {
     expect(isNumericVerdict(undefined)).toBe(false)
   })
 })
+
+describe('extractNumericFindings: 复合单位与摄氏度（F-PAT-365 / F-PAT-370）', () => {
+  it('复合单位整体读出，不截成更简单的单位', () => {
+    for (const [text, unit] of [
+      ['浓度为1-5mol/L', 'mol/L'],
+      ['剂量为5-10mg/kg', 'mg/kg'],
+      ['黏度为1-5mPa·s', 'mPa·s'],
+      ['面积为10-20mm²', 'mm²'],
+    ] as const) {
+      const findings = extractNumericFindings(text)
+      expect(findings, text).toHaveLength(1)
+      expect(findings[0], text).toMatchObject({ unit, strong: true, isPoint: false })
+    }
+    const withExponent = extractNumericFindings('密度为1-5g/cm^3').find(finding => !finding.isPoint)
+    expect(withExponent).toMatchObject({ unit: 'g/cm^3', strong: true, lower: 1, upper: 5 })
+  })
+
+  it('摄氏度读成温度单位，不再降为两个弱数值点', () => {
+    const findings = extractNumericFindings('温度为20摄氏度至90摄氏度')
+    expect(findings).toHaveLength(1)
+    expect(findings[0]).toMatchObject({ lower: 20, upper: 90, unit: '摄氏度', strong: true, isPoint: false })
+  })
+
+  it('汉字单位读取优先三字单位，普通词后缀与华氏写法不误读', () => {
+    expect(extractNumericFindings('厚度为20毫米厚的壳体')[0]).toMatchObject({ unit: '毫米', strong: true })
+    expect(extractNumericFindings('权利要求1-3任一项所述')[0]).toMatchObject({ unit: '', strong: false })
+    expect(extractNumericFindings('温度为20华氏度')[0]).toMatchObject({ unit: '', strong: false })
+  })
+
+  it('复合单位与简单单位不可比，同写法复合单位可比', () => {
+    expect(analyze('浓度为1-5mol/L', '物质的量为3mol').verdict).toBe('inconclusive')
+    expect(analyze('剂量为5-10mg/kg', '质量为7mg').verdict).toBe('inconclusive')
+    expect(analyze('浓度为1-5mol/L', '浓度为3mg/L').verdict).toBe('inconclusive')
+    expect(analyze('浓度为1-5mol/L', '浓度为3mol/mL').verdict).toBe('inconclusive')
+    expect(analyze('浓度为1-5mol/L', '浓度为3mol/L').verdict).toBe('overlapped')
+    expect(analyze('浓度为1-5mol/L', '浓度为3-7mol/L').verdict).toBe('overlapped')
+  })
+
+  it('摄氏度范围与 ℃、度 写法可比，与华氏写法不可比', () => {
+    expect(analyze('温度为50摄氏度至80摄氏度', '温度为60℃至90℃').verdict).toBe('overlapped')
+    expect(analyze('温度为50摄氏度至80摄氏度', '温度为60度至90度').verdict).toBe('overlapped')
+    expect(analyze('温度为50摄氏度至80摄氏度', '温度为60华氏度至90华氏度').verdict).toBe('inconclusive')
+    expect(analyze('温度为50摄氏度至80摄氏度', '温度为60°F至90°F').verdict).toBe('inconclusive')
+  })
+})

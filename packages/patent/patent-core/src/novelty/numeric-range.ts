@@ -29,10 +29,13 @@
 import { tryParseJson } from '../llm-json.ts'
 import {
   NUMERIC_HAN_UNITS,
+  NUMERIC_LATIN_UNIT_TOKEN_ALTERNATION,
   NUMERIC_RANGE_SEPARATOR_CLASS,
+  NUMERIC_SIGNED_NUMBER_PATTERN,
   NUMERIC_UNIT_TOKEN_ALTERNATION,
   normalizeNumericUnitSpelling,
   numericValuesApproximatelyEqual,
+  parseNumericValue,
   resolveNumericUnit,
 } from './numeric-vocabulary.ts'
 
@@ -111,14 +114,6 @@ const VERDICT_TEXT: Readonly<Record<NumericRangeVerdict, string>> = {
 }
 
 /**
- * 带符号数值：可选正负号，负号兼容 ASCII `-`、全角 `－` 与 Unicode 减号 `−`。
- *
- * 符号必须并入数值 token，否则 `-5至-10℃` 会被读成 `5` 与 `10` 两个正数，重叠判定
- * 整体反转。
- */
-const SIGNED_NUMBER = '[+\\-−－]?\\d+(?:\\.\\d+)?'
-
-/**
  * 闭区间式数值范围：5-10、5～10、5~10、5至10、5到10、20–90、-5至-10。
  *
  * 连接符前后分别允许出现完整单位 token（20℃至90℃、5mm-10mm、10mm~20mm）：这是专利文本
@@ -127,7 +122,7 @@ const SIGNED_NUMBER = '[+\\-−－]?\\d+(?:\\.\\d+)?'
  * 与规格校验侧共用。
  */
 const RANGE_PATTERN = new RegExp(
-  `(${SIGNED_NUMBER})\\s*(?:(${NUMERIC_UNIT_TOKEN_ALTERNATION}))?\\s*(?:[${NUMERIC_RANGE_SEPARATOR_CLASS}])\\s*(${SIGNED_NUMBER})`,
+  `(${NUMERIC_SIGNED_NUMBER_PATTERN})\\s*(?:(${NUMERIC_UNIT_TOKEN_ALTERNATION}))?\\s*(?:[${NUMERIC_RANGE_SEPARATOR_CLASS}])\\s*(${NUMERIC_SIGNED_NUMBER_PATTERN})`,
   'g',
 )
 
@@ -136,7 +131,7 @@ const RANGE_PATTERN = new RegExp(
  * 允许方向词后跟"为/是/约"等连接字，匹配片段因此包含这些连接字。
  */
 const BOUNDED_PATTERN = new RegExp(
-  `(大于等于|小于等于|不少于|不大于|不低于|不高于|不超过|不多于|不小于|多于|少于|大于|小于|超过|低于|高于|至少|≥|≤|>|<)\\s*[为是约]?\\s*(${SIGNED_NUMBER})`,
+  `(大于等于|小于等于|不少于|不大于|不低于|不高于|不超过|不多于|不小于|多于|少于|大于|小于|超过|低于|高于|至少|≥|≤|>|<)\\s*[为是约]?\\s*(${NUMERIC_SIGNED_NUMBER_PATTERN})`,
   'g',
 )
 
@@ -147,22 +142,22 @@ const BOUNDED_PATTERN = new RegExp(
  * 未消费的「及」并让单位提取落到错误位置。
  */
 const SUFFIX_BOUND_PATTERN = new RegExp(
-  `(${SIGNED_NUMBER})\\s*(?:(${NUMERIC_UNIT_TOKEN_ALTERNATION}))?\\s*(?:及以上|及以下|或以上|或以下|以上|以下)`,
+  `(${NUMERIC_SIGNED_NUMBER_PATTERN})\\s*(?:(${NUMERIC_UNIT_TOKEN_ALTERNATION}))?\\s*(?:及以上|及以下|或以上|或以下|以上|以下)`,
   'g',
 )
 
 /** 弱发现兜底：仅当同段文本没有范围或单边表述时才提取的独立数值。 */
-const PLAIN_NUMBER_PATTERN = new RegExp(SIGNED_NUMBER, 'g')
+const PLAIN_NUMBER_PATTERN = new RegExp(NUMERIC_SIGNED_NUMBER_PATTERN, 'g')
 
 /**
- * 数值后的拉丁/符号单位（1-8 位：mm、MPa、mL、℃、%）。
+ * 数值后的拉丁/符号单位完整 token（mm、MPa、mL、℃、mol/L、mPa·s）。
  *
  * 表外写法也保留：同写法的表外单位仍可互相比较（如 cps）。
  */
-const LATIN_UNIT_PATTERN = /^\s*([A-Za-zμ%％℃°]{1,8})/
+const LATIN_UNIT_PATTERN = new RegExp(`^\\s*(${NUMERIC_LATIN_UNIT_TOKEN_ALTERNATION})`)
 
-/** 数值后的汉字单位候选（最多两个汉字，由 {@link NUMERIC_HAN_UNITS} 判定是否成立）。 */
-const HAN_UNIT_PATTERN = /^\s*(\p{Script=Han}{1,2})/u
+/** 数值后的汉字单位候选（最多三个汉字，由 {@link NUMERIC_HAN_UNITS} 判定是否成立）。 */
+const HAN_UNIT_PATTERN = /^\s*(\p{Script=Han}{1,3})/u
 
 /** 破坏性重叠的说明。 */
 const OVERLAP_NOTE = '数值范围重叠或存在共同端点，破坏新颖性'
@@ -257,8 +252,8 @@ export function extractNumericFindings(
   }> = []
 
   for (const match of text.matchAll(RANGE_PATTERN)) {
-    const first = toNumber(capture(match, 1))
-    const second = toNumber(capture(match, 3))
+    const first = parseNumericValue(capture(match, 1))
+    const second = parseNumericValue(capture(match, 3))
     const leadingRaw = match[2] ?? ''
     const trailingUnit = extractUnit(text, match.index + match[0].length)
     const bounds = resolveRangeBounds(first, second, leadingRaw, trailingUnit)
@@ -283,18 +278,18 @@ export function extractNumericFindings(
     })
   }
   for (const match of text.matchAll(BOUNDED_PATTERN)) {
-    pushBounded(match, toNumber(capture(match, 2)), LOWER_BOUND_DIRECTIONS.has(capture(match, 1)), '')
+    pushBounded(match, parseNumericValue(capture(match, 2)), LOWER_BOUND_DIRECTIONS.has(capture(match, 1)), '')
   }
   for (const match of text.matchAll(SUFFIX_BOUND_PATTERN)) {
     // 后缀以「以上」/「以下」结尾，「及以上」「或以下」取末尾两字即可判定方向。
-    pushBounded(match, toNumber(capture(match, 1)), match[0].endsWith('以上'), match[2] ?? '')
+    pushBounded(match, parseNumericValue(capture(match, 1)), match[0].endsWith('以上'), match[2] ?? '')
   }
   // 独立数值（数值点）与范围/单边表述并存时也要提取：上游只在整段文本没有任何
   // 范围表述时才兜底扫描，会把"50-80℃，湿度 70%"里的 70% 丢掉。已匹配片段先用
   // 等长空白遮蔽，避免同一数值被重复提取。
   const remainder = maskMatches(text, [RANGE_PATTERN, BOUNDED_PATTERN, SUFFIX_BOUND_PATTERN])
   for (const match of remainder.matchAll(PLAIN_NUMBER_PATTERN)) {
-    const value = toNumber(match[0])
+    const value = parseNumericValue(match[0])
     raw.push({ index: match.index, expression: match[0], lower: value, upper: value, isPoint: true, leadingUnit: '' })
   }
 
@@ -386,16 +381,6 @@ const LOWER_BOUND_DIRECTIONS = new Set([
 ])
 
 /**
- * 把数值片段转为数字：Unicode 减号 `−` 与全角减号 `－` 先归一为 ASCII 负号，
- * 否则 `Number()` 会返回 NaN 并让比较全部落空。
- * @param text - 数值片段（可带符号）。
- * @returns 解析出的数值。
- */
-function toNumber(text: string): number {
-  return Number(text.replace(/[−－]/g, '-'))
-}
-
-/**
  * 读取正则捕获组文本。
  *
  * 本模块的数值模式都保证被读的组必然参与匹配，但组缺失在数值判定里会静默变成
@@ -448,9 +433,12 @@ function extractUnit(text: string, offset: number): string {
   if (latin !== undefined) return normalizeWrittenUnit(latin)
   const han = HAN_UNIT_PATTERN.exec(rest)?.[1]
   if (han === undefined) return ''
-  if (NUMERIC_HAN_UNITS.has(han)) return han
-  const single = han.slice(0, 1)
-  return NUMERIC_HAN_UNITS.has(single) ? single : ''
+  // 汉字之间没有词边界：从最长的候选起逐级缩短，只承认词表内的写法。
+  for (let length = han.length; length > 0; length -= 1) {
+    const candidate = han.slice(0, length)
+    if (NUMERIC_HAN_UNITS.has(candidate)) return candidate
+  }
+  return ''
 }
 
 /** 重叠扫描结果：可比较对的重叠关系与不可比较对。 */

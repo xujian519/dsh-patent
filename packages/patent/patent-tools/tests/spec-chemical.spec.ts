@@ -127,6 +127,18 @@ describe('checkChemicalDisclosure', () => {
     expect(rulesOf(checkChemicalDisclosure('反应温度为 80-100 ℃。', undefined, 'chemical'))).toEqual([])
   })
 
+  it('参数缺单位时负值同样报 warning，负值区间与带单位写法不报（F-PAT-358）', () => {
+    const missing = checkChemicalDisclosure('反应温度为 -80，反应时间为 2 h。', undefined, 'chemical')
+    expect(rulesOf(missing)).toEqual(['chem_unit_missing'])
+    expect(missing[0]?.message).toContain('温度为 -80')
+    expect(rulesOf(checkChemicalDisclosure('反应温度为 −80，', undefined, 'chemical'))).toEqual(['chem_unit_missing'])
+    expect(rulesOf(checkChemicalDisclosure('反应温度为 －80，', undefined, 'chemical'))).toEqual(['chem_unit_missing'])
+
+    expect(rulesOf(checkChemicalDisclosure('反应温度为 -80 ℃。', undefined, 'chemical'))).toEqual([])
+    expect(rulesOf(checkChemicalDisclosure('反应温度为 -80 至 -20 ℃。', undefined, 'chemical'))).toEqual([])
+    expect(rulesOf(checkChemicalDisclosure('反应温度为 80 至 -20 ℃。', undefined, 'chemical'))).toEqual([])
+  })
+
   it('至多列出三处缺单位表述', () => {
     const text = '温度为 80，压力为 5，时间为 3，浓度为 20，'
     const violations = checkChemicalDisclosure(text, undefined, 'chemical')

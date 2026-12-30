@@ -560,14 +560,15 @@ export {
 
 // Deterministic numeric-range novelty check, run beside the LLM semantic track.
 export {
-  NUMERIC_ANY_UNIT_ALTERNATION,
   NUMERIC_RANGE_SEPARATOR_CLASS,
+  NUMERIC_SIGNED_NUMBER_PATTERN,
   NUMERIC_UNIT_TOKEN_ALTERNATION,
   canonicalNumericUnit,
   convertNumericValue,
   extractNumericFindings,
   normalizeNumericUnit,
   numericValuesApproximatelyEqual,
+  parseNumericValue,
 } from './novelty/index.ts'
 
 // Deterministic parsers for procedure documents (office action, invalidation /

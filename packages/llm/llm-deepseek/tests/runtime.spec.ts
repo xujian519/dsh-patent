@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment/types'
+import { AttachmentError } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import LlmRuntime, { type ToolCallId, createUserMessage,
@@ -452,6 +453,35 @@ describe('DeepSeekAdapter against a mock server', () => {
     }])
     expect(signalSeen[0]).toBeInstanceOf(AbortSignal)
     expect(policies).toEqual([{ width: 1, height: 1, maxImageBytes: 32 * 1024 * 1024, imageTargetBytes: 2 * 1024 * 1024 }])
+  })
+
+  it('classifies an unreadable stored image as ATTACHMENT_UNAVAILABLE without contacting the model', async () => {
+    const server = await mockServer([])
+    const missing = new AttachmentError('Attachment object is missing.', 'ATTACHMENT_NOT_FOUND')
+    const attachments = attachmentStoreOf(() => Promise.reject(missing))
+    const adapter = adapterOf({
+      baseURL: server.url,
+      models: [{ id: 'deepseek-v4-flash-vision-exp', inputModalities: ['text', 'image'] }],
+    }, attachments.store)
+
+    await expect(drain(adapter.stream({
+      provider: 'deepseek-official',
+      model: 'deepseek-v4-flash-vision-exp',
+      messages: [createUserMessage({
+        content: [{ type: 'text', text: 'describe ' }, { type: 'image', attachment: imageRef }],
+        source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+      })],
+    }))).rejects.toMatchObject({
+      code: 'ATTACHMENT_UNAVAILABLE',
+      message: 'DeepSeek Messages image attachment unavailable',
+      failure: {
+        code: 'ATTACHMENT_UNAVAILABLE',
+        message: 'DeepSeek Messages image attachment unavailable',
+        diagnostic: 'ATTACHMENT_NOT_FOUND: Attachment object is missing.',
+      },
+      cause: missing,
+    })
+    expect(server.requests).toHaveLength(0)
   })
 
   it('rejects unknown plugin content without preparing nested images', async () => {

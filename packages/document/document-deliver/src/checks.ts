@@ -461,6 +461,18 @@ function tagNameEnd(text: string, start: number, end: number): number {
 }
 
 /**
+ * Read one tag's lowercased name and the index just past its closing `>`.
+ * @param text - the document text.
+ * @param nameStart - the index of the tag name's first character.
+ * @param end - the exclusive end of the scanned segment.
+ * @returns the lowercased name and the tag end, or -1 when no `>` appears.
+ */
+function scanTag(text: string, nameStart: number, end: number): { name: string; endOfTag: number } {
+  const nameEnd = tagNameEnd(text, nameStart, end)
+  return { name: text.slice(nameStart, nameEnd).toLowerCase(), endOfTag: scanTagEnd(text, nameEnd, end) }
+}
+
+/**
  * Tokenize one segment of HTML or Markdown-with-inline-HTML text.
  *
  * A `<` followed directly by an ASCII letter opens a start tag, and `</`
@@ -505,42 +517,39 @@ function tokenizeHtmlRange(text: string, start: number, end: number, markdown: b
         cursor = closeEnd
         continue
       }
-      const nameEnd = tagNameEnd(text, opening + 2, end)
-      const name = text.slice(opening + 2, nameEnd).toLowerCase()
-      const endOfTag = scanTagEnd(text, nameEnd, end)
-      if (endOfTag === -1) {
+      const tag = scanTag(text, opening + 2, end)
+      if (tag.endOfTag === -1) {
         tokens.push(textToken(opening, end))
         break
       }
-      tokens.push(tagToken(name, opening, endOfTag, true, false))
-      cursor = endOfTag
+      tokens.push(tagToken(tag.name, opening, tag.endOfTag, true, false))
+      cursor = tag.endOfTag
       continue
     }
     if (isAsciiLetter(text.charAt(opening + 1))) {
-      const nameEnd = tagNameEnd(text, opening + 1, end)
+      const tag = scanTag(text, opening + 1, end)
+      const nameEnd = opening + 1 + tag.name.length
       if (markdown && nameEnd < end && !TAG_NAME_END.test(text.charAt(nameEnd))) {
         tokens.push(textToken(opening, opening + 1))
         cursor = opening + 1
         continue
       }
-      const name = text.slice(opening + 1, nameEnd).toLowerCase()
-      const endOfTag = scanTagEnd(text, nameEnd, end)
-      if (endOfTag === -1) {
+      if (tag.endOfTag === -1) {
         tokens.push(textToken(opening, end))
         break
       }
-      const selfClosing = /\/\s*>$/u.test(text.slice(opening, endOfTag))
-      tokens.push(tagToken(name, opening, endOfTag, false, selfClosing))
-      cursor = endOfTag
-      if (selfClosing || !NON_TEXT_ELEMENTS.includes(name)) continue
-      const closing = nextClosingTag(text, name, endOfTag, end)
+      const selfClosing = /\/\s*>$/u.test(text.slice(opening, tag.endOfTag))
+      tokens.push(tagToken(tag.name, opening, tag.endOfTag, false, selfClosing))
+      cursor = tag.endOfTag
+      if (selfClosing || !NON_TEXT_ELEMENTS.includes(tag.name)) continue
+      const closing = nextClosingTag(text, tag.name, tag.endOfTag, end)
       if (closing === undefined) {
-        tokens.push(textToken(endOfTag, end))
+        tokens.push(textToken(tag.endOfTag, end))
         cursor = end
         continue
       }
-      if (closing.start > endOfTag) tokens.push(textToken(endOfTag, closing.start))
-      tokens.push(tagToken(name, closing.start, closing.end, true, false))
+      if (closing.start > tag.endOfTag) tokens.push(textToken(tag.endOfTag, closing.start))
+      tokens.push(tagToken(tag.name, closing.start, closing.end, true, false))
       cursor = closing.end
       continue
     }
@@ -707,20 +716,30 @@ function appendEntity(
   return entity.length
 }
 
+/**
+ * Append the character reference or the single character at `index`, and return the next index.
+ * @param builder - the visible builder.
+ * @param text - the document text.
+ * @param index - the source index to consume.
+ * @param end - the exclusive segment end.
+ * @param quoted - whether the segment is quoted code.
+ * @returns the next source index.
+ */
+function appendReferenceOrChar(
+  builder: ProjectionBuilder, text: string, index: number, end: number, quoted: boolean,
+): number {
+  const consumed = appendEntity(builder, text, index, end, quoted)
+  if (consumed > 0) return index + consumed
+  pushProjectedChar(builder, text.charAt(index), index, quoted)
+  return index + 1
+}
+
 /** Append a text segment, decoding character references. */
 function appendDecodedSegment(
   builder: ProjectionBuilder, text: string, start: number, end: number, quoted: boolean,
 ): void {
   let index = start
-  while (index < end) {
-    const consumed = appendEntity(builder, text, index, end, quoted)
-    if (consumed > 0) {
-      index += consumed
-      continue
-    }
-    pushProjectedChar(builder, text.charAt(index), index, quoted)
-    index += 1
-  }
+  while (index < end) index = appendReferenceOrChar(builder, text, index, end, quoted)
 }
 
 /** Decode character references across a whole string. */
@@ -794,13 +813,7 @@ function appendMarkdownText(
       index += 1
       continue
     }
-    const consumed = appendEntity(builder, text, index, end, quoted)
-    if (consumed > 0) {
-      index += consumed
-      continue
-    }
-    pushProjectedChar(builder, ch, index, quoted)
-    index += 1
+    index = appendReferenceOrChar(builder, text, index, end, quoted)
   }
 }
 

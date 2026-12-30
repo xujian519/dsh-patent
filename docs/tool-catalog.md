@@ -56,7 +56,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-literature` | `paper_download`, `paper_list_sources`, `paper_search` | `ctx.tools` | `tool/call`, `tool/result` | - | paper_list_sources and paper_search are stateless queries over four keyless public sources (arXiv, OpenAlex, Semantic Scholar, Crossref); connector enablement is config and only narrows which `db` ids are valid. |
 | `@deepseek-ai/dsh-document-deliver` | `document_deliver` | `ctx.tools`, `ctx.fs` | `tool/call`, `tool/result` | - | document_deliver records the delivered files (path + format), the P0/P1 quality-gate state, and the brief reference in the session log; it fails loud on a missing file and writes no file itself. It also reads each delivered file and reports its own deterministic findings (residual placeholders, undeclared anchors, empty sections, style forbidden words, declared length budget) on the tool result, and refuses the registration on a blocking finding. The delivery studio folds the logged call and that result metadata into its deliverable list, gate badges, and machine-check badge. |
 | `@deepseek-ai/dsh-video-mode` | `media`, `video_assemble`, `video_deliver`, `video_project` | `ctx.tools`, `ctx.fs`, `ctx.subprocess` | `tool/call`, `tool/result` | - | The media tool selects an image, video, or speech model through the provider seam and writes the artifact through ctx.fs; video_project owns the durable project document; video_assemble renders an EDL through ffmpeg; video_deliver checks the declared files and refuses incomplete or over-budget work. The synthetic provider makes the whole flow runnable without credentials; the local ComfyUI provider adds Wan 2.2 video and Z-Image images, and the cloud MiniMax-H3 and SiliconFlow Wan2.2 providers add per-second and per-video generation. |
-| `@deepseek-ai/dsh-patent-tools` | `add_patent_figure_references`, `analyze_patent_figure`, `assemble_patent_figures`, `build_pdir_figure_artifact`, `check_claim_figure_coverage`, `check_patent_figure_consistency`, `claim_chart_build`, `claim_lint`, `compare_patent_figure_analysis`, `domain_check`, `draft_claims`, `draft_specification`, `evaluate_evidence`, `flexible_plan`, `generate_patent_figure`, `generate_structure_figure`, `knowledge_note_save`, `law_search`, `matter_log_append`, `parse_office_action`, `patent_analysis_report`, `patent_case_search`, `patent_corpus_status`, `patent_eval`, `patent_kg_query`, `patent_legal_status`, `patent_metadata`, `patent_pdf_download`, `patent_plan_task`, `patent_search`, `patent_wiki_search`, `patent_worker_validate`, `patent_workflow_run`, `preview_patent_figure`, `recognize_chemical_structure`, `record_figure_review`, `response_diff`, `review_patent_application`, `rule_check`, `search_patent_figure`, `triz_contradiction_analysis`, `validate_specification`, `verify_patent_figure`, `workbench_link_patent_case` | `ctx.tools` | `tool/call`, `tool/result` | - | The Sati patent domain tool set: search/metadata/legal-status/case/wiki/kg knowledge queries, claim-chart, office-action parsing, drafting, application review, specification validation, evidence judgment, rule check, figure analysis, PDF download, chemical recognition, knowledge notes, and the workflow/plan state machines. render_patent_document is owned by @deepseek-ai/dsh-patent-document. |
+| `@deepseek-ai/dsh-patent-tools` | `add_patent_figure_references`, `analyze_patent_figure`, `assemble_patent_figures`, `build_pdir_figure_artifact`, `check_claim_figure_coverage`, `check_patent_figure_consistency`, `claim_chart_build`, `claim_lint`, `compare_patent_figure_analysis`, `domain_check`, `draft_claims`, `draft_specification`, `evaluate_evidence`, `flexible_plan`, `generate_patent_figure`, `generate_structure_figure`, `knowledge_note_save`, `law_search`, `matter_log_append`, `parse_office_action`, `patent_analysis_report`, `patent_case_search`, `patent_corpus_status`, `patent_eval`, `patent_kg_query`, `patent_legal_status`, `patent_metadata`, `patent_pdf_download`, `patent_plan_task`, `patent_search`, `patent_wiki_search`, `patent_worker_validate`, `patent_workflow_run`, `preview_patent_figure`, `recognize_chemical_structure`, `record_figure_review`, `render_cad_base_drawing`, `response_diff`, `review_patent_application`, `rule_check`, `search_patent_figure`, `triz_contradiction_analysis`, `validate_specification`, `verify_patent_figure`, `workbench_link_patent_case` | `ctx.tools` | `tool/call`, `tool/result` | - | The Sati patent domain tool set: search/metadata/legal-status/case/wiki/kg knowledge queries, claim-chart, office-action parsing, drafting, application review, specification validation, evidence judgment, rule check, figure analysis, PDF download, chemical recognition, knowledge notes, and the workflow/plan state machines. render_patent_document is owned by @deepseek-ai/dsh-patent-document. |
 | `@deepseek-ai/dsh-patent-document` | `render_patent_document`, `verify_deliverable` | `ctx.tools`, `ctx.subprocess`, `ctx.workingDirectory (Agent executions)` | `tool/call`, `tool/result` | - | render_patent_document renders patent deliverables (claims/specification/search report/OA response/invalidation opinion) from packaged HTML templates, with optional headless-Chrome PDF via ctx.subprocess. |
 | `@deepseek-ai/dsh-patent-filing` | `build_patent_filing`, `save_patent_filing_draft`, `verify_patent_electronic_delivery`, `verify_patent_filing` | `ctx.tools`, `ctx.subprocess` | `tool/call`, `tool/result` | - | build_patent_filing assembles one CNIPA application document (abstract, abstract drawing, claims, specification, drawings) into a DOCX whose formatting is reverse-derived from the template shipped in the package, with paragraph numbering following the spec's per-section declaration; verify_patent_filing asserts the finished file against that template — section count and headers, spacing, indent, size, non-black text, the five specification parts, the specification title, claim count, numbering continuity where a section declares it, and surviving internal marks. |
 | `@deepseek-ai/dsh-patent-deadline` | `patent_deadlines` | `ctx.tools` | `tool/call`, `tool/result` | - | patent_deadlines reports the statutory and designated deadlines of one Chinese patent case, applying the period and delivery rules of 专利法实施细则 and rolling an end date off a holiday to the next working day; notice-driven periods come back as pending entries naming the missing delivery record. |
@@ -9162,6 +9162,35 @@ scope 决定绑定什么：
   "required": [
     "case_id",
     "scope"
+  ]
+}
+```
+
+Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-tools/src/index.ts)
+
+### `render_cad_base_drawing`
+
+把客户 DWG/DXF 底图经本机 OpenCADStudio 渲染为说明书附图页面（SVG 或 PDF）。默认输出到源文件同目录 &lt;stem&gt;.figure.svg；output_path 以 .svg 或 .pdf 结尾决定格式，相对路径按当前工作目录解析并限制在工作区内（源在工作区外时必须显式给出）。
+
+出图固定使用 A4 横向、绘图范围每边外扩（默认 5%）产生页边距、居中适配与 monochrome.ctb 黑白打印样式；SVG 默认文字转曲，不依赖查看器字体。纸张、打印样式与外扩比例由部署配置覆盖。出图后会校验 SVG（无 &lt;text&gt;、无栅格图、仅黑白、墨迹不越页且有留白）或 PDF 文件头，校验不通过按失败返回。
+
+需要宿主 subprocess 服务与本机 OpenCADStudio；缺失时返回 setup_required 并给出安装/配置指引。个别 AC1032 文件 --serve 打不开时会自动经 --export 导临时 DXF 回退出图，并在 used_dxf_fallback 与 warnings 中说明；回退导出不启用有损转换。PDF 仅校验文件头，文字越页与中文完整性请用 pdftotext 复核。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "source_path": {
+      "type": "string",
+      "description": "客户 DWG/DXF 底图路径（.dwg 或 .dxf；工作区相对或绝对路径）"
+    },
+    "output_path": {
+      "type": "string",
+      "description": "输出页面路径（可选）：必须以 .svg 或 .pdf 结尾；相对路径按当前工作目录解析并留在工作区内；缺省写到源文件同目录 <stem>.figure.svg（源在工作区外时须显式给出）"
+    }
+  },
+  "required": [
+    "source_path"
   ]
 }
 ```

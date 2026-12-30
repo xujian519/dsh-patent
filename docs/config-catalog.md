@@ -5153,6 +5153,16 @@ export interface Config {
   freecadExecutable?: string
   /** freecadcmd 单次渲染超时（毫秒）；默认 120000（FreeCAD 冷启动比 dot 慢）。generate_structure_figure 与剖视图的 sections.source 共用。 */
   freecadRenderTimeoutMs?: number
+  /** OpenCADStudio 可执行路径覆盖；默认自动探测（平台候选 + PATH）。仅 `render_cad_base_drawing` 使用。 */
+  openCadStudioExecutable?: string
+  /** OpenCADStudio 单次底图出图超时（毫秒）；默认 120000。仅 `render_cad_base_drawing` 使用。 */
+  openCadStudioRenderTimeoutMs?: number
+  /** 底图出图默认纸张目录名；缺省 `ISO_A4_(210.00_x_297.00_MM)`（A4 横向）。仅 `render_cad_base_drawing` 使用。 */
+  cadBaseDrawingPaper?: string
+  /** 底图出图默认打印样式表名；缺省 `monochrome.ctb`（黑线白底）。仅 `render_cad_base_drawing` 使用。 */
+  cadBaseDrawingPlotStyle?: string
+  /** 底图出图绘图范围每边外扩比例（0–1），作为页边距来源；缺省 0.05。仅 `render_cad_base_drawing` 使用。 */
+  cadBaseDrawingWindowPaddingRatio?: number
   /** 结构线稿门禁（generate_structure_figure）；默认 false（CAD 隔离、默认关闭，未开启即 fail-loud）。 */
   structureFigureEnabled?: boolean
   /**

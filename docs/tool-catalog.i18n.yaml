@@ -9,8 +9,8 @@
   en: e5554ba3906eb18a
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: d49272a5495274f0
-  zh: 05807b740843dee3
+  en: 4ea896bf40ad7642
+  zh: 441a8cd565f4fb57
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -533,6 +533,9 @@
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/record-figure-review:
   en: 33382cf3116619d3
   zh: 33382cf3116619d3
+/tool-schema-catalog/deepseek-ai-dsh-patent-tools/render-cad-base-drawing:
+  en: 7829637176522156
+  zh: 7829637176522156
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/response-diff:
   en: 7a9e4199539e4603
   zh: 7a9e4199539e4603

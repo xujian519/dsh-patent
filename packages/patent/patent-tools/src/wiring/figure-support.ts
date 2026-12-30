@@ -19,6 +19,7 @@ import { resolveManagedToolScope } from '../managed-scope.ts'
 import { parseVerifyFigureRequest } from '../managed-declarations.ts'
 import type { FigureTargetOffice, TargetOffice } from '../figure/office-profile.ts'
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS } from '../figure/freecad-renderer.ts'
+import { DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS } from '../figure/cad-base-drawing-adapter-runtime.ts'
 import type { FigureDeploymentCapability } from '../figure/capability-preflight.ts'
 import type { Config } from '../config.ts'
 import { PatentToolWiring } from './types.ts'
@@ -32,11 +33,13 @@ export function resolveRenderBudgets(config: Config): {
   graphvizRenderTimeoutMs: number
   freecadRenderTimeoutMs: number
   inkscapeRenderTimeoutMs: number
+  openCadStudioRenderTimeoutMs: number
 } {
   return {
     graphvizRenderTimeoutMs: config.graphvizRenderTimeoutMs ?? DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS,
     freecadRenderTimeoutMs: config.freecadRenderTimeoutMs ?? DEFAULT_FREECAD_RENDER_TIMEOUT_MS,
     inkscapeRenderTimeoutMs: config.inkscapeRenderTimeoutMs ?? DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS,
+    openCadStudioRenderTimeoutMs: config.openCadStudioRenderTimeoutMs ?? DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS,
   }
 }
 

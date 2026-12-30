@@ -43,6 +43,7 @@ import type { SectionSourcePorts } from '../figure/section-source.ts'
 import { createAddPatentFigureReferencesTool } from '../tool/add-patent-figure-references.ts'
 import { createVerifyPatentFigureTool } from '../tool/verify-patent-figure.ts'
 import { createPreviewPatentFigureTool } from '../tool/preview-patent-figure.ts'
+import { createRenderCadBaseDrawingTool } from '../tool/render-cad-base-drawing.ts'
 import { createImportCadSourceTool } from '../tool/import-cad-source.ts'
 import { createRegisterCadComponentTool } from '../tool/register-cad-component.ts'
 import { createSaveCadBindingTableTool } from '../tool/save-cad-binding-table.ts'
@@ -372,6 +373,22 @@ function registerFigureDeliveryTools(wiring: PatentToolWiring, ports: ReturnType
     get exportFigure() { return ports.exportFigureOf() },
     saveImage: async input => requireAttachments(wiring, 'preview_patent_figure', '预览图片').saveImage(input),
     get resolveImageInputModalities() { return buildImageGateResolver(wiring.ctx) },
+  }))
+  // 客户 DWG/DXF 底图出图：经 OpenCADStudio --serve 渲染为说明书附图页面（黑白、外扩窗口留白、
+  // SVG 文字转曲），后置校验不过即失败；OpenCADStudio/subprocess 缺失时按 setup_required 提示。
+  wiring.ctx.tools.register(createRenderCadBaseDrawingTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
+    ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
+    ...(wiring.config.openCadStudioExecutable === undefined ? {} : { executable: wiring.config.openCadStudioExecutable }),
+    renderTimeoutMs: resolveRenderBudgets(wiring.config).openCadStudioRenderTimeoutMs,
+    plotConfig: {
+      ...(wiring.config.cadBaseDrawingPaper === undefined ? {} : { paper: wiring.config.cadBaseDrawingPaper }),
+      ...(wiring.config.cadBaseDrawingPlotStyle === undefined ? {} : { plotStyle: wiring.config.cadBaseDrawingPlotStyle }),
+      ...(wiring.config.cadBaseDrawingWindowPaddingRatio === undefined
+        ? {}
+        : { windowPaddingRatio: wiring.config.cadBaseDrawingWindowPaddingRatio }),
+    },
+    subprocess: () => ports.subprocessOf(),
   }))
   // 正式 artifact：从生成侧规范化输入编译 PDIR-S，挂回说明书证据，经 Solver 出 PDIR-G
   // 并只从 PDIR-G 序列化 SVG；语义审批覆盖完整 PDIR-S 后才写内容寻址制品。

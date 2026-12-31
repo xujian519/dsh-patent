@@ -148,6 +148,9 @@ export function parseWorkCalendar(text: string): WorkCalendar {
   if (typeof document !== 'object' || document === null || Array.isArray(document)) {
     throw new WorkCalendarError('工作日历资产必须是对象，且含 years 数组。')
   }
+  for (const key of Object.keys(document)) {
+    if (key !== 'years') throw new WorkCalendarError(`工作日历资产含未知字段 ${key}。`)
+  }
   const { years } = document as { years?: unknown }
   if (!Array.isArray(years) || years.length === 0) {
     throw new WorkCalendarError('工作日历资产的 years 必须为非空数组。')
@@ -171,7 +174,13 @@ function parseWorkCalendarYear(entry: unknown, index: number): WorkCalendarYear 
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
     throw new WorkCalendarError(`工作日历 years[${String(index)}] 必须是对象。`)
   }
-  const { year, source, holidays, workdays } = entry as Record<string, unknown>
+  const record = entry as Record<string, unknown>
+  for (const key of Object.keys(record)) {
+    if (key !== 'year' && key !== 'source' && key !== 'holidays' && key !== 'workdays') {
+      throw new WorkCalendarError(`工作日历 years[${String(index)}].${key} 不是允许的字段。`)
+    }
+  }
+  const { year, source, holidays, workdays } = record
   if (!Number.isInteger(year) || typeof year !== 'number') {
     throw new WorkCalendarError(`工作日历 years[${String(index)}].year 必须是整数年份。`)
   }
@@ -197,7 +206,8 @@ function parseWorkCalendarYear(entry: unknown, index: number): WorkCalendarYear 
  * @returns the dates as a set of `YYYY-MM-DD` keys.
  */
 function parseDateSet(value: unknown, year: number, label: string): ReadonlySet<string> {
-  if (value === undefined || value === null) return new Set<string>()
+  if (value === undefined) return new Set<string>()
+  if (value === null) throw new WorkCalendarError(`工作日历 ${label} 不能为 null。`)
   if (!Array.isArray(value)) throw new WorkCalendarError(`工作日历 ${label} 必须是日期数组。`)
   const keys = new Set<string>()
   for (const item of value) {

@@ -25,6 +25,7 @@ import {
   type VoiceSection,
 } from './types.ts'
 import { isRecord } from '@deepseek-ai/dsh-value'
+import { reachableDisclaimerKeys } from './projection.ts'
 
 /** Formality values accepted for a declared tone, including "not declared". */
 const TONE_FORMALITIES = ['', ...FORMALITY_LEVELS] as const
@@ -70,7 +71,7 @@ function requireText(value: unknown, label: string): string {
  * @throws DocumentStyleError when the value is present and not a string.
  */
 function optionalText(value: unknown, label: string): string {
-  return value === undefined || value === null ? '' : expectString(value, label)
+  return value === undefined ? '' : expectString(value, label)
 }
 
 /**
@@ -98,7 +99,7 @@ function parseMember<T extends string>(value: unknown, allowed: readonly T[], la
  * @throws DocumentStyleError when the value is present and not a boolean.
  */
 function parseBoolean(value: unknown, label: string): boolean {
-  if (value === undefined || value === null) return false
+  if (value === undefined) return false
   if (typeof value !== 'boolean') throw new DocumentStyleError(`${label} 必须是布尔值。`)
   return value
 }
@@ -111,9 +112,23 @@ function parseBoolean(value: unknown, label: string): boolean {
  * @throws DocumentStyleError when the value is present and not a list of non-blank strings.
  */
 function parseTextList(value: unknown, label: string): readonly string[] {
-  if (value === undefined || value === null) return []
+  if (value === undefined) return []
   if (!Array.isArray(value)) throw new DocumentStyleError(`${label} 必须是字符串数组。`)
   return value.map(entry => requireText(entry, label))
+}
+
+/**
+ * Reject fields outside one level's closed schema.
+ * @param raw - the mapping at that level.
+ * @param allowed - the fields the schema declares.
+ * @param label - field path for the error message.
+ * @param source - asset label for error messages.
+ * @throws DocumentStyleError when the mapping carries an unknown field.
+ */
+function rejectUnknownKeys(raw: Record<string, unknown>, allowed: readonly string[], label: string, source: string): void {
+  for (const key of Object.keys(raw)) {
+    if (!allowed.includes(key)) throw new DocumentStyleError(`${source}: ${label} 含未知字段 ${key}。`)
+  }
 }
 
 /**
@@ -124,6 +139,7 @@ function parseTextList(value: unknown, label: string): readonly string[] {
  */
 function parseTone(raw: Record<string, unknown>, source: string): ToneSection {
   const label = `${source}: sections.tone`
+  rejectUnknownKeys(raw, ['formality', 'perspective', 'language'], 'sections.tone', source)
   return {
     formality: parseMember<Formality | ''>(raw['formality'], TONE_FORMALITIES, `${label}.formality`),
     perspective: parseMember<Perspective | ''>(raw['perspective'], TONE_PERSPECTIVES, `${label}.perspective`),
@@ -138,6 +154,7 @@ function parseTone(raw: Record<string, unknown>, source: string): ToneSection {
  * @returns the voice section.
  */
 function parseVoice(raw: Record<string, unknown>, source: string): VoiceSection {
+  rejectUnknownKeys(raw, ['principles'], 'sections.voice', source)
   return { principles: parseTextList(raw['principles'], `${source}: sections.voice.principles`) }
 }
 
@@ -149,11 +166,12 @@ function parseVoice(raw: Record<string, unknown>, source: string): VoiceSection 
  */
 function parseAntiPatterns(value: unknown, source: string): readonly AntiPattern[] {
   const label = `${source}: sections.anti_patterns`
-  if (value === undefined || value === null) return []
+  if (value === undefined) return []
   if (!Array.isArray(value)) throw new DocumentStyleError(`${label} 必须是数组。`)
   return value.map((entry, index) => {
     const entryLabel = `${label}[${String(index)}]`
     if (!isRecord(entry)) throw new DocumentStyleError(`${entryLabel} 必须是对象。`)
+    rejectUnknownKeys(entry, ['word', 'replace', 'severity'], `sections.anti_patterns[${String(index)}]`, source)
     return {
       word: requireText(entry['word'], `${entryLabel}.word`),
       replace: requireText(entry['replace'], `${entryLabel}.replace`),
@@ -170,7 +188,7 @@ function parseAntiPatterns(value: unknown, source: string): readonly AntiPattern
  */
 function parseDisclaimers(value: unknown, source: string): ReadonlyMap<string, string> {
   const label = `${source}: sections.disclaimers`
-  if (value === undefined || value === null) return new Map<string, string>()
+  if (value === undefined) return new Map<string, string>()
   if (!isRecord(value)) throw new DocumentStyleError(`${label} 必须是「键: 文本」对象。`)
   const pairs = Object.entries(value).map(([key, text]) => [
     requireText(key, label),
@@ -187,6 +205,7 @@ function parseDisclaimers(value: unknown, source: string): ReadonlyMap<string, s
  */
 function parseCitation(raw: Record<string, unknown>, source: string): CitationSection {
   const label = `${source}: sections.citation`
+  rejectUnknownKeys(raw, ['style', 'format'], 'sections.citation', source)
   return {
     style: parseMember(raw['style'], CITATION_STYLES, `${label}.style`),
     format: optionalText(raw['format'], `${label}.format`),
@@ -201,6 +220,7 @@ function parseCitation(raw: Record<string, unknown>, source: string): CitationSe
  */
 function parseOutputConventions(raw: Record<string, unknown>, source: string): OutputConventionsSection {
   const label = `${source}: sections.output_conventions`
+  rejectUnknownKeys(raw, ['confidence_label', 'weak_visual'], 'sections.output_conventions', source)
   return {
     confidenceLabel: parseBoolean(raw['confidence_label'], `${label}.confidence_label`),
     weakVisual: parseBoolean(raw['weak_visual'], `${label}.weak_visual`),
@@ -216,7 +236,8 @@ function parseOutputConventions(raw: Record<string, unknown>, source: string): O
  * @throws DocumentStyleError when `sections` is present and not a mapping.
  */
 function parseSections(value: unknown, source: string): StyleSections {
-  const sections = value === undefined || value === null ? {} : requireSections(value, source)
+  const sections = value === undefined ? {} : requireSections(value, source)
+  rejectUnknownKeys(sections, ['tone', 'voice', 'anti_patterns', 'disclaimers', 'citation', 'output_conventions'], 'sections', source)
   return {
     tone: parseTone(sectionOf(sections, 'tone'), source),
     voice: parseVoice(sectionOf(sections, 'voice'), source),
@@ -248,7 +269,7 @@ function requireSections(value: unknown, source: string): Record<string, unknown
  */
 function sectionOf(sections: Record<string, unknown>, key: string): Record<string, unknown> {
   const value = sections[key]
-  if (value === undefined || value === null) return {}
+  if (value === undefined) return {}
   if (!isRecord(value)) throw new DocumentStyleError(`sections.${key} 必须是对象。`)
   return value
 }
@@ -265,10 +286,18 @@ function sectionOf(sections: Record<string, unknown>, key: string): Record<strin
 export function parseStyleAsset(text: string, source: string): DocumentStyle {
   const raw: unknown = parseYaml(text)
   if (!isRecord(raw)) throw new DocumentStyleError(`${source}: 样式资产必须是 YAML 对象。`)
-  return {
+  rejectUnknownKeys(raw, ['name', 'domain', 'version', 'sections'], '样式资产', source)
+  const style: DocumentStyle = {
     name: requireText(raw['name'], `${source}: name`),
     domain: requireText(raw['domain'], `${source}: domain`),
     version: optionalText(raw['version'], `${source}: version`),
     sections: parseSections(raw['sections'], source),
   }
+  const reachable = reachableDisclaimerKeys(style)
+  for (const key of style.sections.disclaimers.keys()) {
+    if (!reachable.has(key)) {
+      throw new DocumentStyleError(`${source}: sections.disclaimers.${key} 对 domain "${style.domain}" 不可达。`)
+    }
+  }
+  return style
 }

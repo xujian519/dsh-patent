@@ -48,7 +48,7 @@ All of these are keyless pure functions except the calendar loaders.
 <a id="work-calendar-asset"></a>
 ## Work calendar asset
 
-`assets/work-calendar/cn-holidays.yaml` transcribes the State Council's holiday arrangements, recording both the days off and the weekend days moved to working days. Each year cites the notice it came from. The shipped file covers 2025 (国办发明电〔2024〕12号), 2026 (国办发明电〔2025〕7号), and 2027 (国办发明电〔2026〕10号); a new year is appended once its arrangement is published.
+`assets/work-calendar/cn-holidays.yaml` transcribes the State Council's holiday arrangements, recording both the days off and the weekend days moved to working days. Each year cites the notice it came from. The shipped file covers 2025 (国办发明电〔2024〕12号), 2026 (国办发明电〔2025〕7号), and 2027 (国办发明电〔2026〕10号); a new year is appended once its arrangement is published. An unknown top-level or year field and an explicit `null` holiday or workday list fail the load instead of being ignored.
 
 A date whose year has no loaded arrangement is not assumed to be a working day: the entry keeps its un-rolled end date and carries a `calendarCaveat` naming the uncovered year, so a report never presents a rest-day roll-forward that was never verified. The un-rolled criterion consults no calendar at all.
 

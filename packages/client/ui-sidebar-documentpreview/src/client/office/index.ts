@@ -19,6 +19,7 @@ import { officeFallback } from './fallback.ts'
 import { officeFace } from './face.ts'
 import { createOfficeStore } from './store.ts'
 import type { OfficeLimits } from '../../types.ts'
+import { OFFICE_DEFAULTS } from '../../defaults.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -26,12 +27,26 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
+/** Synced Office limits source accepted by the registration. */
+export interface OfficeConfigRef {
+  get(): OfficeLimits | undefined
+  subscribe(listener: () => void): () => void
+}
+
+/** Resolved limits or a live source of them. */
+export type OfficeLimitsSource = OfficeLimits | (() => OfficeLimits) | OfficeConfigRef
+
 /**
  * Register Office previews with versioned PDF reuse and missing-font notices.
  * @param ctx - Client renderer registry, localized copy, and optional Host Remotes.
- * @param config - Resolved Office preview cache and remote read limits.
+ * @param config - Resolved Office preview cache and remote read limits, or a live source.
  */
-export function apply(ctx: Context, config: OfficeLimits): void {
+export function apply(ctx: Context, config: OfficeLimitsSource): void {
+  const limitsOf = (): OfficeLimits => {
+    if ('maxCachedEntries' in config) return config
+    if (typeof config === 'function') return config()
+    return config.get() ?? OFFICE_DEFAULTS
+  }
   const id = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office'
   const extensions = ['doc', 'docx', 'ppt', 'pptx', 'xlsx', 'xls']
   ctx.effect(() => ctx.locale.register('sidebarOffice', { zh, en, ja, es, fr, de, ru, pt }))
@@ -105,14 +120,14 @@ export function apply(ctx: Context, config: OfficeLimits): void {
     const createCache = () => new OfficePreviewCache(
       (file, signal) => {
         if (file.hostId === undefined) return checkSource(file, signal)
-        const timeout = AbortSignal.timeout(config.remoteReadTimeoutMs)
+        const timeout = AbortSignal.timeout(limitsOf().remoteReadTimeoutMs)
         return checkSource(file, AbortSignal.any([signal, timeout])).catch((error: unknown) => {
           throw error === timeout.reason
             ? /* plain-error: The preview displays this localized message. */ new Error(t('timeout'), { cause: error })
             : error
         })
       },
-      convert, config.maxCachedEntries, config.maxCachedBytes, config.maxPending, config.maxReaders,
+      convert, limitsOf,
       async (signal) => {
         const result = await scope.remote.officeKit.generation(signal)
         signal.throwIfAborted()

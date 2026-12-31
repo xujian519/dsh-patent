@@ -158,6 +158,19 @@ describe('substitutePlaceholders', () => {
   it('fills a prototype-named placeholder when the caller supplies it as an own property', () => {
     expect(substitutePlaceholders('{{__proto__}}', { ['__proto__']: 'x' })).toBe('x')
   })
+
+  it('fills and reports names longer than 80 characters and multiline residuals', () => {
+    const longName = 'a'.repeat(200)
+    expect(substitutePlaceholders(`未填写：{{${longName}}}`, { [longName]: 'VALUE' })).toBe('未填写：VALUE')
+    expect(extractPlaceholders(`未填写：{{${longName}}} 与 {{a\nb}} 与 {{a}b}}`))
+      .toEqual([longName, 'a\nb', 'a}b'])
+    const template = templateOf(`{{${longName}}}`, [definition(longName, { required: true })])
+    const filled = validatedResolve(template, { [longName]: 'ok' })
+    expect(filled).toEqual({ output: 'ok', warnings: [], residual: [] })
+    const unfilled = validatedResolve(template, {})
+    expect(unfilled.residual).toEqual([longName])
+    expect(unfilled.warnings[0]?.code).toBe('missing_required')
+  })
 })
 
 describe('validatedResolve', () => {

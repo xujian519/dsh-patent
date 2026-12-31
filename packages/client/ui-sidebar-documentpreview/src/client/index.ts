@@ -39,7 +39,7 @@ import { apply as registerExcel } from './excel/index.ts'
 import { apply as registerRich } from './rich/index.ts'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type { DocumentPreviewConfig } from '../types.ts'
-import { EXCEL_DEFAULTS, MARKDOWN_PREVIEW_DEFAULTS, OFFICE_DEFAULTS, VIBEOFFICE_DEFAULTS } from '../defaults.ts'
+import { MARKDOWN_PREVIEW_DEFAULTS, VIBEOFFICE_DEFAULTS } from '../defaults.ts'
 
 // Values stay package-private unless another package needs them; the plugin
 // surface is `apply`, `inject`, and the store factory another registration may
@@ -90,7 +90,7 @@ export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'r
 /**
  * Client plugin body: register the type, its dictionaries, its body, and its chip title.
  * @param ctx - client root context carrying the registry, slots, copy, and file readers.
- * @param config - Host-synced Office and Excel limits, read once here; an absent value uses the schema defaults.
+ * @param config - Host-synced Office, Excel, and Rich limits, read through their live references; an absent value uses the schema defaults.
  */
 export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewConfig>): void {
   const previews = new DocumentPreviewRegistry()
@@ -140,8 +140,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   registerPdf(ctx)
   const vibeOfficePreview = config.vibeOfficePreview.get() ?? VIBEOFFICE_DEFAULTS
   if (vibeOfficePreview.enabled) registerVibeOffice(ctx, vibeOfficePreview)
-  registerOffice(ctx, config.office.get() ?? OFFICE_DEFAULTS)
-  registerExcel(ctx, config.excel.get() ?? EXCEL_DEFAULTS)
+  registerOffice(ctx, config.office)
+  registerExcel(ctx, config.excel)
   registerCode(ctx)
   const summaryId = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction'
   const t = ctx.locale.bind('documentMarkdown')

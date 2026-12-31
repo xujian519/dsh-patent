@@ -173,6 +173,8 @@ function CheckBadge({ checks, t }: { checks: DocumentDeliverable['checks']; t: S
   )
 }
 
+type Freshness = 'stale' | 'unknown'
+
 /**
  * One produced file's badges: the announced export format, the announced
  * quality-gate state (the model's own claim, so it never wears the success
@@ -183,12 +185,20 @@ function CheckBadge({ checks, t }: { checks: DocumentDeliverable['checks']; t: S
  * changed badge instead of the verdict. Both are the same fact: the bytes now
  * on disk are unverified.
  */
-function DeliverableBadges({ file, stale, documentSession, t }: {
+function DeliverableBadges({ file, freshness, documentSession, t }: {
   file: DocumentDeliverable
-  stale: boolean
+  freshness: Freshness | undefined
   documentSession: boolean
   t: StudioViewProps['t']
 }): ReactNode {
+  let checkBadge: ReactNode
+  if (file.checksWithdrawn === true || freshness === 'stale') {
+    checkBadge = <span className={`${css.badge} ${css.checkStale}`}>{t('studio.file.changed')}</span>
+  } else if (freshness === 'unknown') {
+    checkBadge = <span className={`${css.badge} ${css.checkStale}`}>{t('studio.file.unverified')}</span>
+  } else {
+    checkBadge = <CheckBadge checks={file.checks} t={t} />
+  }
   return (
     <>
       {file.format !== undefined && (
@@ -203,9 +213,7 @@ function DeliverableBadges({ file, stale, documentSession, t }: {
         : documentSession && (
           <span className={`${css.badge} ${css.gateMissing}`}>{t('studio.file.gateMissing')}</span>
         )}
-      {stale || file.checksWithdrawn === true
-        ? <span className={`${css.badge} ${css.checkStale}`}>{t('studio.file.changed')}</span>
-        : <CheckBadge checks={file.checks} t={t} />}
+      {checkBadge}
     </>
   )
 }
@@ -325,10 +333,7 @@ export function StudioView({
   const [draftNotice, setDraftNotice] = useState<{ path: string } | null>(null)
   const [scan, setScan] = useState<ScanState>({ state: 'idle', paths: [] })
   const [scanNonce, setScanNonce] = useState(0)
-  const [stale, setStale] = useState<ReadonlySet<string>>(new Set())
-  // Freshness tokens captured the first time this console saw a checked entry:
-  // a later token means the bytes moved under the recorded verdict.
-  const baselines = useRef<Record<string, string>>({})
+  const [freshness, setFreshness] = useState<ReadonlyMap<string, Freshness>>(new Map())
   // The produced-list length at the previous render: only a growth is a new
   // file, and only a new file is worth following. A rewrite reuses its row.
   const producedCount = useRef(0)
@@ -352,35 +357,31 @@ export function StudioView({
     setSelectedPath(fallback?.path ?? null)
   }, [produced, follow, selectedPath])
 
-  // Compare each checked entry's current freshness token with the one captured
-  // when this console first saw it. Runs when the produced list changes, never
-  // on a timer: a moved token means the verdict describes bytes that are gone.
+  // Compare each checked entry's current freshness token with the version
+  // recorded when the bytes were checked. A missing recorded version or a
+  // failed stat is unconfirmed, never a pass; a new verdict replaces the map.
   useEffect(() => {
-    const checked = produced.filter(file => file.checks !== undefined)
+    const checked = produced.filter(file => file.checks?.status === 'checked')
     if (checked.length === 0) {
-      setStale(previous => previous.size === 0 ? previous : new Set())
+      setFreshness(previous => previous.size === 0 ? previous : new Map())
       return
     }
     let cancelled = false
     statVersions(checked.map(file => file.path)).then(
       (current) => {
         if (cancelled) return
-        const moved = new Set<string>()
+        const next = new Map<string, Freshness>()
         for (const file of checked) {
-          const version = current[file.path]
-          if (version === undefined) continue
-          const baseline = baselines.current[file.path]
-          if (baseline === undefined) {
-            baselines.current[file.path] = version
-            continue
-          }
-          if (baseline !== version) moved.add(file.path)
+          const recorded = file.checks?.version
+          const observed = current[file.path]
+          if (recorded === undefined || observed === undefined) next.set(file.path, 'unknown')
+          else if (recorded !== observed) next.set(file.path, 'stale')
         }
-        setStale(moved)
+        setFreshness(next)
       },
       () => {
-        // An unreadable stat leaves the verdict unmarked; the preview reports
-        // the read failure when the user selects that file.
+        if (cancelled) return
+        setFreshness(new Map(checked.map(file => [file.path, 'unknown' as const])))
       },
     )
     return () => { cancelled = true }
@@ -419,6 +420,12 @@ export function StudioView({
   const selectedName = selected === null ? '' : pathBasename(selected.path)
   const previewable = selectedPath !== null && isTextPreviewable(selectedPath)
   const printable = selectedPath !== null && isHtmlPath(selectedPath) ? selectedPath : null
+  const selectedFreshness = selectedPath === null ? undefined : freshness.get(selectedPath)
+  const reviseUnavailable = selected !== null && (
+    selected.checksWithdrawn === true
+    || selectedFreshness !== undefined
+    || (selected.checks?.status === 'checked' && selected.checks.version === undefined)
+  )
   const reviseNotice = draftNotice !== null && draftNotice.path === selectedPath
   const selectedAddress = useMemo(
     () => selectedPath === null ? null : resourceAddress(selectedPath),
@@ -485,6 +492,170 @@ export function StudioView({
     ].join('\n')
   }
 
+  let content: ReactNode
+  if (produced.length === 0) {
+    content = (
+      <div className={css.empty}>
+        <p className={css.emptyText}>{t('studio.empty')}</p>
+        {scan.state === 'scanning' && <p className={css.note}>{t('studio.empty.scanning')}</p>}
+        {scan.state === 'failed' && (
+          <p className={css.note}>{t('studio.empty.scanFailed', { message: scan.message })}</p>
+        )}
+        {scan.state === 'done' && scan.paths.length > 0 && (
+          <div className={css.candidates}>
+            <p className={css.note}>{t('studio.empty.unregistered', { count: scan.paths.length })}</p>
+            <ul className={css.candidateList}>
+              {scan.paths.map(path => <li key={path} className={css.candidate}>{path}</li>)}
+            </ul>
+            <p className={css.note}>{t('studio.empty.unregisteredHint')}</p>
+          </div>
+        )}
+        <button
+          type="button"
+          className={css.action}
+          disabled={scan.state === 'scanning'}
+          onClick={() => { setScanNonce(nonce => nonce + 1) }}
+        >
+          {t('studio.empty.scan')}
+        </button>
+      </div>
+    )
+  } else {
+    content = (
+      <>
+        <div className={css.listHeader} data-document-deliverables-list>
+          <div className={css.files}>
+            {rows.map(({ file, label }) => (
+              <button
+                key={file.path}
+                type="button"
+                data-document-deliverable={file.path}
+                className={`${css.file}${file.path === selectedPath ? ` ${css.fileActive}` : ''}`}
+                title={file.path}
+                onClick={() => { setFollow(false); setSelectedPath(file.path) }}
+              >
+                <span className={css.fileName}>{label}</span>
+                <DeliverableBadges
+                  file={file}
+                  freshness={freshness.get(file.path)}
+                  documentSession={documentSession}
+                  t={t}
+                />
+              </button>
+            ))}
+          </div>
+          <span className={css.listControls}>
+            <button
+              type="button"
+              className={css.action}
+              aria-pressed={follow}
+              onClick={() => { setFollow(enabled => !enabled) }}
+            >
+              {t('studio.follow')}
+            </button>
+            <span className={css.count}>{t('studio.files', { count: produced.length })}</span>
+          </span>
+        </div>
+        <div className={css.preview}>
+          <div className={css.previewBar}>
+            <span className={css.previewName}>{selectedName === '' ? t('studio.preview') : selectedName}</span>
+            {selected !== null && (
+              <span className={css.actions}>
+                {previewable && (
+                  <>
+                    <button
+                      type="button"
+                      className={css.action}
+                      aria-pressed={autoRefresh}
+                      onClick={() => { setAutoRefresh(enabled => !enabled) }}
+                    >
+                      {t('studio.preview.autoRefresh')}
+                    </button>
+                    <button
+                      type="button"
+                      className={css.action}
+                      onClick={() => { setReloadToken(token => token + 1) }}
+                    >
+                      {t('studio.preview.reload')}
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className={css.action}
+                  onClick={() => { runAction(selected.path, () => openFile(selected.path), message => t('studio.action.openFailed', { message })) }}
+                >
+                  {t('studio.action.open')}
+                </button>
+                {canShowInFolder && (
+                  <button
+                    type="button"
+                    className={css.action}
+                    onClick={() => { runAction(selected.path, () => showInFolder(selected.path), message => t('studio.action.revealFailed', { message })) }}
+                  >
+                    {t('studio.action.folder')}
+                  </button>
+                )}
+                {canOpenInSidebar && previewable && (
+                  <button type="button" className={css.action} onClick={() => { openInSidebar(selected.path) }}>
+                    {t('studio.action.previewSidebar')}
+                  </button>
+                )}
+                {printable !== null && (
+                  <button type="button" className={css.action} onClick={() => { void onPrint(selected.path) }}>
+                    {t('studio.action.print')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={css.action}
+                  disabled={reviseUnavailable}
+                  onClick={() => {
+                    setDraftNotice(insertDraft(reviseDraft(selected)) ? { path: selected.path } : null)
+                  }}
+                >
+                  {t('studio.action.revise')}
+                </button>
+              </span>
+            )}
+          </div>
+          {printable !== null && <p className={css.printNote}>{t('studio.print.note')}</p>}
+          {actionFailure !== null && actionFailure.path === selectedPath && (
+            <p className={css.error}>{actionFailure.message}</p>
+          )}
+          {printOutcome !== null && printOutcome.path === selectedPath && (
+            <p className={css.note}>
+              {printOutcome.kind === 'saved'
+                ? t('studio.print.exported', { path: printOutcome.saved })
+                : t('studio.print.failed', { message: printOutcome.message })}
+            </p>
+          )}
+          {reviseNotice && <p className={css.note}>{t('studio.revise.inserted')}</p>}
+          <GateClaim file={selected} t={t} />
+          <RegistrationNotes file={selected} t={t} />
+          {selectedPath === null || selectedAddress === null
+            ? <div className={css.note}>{t('studio.preview.hint')}</div>
+            : (
+              <PreviewPane
+                path={selectedPath}
+                address={selectedAddress}
+                autoRefresh={autoRefresh}
+                reloadToken={reloadToken}
+                readFileText={readFileText}
+                readFileTextComplete={readFileTextComplete}
+                htmlPreviewMaxBytes={htmlPreviewMaxBytes}
+                canOpenInSidebar={canOpenInSidebar}
+                openInSidebar={openInSidebar}
+                insertDraft={insertDraft}
+                sanitizeHtml={sanitizeHtml}
+                useResource={useResource}
+                t={t}
+              />
+            )}
+        </div>
+      </>
+    )
+  }
   return (
     <div className={css.studio} data-session-id={sessionId}>
       {rejection !== null && (
@@ -495,165 +666,7 @@ export function StudioView({
           )}
         </p>
       )}
-      {produced.length === 0
-        ? (
-          <div className={css.empty}>
-            <p className={css.emptyText}>{t('studio.empty')}</p>
-            {scan.state === 'scanning' && <p className={css.note}>{t('studio.empty.scanning')}</p>}
-            {scan.state === 'failed' && (
-              <p className={css.note}>{t('studio.empty.scanFailed', { message: scan.message })}</p>
-            )}
-            {scan.state === 'done' && scan.paths.length > 0 && (
-              <div className={css.candidates}>
-                <p className={css.note}>{t('studio.empty.unregistered', { count: scan.paths.length })}</p>
-                <ul className={css.candidateList}>
-                  {scan.paths.map(path => <li key={path} className={css.candidate}>{path}</li>)}
-                </ul>
-                <p className={css.note}>{t('studio.empty.unregisteredHint')}</p>
-              </div>
-            )}
-            <button
-              type="button"
-              className={css.action}
-              disabled={scan.state === 'scanning'}
-              onClick={() => { setScanNonce(nonce => nonce + 1) }}
-            >
-              {t('studio.empty.scan')}
-            </button>
-          </div>
-        )
-        : (
-          <>
-            <div className={css.listHeader} data-document-deliverables-list>
-              <div className={css.files}>
-                {rows.map(({ file, label }) => (
-                  <button
-                    key={file.path}
-                    type="button"
-                    data-document-deliverable={file.path}
-                    className={`${css.file}${file.path === selectedPath ? ` ${css.fileActive}` : ''}`}
-                    title={file.path}
-                    onClick={() => { setFollow(false); setSelectedPath(file.path) }}
-                  >
-                    <span className={css.fileName}>{label}</span>
-                    <DeliverableBadges
-                      file={file}
-                      stale={stale.has(file.path)}
-                      documentSession={documentSession}
-                      t={t}
-                    />
-                  </button>
-                ))}
-              </div>
-              <span className={css.listControls}>
-                <button
-                  type="button"
-                  className={css.action}
-                  aria-pressed={follow}
-                  onClick={() => { setFollow(enabled => !enabled) }}
-                >
-                  {t('studio.follow')}
-                </button>
-                <span className={css.count}>{t('studio.files', { count: produced.length })}</span>
-              </span>
-            </div>
-            <div className={css.preview}>
-              <div className={css.previewBar}>
-                <span className={css.previewName}>{selectedName === '' ? t('studio.preview') : selectedName}</span>
-                {selected !== null && (
-                  <span className={css.actions}>
-                    {previewable && (
-                      <>
-                        <button
-                          type="button"
-                          className={css.action}
-                          aria-pressed={autoRefresh}
-                          onClick={() => { setAutoRefresh(enabled => !enabled) }}
-                        >
-                          {t('studio.preview.autoRefresh')}
-                        </button>
-                        <button
-                          type="button"
-                          className={css.action}
-                          onClick={() => { setReloadToken(token => token + 1) }}
-                        >
-                          {t('studio.preview.reload')}
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      className={css.action}
-                      onClick={() => { runAction(selected.path, () => openFile(selected.path), message => t('studio.action.openFailed', { message })) }}
-                    >
-                      {t('studio.action.open')}
-                    </button>
-                    {canShowInFolder && (
-                      <button
-                        type="button"
-                        className={css.action}
-                        onClick={() => { runAction(selected.path, () => showInFolder(selected.path), message => t('studio.action.revealFailed', { message })) }}
-                      >
-                        {t('studio.action.folder')}
-                      </button>
-                    )}
-                    {canOpenInSidebar && previewable && (
-                      <button type="button" className={css.action} onClick={() => { openInSidebar(selected.path) }}>
-                        {t('studio.action.previewSidebar')}
-                      </button>
-                    )}
-                    {printable !== null && (
-                      <button type="button" className={css.action} onClick={() => { void onPrint(selected.path) }}>
-                        {t('studio.action.print')}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className={css.action}
-                      onClick={() => {
-                        setDraftNotice(insertDraft(reviseDraft(selected)) ? { path: selected.path } : null)
-                      }}
-                    >
-                      {t('studio.action.revise')}
-                    </button>
-                  </span>
-                )}
-              </div>
-              {printable !== null && <p className={css.printNote}>{t('studio.print.note')}</p>}
-              {actionFailure !== null && actionFailure.path === selectedPath && (
-                <p className={css.error}>{actionFailure.message}</p>
-              )}
-              {printOutcome !== null && printOutcome.path === selectedPath && (
-                <p className={css.note}>
-                  {printOutcome.kind === 'saved'
-                    ? t('studio.print.exported', { path: printOutcome.saved })
-                    : t('studio.print.failed', { message: printOutcome.message })}
-                </p>
-              )}
-              {reviseNotice && <p className={css.note}>{t('studio.revise.inserted')}</p>}
-              <GateClaim file={selected} t={t} />
-              <RegistrationNotes file={selected} t={t} />
-              {selectedPath === null || selectedAddress === null
-                ? <div className={css.note}>{t('studio.preview.hint')}</div>
-                : (
-                  <PreviewPane
-                    path={selectedPath}
-                    address={selectedAddress}
-                    autoRefresh={autoRefresh}
-                    reloadToken={reloadToken}
-                    readFileText={readFileText}
-                    readFileTextComplete={readFileTextComplete}
-                    htmlPreviewMaxBytes={htmlPreviewMaxBytes}
-                    canOpenInSidebar={canOpenInSidebar}
-                    openInSidebar={openInSidebar}
-                    insertDraft={insertDraft}
-                    useResource={useResource}
-                    t={t}
-                  />
-                )}
-            </div>
-          </>
-        )}
+      {content}
     </div>
   )
 }

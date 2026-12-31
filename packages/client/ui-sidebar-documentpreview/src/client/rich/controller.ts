@@ -75,8 +75,8 @@ export interface RichControllerDeps {
   readonly write: WriteWorkspaceFileBytes
   /** Fresh metadata stat used when overwriting after an explicit conflict confirmation. */
   readonly stat: (file: SessionFile, signal?: AbortSignal) => Promise<RemoteResult<WorkspaceFileStat>>
-  /** Rich editor byte thresholds. */
-  readonly limits: RichSizeLimits
+  /** Rich editor byte thresholds, or a getter reading the current synced limits. */
+  readonly limits: RichSizeLimits | (() => RichSizeLimits)
   /** Debounce delay before serializing edits; defaults to 300 ms. */
   readonly debounceMs?: number
 }
@@ -270,7 +270,7 @@ export class RichController {
       result = runtime.serializer.serialize({
         baseBytes: runtime.baseBytes,
         baseCanonical: runtime.baseCanonical,
-        limits: this.deps.limits,
+        limits: typeof this.deps.limits === 'function' ? this.deps.limits() : this.deps.limits,
         sizeOverride: runtime.sizeOverride,
       })
     } catch (error: unknown) {

@@ -82,12 +82,71 @@ export function systemPrompt(style: DocumentStyle): string {
  * @returns the disclaimer text, or the empty string when none applies.
  */
 export function disclaimerFor(style: DocumentStyle, category: string): string {
-  const key = DISCLAIMER_CATEGORY_KEYS[category]
-  if (key !== undefined) {
-    const disclaimer = style.sections.disclaimers.get(key)
-    if (disclaimer !== undefined) return disclaimer
+  return selectDisclaimer(style.domain, style.sections.disclaimers, category)?.text ?? ''
+}
+
+/**
+ * Resolve the disclaimer key one category selects for a style. Direct key
+ * matches (with hyphen/underscore normalization) come first, then the category
+ * map, then the domain fallback, then the generic `generated_content` disclaimer.
+ * @param domain - the style's domain, for the domain fallback.
+ * @param disclaimers - the style's disclaimer map.
+ * @param category - the template category.
+ * @returns the selected key, or `undefined` when no disclaimer applies.
+ */
+export function disclaimerKeyFor(
+  domain: string,
+  disclaimers: ReadonlyMap<string, string>,
+  category: string,
+): string | undefined {
+  return selectDisclaimer(domain, disclaimers, category)?.key
+}
+
+/**
+ * Select one disclaimer entry and its key for a category.
+ * @param domain - the style's domain, for the domain fallback.
+ * @param disclaimers - the style's disclaimer map.
+ * @param category - the template category.
+ * @returns the selected entry, or `undefined` when no disclaimer applies.
+ */
+function selectDisclaimer(
+  domain: string,
+  disclaimers: ReadonlyMap<string, string>,
+  category: string,
+): { readonly key: string; readonly text: string } | undefined {
+  const normalized = category.trim().toLowerCase()
+  const variants = [...new Set([normalized, normalized.replaceAll('-', '_'), normalized.replaceAll('_', '-')])]
+  for (const variant of variants) {
+    const text = disclaimers.get(variant)
+    if (text !== undefined) return { key: variant, text }
   }
-  return style.sections.disclaimers.get(`${style.domain}_analysis`) ?? ''
+  for (const variant of variants) {
+    const mapped = DISCLAIMER_CATEGORY_KEYS[variant]
+    if (mapped === undefined) continue
+    const text = disclaimers.get(mapped)
+    if (text !== undefined) return { key: mapped, text }
+  }
+  const fallback = `${domain}_analysis`
+  const fallbackText = disclaimers.get(fallback)
+  if (fallbackText !== undefined) return { key: fallback, text: fallbackText }
+  const generic = disclaimers.get('generated_content')
+  return generic === undefined ? undefined : { key: 'generated_content', text: generic }
+}
+
+/**
+ * Every disclaimer key a style declares that at least one known category can reach.
+ * @param style - the style whose disclaimer keys are checked.
+ * @returns the reachable disclaimer keys.
+ */
+export function reachableDisclaimerKeys(style: DocumentStyle): ReadonlySet<string> {
+  const reachable = new Set<string>()
+  for (const category of Object.keys(DISCLAIMER_CATEGORY_KEYS)) {
+    const key = disclaimerKeyFor(style.domain, style.sections.disclaimers, category)
+    if (key !== undefined) reachable.add(key)
+  }
+  const fallback = `${style.domain}_analysis`
+  if (style.sections.disclaimers.has(fallback)) reachable.add(fallback)
+  return reachable
 }
 
 /**

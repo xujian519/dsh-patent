@@ -8,7 +8,9 @@
     "src"
   ],
   "references": [
-    { "path": "../../util/value" },
+    {
+      "path": "../../util/value"
+    },
     {
       "path": "../doc-style"
     },
@@ -26,6 +28,9 @@
     },
     {
       "path": "../../core/tools"
+    },
+    {
+      "path": "../../session/working-directory"
     }
   ]
 }

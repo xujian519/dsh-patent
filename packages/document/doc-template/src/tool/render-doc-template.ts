@@ -10,6 +10,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-fs'
@@ -123,7 +124,12 @@ export function renderDocTemplate(store: TemplateStore, input: RenderDocTemplate
 async function writeRenderedDocument(
   ctx: Context, exec: ToolRunContext, rendered: InlineRenderedDocument, outputPath: string,
 ): Promise<RenderDocTemplateOutput> {
-  const cwd = exec.agent?.session.header.cwd
+  const agent = exec.agent
+  let cwd: string | undefined
+  if (agent !== undefined) {
+    const service = ctx.get('workingDirectory')
+    cwd = service === undefined ? agent.session.header.cwd : await service.ensure(agent, exec.signal)
+  }
   const target = await ctx.fs.resolve(outputPath, {
     ...cwd === undefined ? {} : { cwd },
     signal: exec.signal,

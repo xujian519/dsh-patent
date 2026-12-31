@@ -23,6 +23,7 @@ const TOOLS = '{{tools}}'
 const EVENT_TIME = '{{eventTime}}'
 const EVENT_OMITTED_BYTES = '{{eventOmittedBytes}}'
 const SOURCE_SESSION_FORMAT = '{{sourceSessionFormatVersion}}'
+const FILE_VERSION = '{{fileVersion}}'
 const PACKED_CHUNK_ROW_TYPES = new Set(['text-chunks', 'reasoning-chunks', 'tool-call-chunks'])
 
 function isPackedFixtureRow(record: Record<string, unknown>): boolean {
@@ -632,8 +633,21 @@ export function scrubSessionSnapshot(rawLog: string): string {
     }
     normalizeFeedbackClocks(record)
     normalizeTimelineClocks(record)
+    normalizeDeliverableFileVersions(record)
     return JSON.stringify(record)
   }).join('\n')
+}
+
+/** Normalize Host file versions recorded in document-deliver check metadata. */
+function normalizeDeliverableFileVersions(record: Record<string, unknown>): void {
+  if (record.type !== 'tool/result') return
+  const checks = (record.data as { meta?: { checks?: unknown } } | undefined)?.meta?.checks
+  if (!Array.isArray(checks)) return
+  for (const check of checks) {
+    if (check !== null && typeof check === 'object' && typeof (check as { version?: unknown }).version === 'string') {
+      (check as { version: string }).version = FILE_VERSION
+    }
+  }
 }
 
 /** Normalize service-owned feedback clocks without touching user-authored payloads. */

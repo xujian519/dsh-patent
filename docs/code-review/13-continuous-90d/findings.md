@@ -15,6 +15,9 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`ui-sidebar-documentpreview` 的 HTML 打包只接受 `type` 缺失或精确匹配经典 JavaScript MIME 的脚本，module/importmap/JSON/带参数类型不再打包；`html-pack.client.spec.ts` 增补覆盖。
+
+
 ## F-PAT-270 物化先按路径 realpath 检查再按路径发布或复读，父目录替换为符号链接可越出工作区
 
 - 位置：`packages/patent/patent-case/src/materialization.ts` 的 `assertRealTargetWithinWorkspace`、`LocalMaterializationStore.materialize` 与 `readChange/readExternalSource`：先 `realpath` 检查现存祖先，再对字符串路径执行硬链接或 `lstat/readFile`。
@@ -142,6 +145,9 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`rich/gate.ts` 语法门禁先剥离引用块与列表容器前缀，再忽略其中的围栏代码、缩进代码块与行内代码，示例不再误判原始 HTML/JSX；`rich-codec.client.spec.ts` 增补容器与缩进代码回归。
+
+
 ## F-DOC-021 文档预览把 volatile 资源配置冻结在首次激活值
 
 - 位置：`packages/client/ui-sidebar-documentpreview/src/index.ts` 的 `Config`，`src/client/index.ts` 对 Office、Excel 配置的首次读取，以及 `src/client/rich/index.ts` 的 `controllerFor`。
@@ -154,6 +160,9 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；Office/Excel/Rich 注册改为传递实时 synced 配置源；Office 缓存按次读取 limits/超时并在缩小时淘汰，Excel 与 Rich 通过 hooks 将当前限额传给已挂载组件与序列化/解析，RichController 以 getter 取当前软硬上限；补充运行中改配置不重挂载的回归。
+
 
 ## F-LEG-016 物证已说明缺失原因时，规则发现仍声称“未说明原因”
 
@@ -459,6 +468,9 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；共享 `placeholderBracePattern` 改为无长度上限、允许跨行与内部花括号的最短非空 `{{…}}` 匹配，模板残留报告与交付门禁同步识别；模板变量名仍拒绝花括号与换行，补 200 字符/跨行/花括号回归。
+
+
 ## F-DOC-024 office-kit 会话释放与保存并发时，释放可先结束并被旧保存留下文件
 
 - 位置：`packages/document/office-kit/src/outputs.ts` 的 `OutputStore.save`、`saveNow`、`release` 与 `releaseNow`，服务入口在 `src/index.ts` 的 `session/disposed` 监听和 `saveFile`。
@@ -471,6 +483,9 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`OutputStore.save` 按 owner 登记待保存，`release` 立即标记 owner 已释放、拒绝后续保存并等待已接受保存后删除，不阻塞其他 owner；补充 save→release、release→晚到/排队保存与释放后任意新 owner 保存回归。
+
 
 ## F-DOC-025 ZIP 解压预算恰好耗尽后仍可接受一条 1 字节条目，总量可超过上限
 
@@ -1431,6 +1446,9 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`doc-style` 解析器在顶层与各嵌套段拒绝未知字段和显式 `null`（仅 `undefined` 视为缺席）并带路径报错；补各层未知键、null、未声明字段测试。
+
+
 ## F-DOC-027 样式与模板 YAML 语法错误直接抛出第三方 `YAMLParseError`，绕过公开错误类型
 
 - 位置：`packages/document/doc-style/src/parse.ts` 的 `parseStyleAsset` 与 `packages/document/doc-template/src/frontmatter.ts` 的 `parseTemplate`：两处 `parseYaml` 都没有异常归一；对应 `loadStyleFile`/`loadTemplateFile` 只包装文件读取。
@@ -1458,6 +1476,9 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`docx-kit` XML 扫描器严格校验属性语法（必须有 `=` 与引号、属性间空白、唯一名称）、属性值/文本的 XML 1.0 数字字符引用，并用引号感知扫描允许属性内 `>`；补非法属性、重复属性、空属性名、非法实体与合法 `>` 回归。
+
+
 ## F-DOC-029 ZIP 结束目录反向搜索接受注释内的伪签名，合法注释可使完整归档读失败
 
 - 位置：`packages/document/docx-kit/src/zip.ts` 的 `findEndRecord`。
@@ -1483,6 +1504,9 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`document-deliver` 与 `doc-template` 通过 `ctx.get('workingDirectory').ensure(agent, signal)` 解析当前目录，缺服务时回退 Session header；单次调用捕获 cwd 供文件、brief、ack 与输出路径共用；新增依赖边与实时目录回归。
+
 
 ## F-DOC-031 `broken_anchor` 把注释/代码示例当真实链接，同时漏掉单引号 HTML 属性
 
@@ -1549,6 +1573,9 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`doc-template` front matter 拒绝未知顶层/`vars` 字段（仅接受并忽略 legacy `extends`/`shared_vars`/`changelog`）与含花括号/换行的变量名；补未知字段与合法长/跨行占位符回归。
+
+
 ## F-PAT-232 Teams 视图把历史加载失败显示成“本会话暂无团队记录”且不提供重试
 
 - 位置：`packages/client/ui-patent-teams/src/client/TeamsView.tsx` 的空态分支：`historyStatus === 'error'` 停止自动回溯后仍落入 `view.empty`；测试 `teams-card.client.spec.tsx` 当前明确期望该错误场景显示 `view.empty`。
@@ -1574,6 +1601,9 @@
 - 预估工作量：S–M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`ui-document-studio` 交付物合并改为按规范身份建索引并单独维护路径别名，同拼写不同身份不再合并；缺身份的旧记录仅在路径对应唯一行时回退，补身份冲突与旧日志回归。
+
 
 ## F-DOC-037 Web 打印回退把成品 HTML 写入同源弹窗，成品脚本获得应用源权限
 
@@ -1603,6 +1633,9 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`PreviewPane` 的 HTML iframe 改用注入的 `documentStaticHtml` 净化器输出 `srcDoc`（与打印共用），移除脚本、事件属性、表单与外链资源并加 CSP；补 sanitize 注入回归。
+
+
 ## F-DOC-039 核验新鲜度以控制台首次读到的版本为基线，重开后放过漂移且重新核验后仍报陈旧
 
 - 位置：`packages/client/ui-document-studio/src/client/StudioView.tsx` 的 `baselines` 与 freshness effect；`document-deliverables.ts` 的 `checks` 只记录检查结论和身份，没有记录被检查的字节版本；`reviseDraft` 又直接使用可能已陈旧的 `file.checks`。
@@ -1615,6 +1648,9 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`document_deliver` 在读取核验字节时记录 Host `version` 到检查报告与 presentation metadata，Studio 每次产物列表变化重新 stat 并与记录版本比较：缺版本/stat 失败显示“无法确认当前字节”，版本不同显示变更，新结论重置状态，陈旧或未确认时禁用修订草稿；快照归一化 `{{fileVersion}}`，补重开/外部改写/改回/同挂载重核验/缺版本/禁用修订测试。
+
 
 ## F-DOC-040 预览与探测清理只丢弃晚到结果，远程读取本身从不取消
 
@@ -8904,6 +8940,9 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；扩展免责声明类别映射覆盖 `legal_opinion`、`case_analysis`、`contract_review`、`prior_art`、`generated_content` 及连字符变体；选择顺序为归一化直接键→类别映射→`<domain>_analysis`→通用 `generated_content`；解析器拒绝不可达免责声明键，补随包 legal/prior-art/generic 与自定义 domain 回退回归。
+
+
 ## F-DOC-062 DOCX ATX 标题不剥离可选闭合井号序列，`# Title #` 在 Word 中保留井号且与 HTML 不一致
 
 - 位置：`packages/document/docx-kit/src/markdown.ts` 的 `parseHeading`：数出开头 `#` run 后直接 `rest.trim()` 作为标题文本，不识别 CommonMark 允许的闭合 `#` 序列；HTML renderer 使用 Marked，会按标准剥离。F-PAT444 是缩进标题，本项是合法 ATX 闭合序列。
@@ -9427,6 +9466,9 @@
 - 预估工作量：XS。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-doc-remaining`（PR #1352）；`patent-deadline` 工作日历解析拒绝未知顶层/年份字段与显式 `null` 的 holiday/workday 列表并带路径报错，省略仍为空集；补拼写错误与 null 回归。
+
 
 ## F-DOC-098 ZIP 读取忽略通用用途加密标志，标记为加密的 STORE/DEFLATE 条目仍作为明文成功返回
 

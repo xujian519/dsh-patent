@@ -575,3 +575,25 @@ describe('rich controller close protection and reload', () => {
     expect(await h.controller.save(TAB_A)).toEqual({ kind: 'no-document' })
   })
 })
+
+it('reads live Rich limits on every serialized revision', () => {
+  let limits = { maxBytes: 1000, maxOverrideBytes: 2000 }
+  const instance = createRichStore().create()
+  const controller = new RichController({
+    actions: instance.actions, write: vi.fn(), stat: vi.fn(), limits: () => limits, debounceMs: 1000,
+  })
+  const opened = open(controller, TAB_A, '# Title\n\nbody\n')
+  const bytes = ownBytes(encoder.encode('# Title\n\nchanged\n'))
+  const serialize = vi.fn((_input: { limits: { maxBytes: number; maxOverrideBytes: number } }) => ({
+    ok: true as const, bytes, canonical: opened.baseCanonical,
+  }))
+  controller.attachBridge(TAB_A, { adoptBytes: vi.fn(), setRefreshHeld: vi.fn(), reloadDocument: vi.fn() })
+  controller.registerSerializer(TAB_A, { serialize } satisfies RichSerializer)
+  controller.editStarted(TAB_A)
+  expect(controller.flushSerialization(TAB_A)).toBe(true)
+  expect(serialize.mock.calls[0]?.[0].limits).toEqual(limits)
+  limits = { maxBytes: 300, maxOverrideBytes: 400 }
+  controller.editStarted(TAB_A)
+  expect(controller.flushSerialization(TAB_A)).toBe(true)
+  expect(serialize.mock.calls[1]?.[0].limits).toEqual(limits)
+})

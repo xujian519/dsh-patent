@@ -489,6 +489,14 @@ describe('checkDocumentText', () => {
     expect(checkDocumentText(filled).filter(finding => finding.check === 'placeholder' && finding.level === 'block')).toEqual([])
   })
 
+  it('blocks long, multiline, and brace-containing residual placeholders', () => {
+    const long = `{{${'a'.repeat(200)}}}`
+    const findings = checkDocumentText(`# 报告\n\n${long}\n\n{{\n客户\n}}\n\n{{a}b}}\n`)
+      .filter(finding => finding.check === 'placeholder')
+    expect(findings.map(finding => finding.level)).toEqual(['block', 'block', 'block'])
+    expect(findings[0]?.detail).toContain(long)
+  })
+
   it('every placeholder the gate blocks is one a variable removes (cross-package)', () => {
     // 门禁判 block 的串必须落在"可用变量修复"的集合里，否则调用方既过不了门禁、也无从修。
     const root = templatesDirectory()

@@ -115,8 +115,20 @@ describe('disclaimerFor', () => {
   })
 
   it('returns the empty string when neither applies', () => {
-    const chat = styleOf({ disclaimers: new Map([['generated_content', '仅供参考']]) })
+    const chat = styleOf({ disclaimers: new Map([['legal_opinion', '法律提示']]) })
     expect(disclaimerFor(chat, 'claims')).toBe('')
+  })
+
+  it('matches normalized category keys directly and falls back to generated_content', () => {
+    const legal = styleOf({ disclaimers: new Map([['legal_opinion', '法律提示'], ['case_analysis', '判例提示']]) }, 'legal-standard', 'legal')
+    expect(disclaimerFor(legal, 'legal-opinion')).toBe('法律提示')
+    expect(disclaimerFor(legal, 'LEGAL_OPINION')).toBe('法律提示')
+    expect(disclaimerFor(legal, 'case-analysis')).toBe('判例提示')
+    const patent = styleOf({ disclaimers: new Map([['prior_art', '检索提示'], ['patent_analysis', '分析提示']]) }, 'patent-standard', 'patent')
+    expect(disclaimerFor(patent, 'prior-art')).toBe('检索提示')
+    const assistant = styleOf({ disclaimers: new Map([['generated_content', '仅供参考']]) }, 'assistant-neutral', 'assistant')
+    expect(disclaimerFor(assistant, 'specification')).toBe('仅供参考')
+    expect(disclaimerFor(assistant, 'generated-content')).toBe('仅供参考')
   })
 
   it('prefers the domain fallback over an empty category entry', () => {

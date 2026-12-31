@@ -6,8 +6,8 @@
  * is created and the result carries no `path`/`bytes`.
  */
 
-import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -134,6 +134,27 @@ describe('render_doc_template output_path', () => {
     expect(value.content).toBeUndefined()
     expect(value.markdown).toBeUndefined()
     expect(textOf(result)).not.toContain('base64 characters')
+  })
+
+  it('resolves output_path against the live working directory rather than the session header', async () => {
+    const root = await tempWorkspace()
+    const header = join(root, 'header')
+    const live = join(root, 'live')
+    await mkdir(header)
+    await mkdir(live)
+    const ctx = await mounted(root)
+    const ensure = vi.fn(async () => live)
+    ctx.provide('workingDirectory', { ensure } as never)
+    const value = await renderWithCwd(ctx, {
+      template: 'method-claim',
+      variables: variablesFor('method-claim'),
+      format: 'markdown',
+      output_path: 'out/report.md',
+    }, header)
+    expect(ensure).toHaveBeenCalled()
+    expect(value.path).toBe(await realpath(join(live, 'out', 'report.md')))
+    await expect(readFile(join(live, 'out', 'report.md'), 'utf8')).resolves.toContain('权利要求书')
+    await expect(stat(join(header, 'out', 'report.md'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('writes a text format as UTF-8', async () => {

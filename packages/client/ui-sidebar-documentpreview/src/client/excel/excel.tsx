@@ -18,7 +18,25 @@ const scopedStyles = `@scope ([data-excel-preview]) { ${fortuneCss} }`
  * @param props - Complete workbook bytes, limits, and locale.
  * @returns An isolated spreadsheet surface with cancellable loading.
  */
-export function ExcelBody({ content, format, limits, t, loading }: LoadedExcelBodyProps): ReactNode {
+export function ExcelBody(props: LoadedExcelBodyProps): ReactNode {
+  const { useExcelConfig } = props
+  return useExcelConfig === undefined
+    ? <ExcelBodyContent {...props} />
+    : <LiveExcelBody {...props} useExcelConfig={useExcelConfig} />
+}
+
+type LiveExcelBodyProps = Omit<LoadedExcelBodyProps, 'useExcelConfig'> & {
+  readonly useExcelConfig: NonNullable<LoadedExcelBodyProps['useExcelConfig']>
+}
+
+function LiveExcelBody({ useExcelConfig, ...props }: LiveExcelBodyProps): ReactNode {
+  const liveLimits = useExcelConfig(value => value)
+  return <ExcelBodyContent {...props} limits={liveLimits} />
+}
+
+function ExcelBodyContent({
+  content, format, limits, t, loading,
+}: Omit<LoadedExcelBodyProps, 'useExcelConfig'>): ReactNode {
   const data = content.kind === 'bytes' ? content.data : undefined
   const [state, setState] = useState<State>()
   const [attempt, setAttempt] = useState(0)

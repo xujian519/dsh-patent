@@ -53,7 +53,7 @@ export interface VibeOfficePreviewLimits {
   timeoutMs: number
 }
 
-/** Preview limits; the browser receives each object through its synced Config and reads it once when the plugin activates. */
+/** Preview limits; Office, Excel, and Rich read their synced Config live, while Markdown and VibeOffice read it on activation. */
 export interface DocumentPreviewConfig {
   /** Transient Office conversion reuse within one Client connection. */
   office: Volatile<OfficeLimits>

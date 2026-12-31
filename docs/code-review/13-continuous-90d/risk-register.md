@@ -15,15 +15,15 @@
 | 7 | F-PAT-165 | PAT-G | Medium | 专利工具与工作台接受空白审批密钥，部分直接读取路径还会在无密钥时信任签发方 | 待批准 |
 | 8 | F-PAT-166 | PAT-H | Medium | 共享兼容案件的操作编号未包含案件身份，相同 requestId 可跨案触发全局操作冲突 | 待批准 |
 | 9 | F-PAT-167 | PAT-I | Medium | 权利要求中的畸形或过宽引用被解析为空，整项被误分类为独立权利要求 | 待批准 |
-| 10 | F-DOC-023 | DOC-A | Medium | 超过 80 字符或含花括号/换行的变量名与 `{{…}}` 同时逃过模板替换、残留报告与交付门禁 | 待批准 |
-| 11 | F-DOC-024 | DOC-C | Medium | 会话释放与输出保存并发时，释放可先结束并留下该会话的转换文件 | 待批准 |
+| 10 | F-DOC-023 | DOC-A | Medium | 超过 80 字符或含花括号/换行的变量名与 `{{…}}` 同时逃过模板替换、残留报告与交付门禁 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
+| 11 | F-DOC-024 | DOC-C | Medium | 会话释放与输出保存并发时，释放可先结束并留下该会话的转换文件 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 12 | F-PAT-168 | PAT-J | Medium | 编辑中的正文暂存重命名候选并采纳后，恢复稿被清除，未提交修改静默丢失 | 待批准 |
-| 13 | F-DOC-021 | B3 | Medium | volatile 资源上限不作用于既有 Office、Excel、Rich 会话 | 待批准，需确认现有会话生效时机 |
+| 13 | F-DOC-021 | B3 | Medium | volatile 资源上限不作用于既有 Office、Excel、Rich 会话 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 14 | F-LEG-017 | LEG-B | Medium | 负权重、`NaN`、无穷或未归一化总和导致反向、恒值或非有限综合分 | 已修复（PR #1304） |
 | 15 | F-LEG-020 | LK-A | Medium | 效力过滤把 `limit=1` 变成逐行 SQL 分页，实测 5,000 条失效前缀约 1.05 秒 | 已修复（PR #1304） |
 | 16 | F-PAT-159 | PAT-A | Medium | PFIE 空白特征被当成有效 Solution，问题/认知缺方案的违规被漏报 | 待批准 |
 | 17 | F-LEG-023 | LK-C | Medium | 指导案例多词查询在 SQLite 为空、在内存命中 | 已修复（PR #1304） |
-| 18 | F-DOC-019、F-DOC-020 | B2 | Low–Medium | 浏览器可执行的 legacy 脚本未打包；嵌套或缩进代码示例被 Rich 门禁误拒绝 | 待批准 |
+| 18 | F-DOC-019、F-DOC-020 | B2 | Low–Medium | 浏览器可执行的 legacy 脚本未打包；嵌套或缩进代码示例被 Rich 门禁误拒绝 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 19 | F-LEG-021、F-LEG-022 | LK-B | Medium | 工具对精确过滤和相关度方向说明错误；非法日期缺少稳定错误码 | 已修复（PR #1304） |
 | 20 | F-LEG-016 | LEG-A | Medium | 物证缺失已说明原因时，评分承认说明但规则发现声称未说明 | 已修复（PR #1304） |
 | 21 | F-DOC-007 | B1 | Medium | Office 成功路径删掉监听清理仍可能不被测试发现 | 待批准，纯测试 |
@@ -103,21 +103,21 @@
 | 95 | F-PAT-229 | PAT-BT | High | URL 守卫解析 DNS 后按主机名二次 fetch，存在 DNS 重绑定到私网窗口 | 已修复（PR #1295） |
 | 96 | F-PAT-230 | PAT-BU | High | 浏览器兜底直接打开记录页，未经过 URL 私网守卫，子资源也可进入内网 | 已修复（PR #1295） |
 | 97 | F-PAT-231 | PAT-BV | Medium | 文献元数据响应无上限完整读入内存，500 条 LRU 也没有总字节预算 | 待批准 |
-| 98 | F-DOC-026 | B4 | Medium | 样式资产未知字段与 sections:null 被静默忽略，拼写错误可让反模式等规则整体消失 | 待批准 |
+| 98 | F-DOC-026 | B4 | Medium | 样式资产未知字段与 sections:null 被静默忽略，拼写错误可让反模式等规则整体消失 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 99 | F-DOC-027 | B5 | Low | 样式 YAML 语法错误抛第三方 YAMLParseError，绕过公开 DocumentStyleError | 待批准 |
-| 100 | F-DOC-028 | B6 | Medium | XML 扫描器接受未加引号属性和非法字符引用，损坏 DOCX 不报 malformed 并可产生非法 Unicode | 待批准 |
+| 100 | F-DOC-028 | B6 | Medium | XML 扫描器接受未加引号属性和非法字符引用，损坏 DOCX 不报 malformed 并可产生非法 Unicode | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 101 | F-DOC-029 | B7 | Low | ZIP 反向搜索接受注释内伪 EOCD 签名，合法带注释归档被误判为过大或损坏 | 待批准 |
-| 102 | F-DOC-030 | B8 | Medium | document_deliver 用原始 Session header 解析相对路径，切换工作目录后会登记旧目录或同名错误文件 | 待批准 |
+| 102 | F-DOC-030 | B8 | Medium | document_deliver 用原始 Session header 解析相对路径，切换工作目录后会登记旧目录或同名错误文件 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 103 | F-DOC-031 | B9 | Low | broken_anchor 把注释/代码示例当真实链接，注释伪 id 可遮住真实断链且单引号 href 漏检 | 待批准 |
 | 104 | F-DOC-032 | B10 | Low | 字数预算按 UTF-16 单元计数，emoji 等补充平面字符被报告为两字 | 待批准 |
 | 105 | F-DOC-033 | B11 | Low | HTML 链接清洗允许斜杠加反斜线的协议相对地址，浏览器解析为外部站点 | 待批准 |
 | 106 | F-DOC-034 | B12 | Low | front matter 把三横线前缀的非分隔行当结束，后续 YAML 内容静默变成正文 | 待批准 |
-| 107 | F-DOC-035 | B13 | Medium | 模板 front matter 忽略未知字段，拼错 style/required 会关闭样式免责声明和必填校验 | 待批准 |
+| 107 | F-DOC-035 | B13 | Medium | 模板 front matter 忽略未知字段，拼错 style/required 会关闭样式免责声明和必填校验 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 108 | F-PAT-232 | PAT-BW | Medium | Teams 视图把历史加载失败显示成“暂无团队记录”，且无页内重试入口 | 待批准 |
-| 109 | F-DOC-036 | B14 | Medium | 规范身份冲突时仍按相对拼写合并，同名不同文件从交付物列表消失并折叠元数据 | 待批准 |
+| 109 | F-DOC-036 | B14 | Medium | 规范身份冲突时仍按相对拼写合并，同名不同文件从交付物列表消失并折叠元数据 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 110 | F-DOC-037 | B15 | High | Web 打印把成品 HTML 写入同源弹窗，成品脚本获得应用源权限 | 已修复（PR #1295） |
-| 111 | F-DOC-038 | B16 | Medium | 空 sandbox HTML 预览仍自动请求外网和本机地址 | 待批准 |
-| 112 | F-DOC-039 | B17 | Medium | 核验新鲜度以首次观察为基线，重开后可能把漂移文件显示为通过，重新核验后又持续报陈旧 | 待批准 |
+| 111 | F-DOC-038 | B16 | Medium | 空 sandbox HTML 预览仍自动请求外网和本机地址 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
+| 112 | F-DOC-039 | B17 | Medium | 核验新鲜度以首次观察为基线，重开后可能把漂移文件显示为通过，重新核验后又持续报陈旧 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 113 | F-DOC-040 | B18 | Low | 预览和探测只忽略晚到结果，远程读取与扫描从不取消 | 待批准 |
 | 114 | F-DOC-041 | B19 | Low | 小节选择器把注释和脚本示例中的 section 当真实小节 | 待批准 |
 | 115 | F-DOC-042 | B20 | Low | 英文小节引用硬编码中文全角括号 | 待批准 |
@@ -665,7 +665,7 @@
 | 657 | F-DOC-059 | PAT-WO | Low | DOCX 粗体解析不递归识别内部单反引号代码，粗体中的代码反引号原样写入 Word | 待批准 |
 | 658 | F-DOC-060 | PAT-WP | Low | DOCX 单反引号代码未做 CommonMark 首尾空格归一，比 HTML 多保留空格 | 待批准 |
 | 659 | F-LEG-063 | PAT-WQ | Low | 法律证据规则把纯空白 id/description 当有效规则，critical finding 携带不可对应规则的空白编号 | 已修复（PR #1304） |
-| 660 | F-DOC-061 | PAT-WR | Medium | 法律与现有技术免责声明键不在选择映射内，legal-standard 全部渲染类别返回空免责声明 | 待批准 |
+| 660 | F-DOC-061 | PAT-WR | Medium | 法律与现有技术免责声明键不在选择映射内，legal-standard 全部渲染类别返回空免责声明 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 661 | F-DOC-062 | PAT-WS | Low | DOCX ATX 标题不剥离可选闭合井号序列，# Title # 在 Word 中保留井号且与 HTML 不一致 | 待批准 |
 | 662 | F-DOC-063 | PAT-WT | Low | DOCX ATX 标题只接受普通空格分隔，合法 tab 分隔的 #\tTitle 被降为含井号普通段落 | 待批准 |
 | 663 | F-DOC-064 | PAT-WU | Low | OfficeKit convertTo/recalculate 在 OutputStore 持久化期间忽略中止，已取消调用仍落盘并成功返回路径 | 待批准 |
@@ -701,7 +701,7 @@
 | 693 | F-DOC-093 | PAT-XY | Low | OfficeKit renderPng 的图片路径约束可被祖先符号链接或外部硬链接绕过，读取 scratch 外 PNG | 待批准 |
 | 694 | F-DOC-094 | PAT-XZ | Low | parseTemplate 对正文执行全面 trim，首行缩进代码被截掉缩进并变成标题 | 待批准 |
 | 695 | F-DOC-095 | PAT-YA | Low | 专利工作日历用宽松 UTF-8 读取，损坏字节静默污染 source 出处后仍成功加载 | 待批准 |
-| 696 | F-DOC-096 | PAT-YB | Medium | 工作日历资产静默忽略 holiday/workday 等未知键，拼写错误会把节假日与调休日全部反转 | 待批准 |
+| 696 | F-DOC-096 | PAT-YB | Medium | 工作日历资产静默忽略 holiday/workday 等未知键，拼写错误会把节假日与调休日全部反转 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 697 | F-LEG-065 | PAT-YC | Medium | 法律证据规则资产静默忽略未知键，severty 拼错会把 critical 规则降为 warning 且零警告 | 已修复（PR #1304） |
 | 698 | F-LEG-066 | PAT-YD | Low | 法律证据规则把畸形 conditions 当缺席并静默过滤非字符串项及非字符串 legalBasis | 已修复（PR #1304） |
 | 699 | F-PAT-728 | PAT-YE | Low | 费用 applyPercent 用 Math.round 实现 half-up，负数半分向零偏置造成正负金额相差一分 | 待批准 |

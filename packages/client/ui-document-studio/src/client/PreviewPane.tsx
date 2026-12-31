@@ -47,6 +47,8 @@ export interface PreviewPaneProps {
   readonly openInSidebar: (path: string) => boolean
   /** Append text to the session's composer draft without sending it. */
   readonly insertDraft: (text: string) => boolean
+  /** Prepare one complete HTML document as an inert static preview. */
+  readonly sanitizeHtml: (content: string) => string
   /** The file's live metadata and resource subscription. */
   readonly useResource: UseResource
   /** Studio dictionaries. */
@@ -257,12 +259,13 @@ function Handoff({ path, canOpenInSidebar, openInSidebar, t }: {
 }
 
 /** The rendered body for one read state. */
-function PreviewBody({ path, state, labels, canOpenInSidebar, openInSidebar, t }: {
+function PreviewBody({ path, state, labels, canOpenInSidebar, openInSidebar, sanitizeHtml, t }: {
   path: string
   state: PreviewDocument
   labels: MarkdownLabels
   canOpenInSidebar: boolean
   openInSidebar: (path: string) => boolean
+  sanitizeHtml: (content: string) => string
   t: Translate<DocumentStudioKey>
 }): ReactNode {
   const handoff = (
@@ -297,7 +300,7 @@ function PreviewBody({ path, state, labels, canOpenInSidebar, openInSidebar, t }
     )
   }
   if (isHtmlPath(path)) {
-    return <iframe className={css.frame} title={pathBasename(path)} sandbox="" srcDoc={current.text} />
+    return <iframe className={css.frame} title={pathBasename(path)} sandbox="" srcDoc={sanitizeHtml(current.text)} />
   }
   if (isMarkdownPath(path)) {
     return (
@@ -380,7 +383,7 @@ function SectionPicker({ path, sections, insertDraft, t }: {
  * @returns the preview body.
  */
 export function PreviewPane(props: PreviewPaneProps): ReactNode {
-  const { path, autoRefresh, canOpenInSidebar, openInSidebar, insertDraft, t } = props
+  const { path, autoRefresh, canOpenInSidebar, openInSidebar, insertDraft, sanitizeHtml, t } = props
   const state = usePreviewDocument(props)
   const labels = useMemo<MarkdownLabels>(() => ({
     code: {
@@ -412,6 +415,7 @@ export function PreviewPane(props: PreviewPaneProps): ReactNode {
         labels={labels}
         canOpenInSidebar={canOpenInSidebar}
         openInSidebar={openInSidebar}
+        sanitizeHtml={sanitizeHtml}
         t={t}
       />
       {sections.length > 0 && state.current !== null && (

@@ -4,6 +4,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SyncedConfigRef } from '@deepseek-ai/dsh-client-config/types'
+import type { HostObservable, InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '../index.ts'
 import type { DocumentPreviewDefinition } from '../contract/registry.ts'
 import { RICH_MARKDOWN_BODY_ID } from '../contract/ids.ts'
@@ -24,11 +25,19 @@ export interface RichRegistrationConfig {
 }
 
 /** Shared face injected into the lazy body and the banner. */
-export interface RichInjected {
+export interface RichInjectedFace {
   /** Session-scoped controller owning per-tab queues and runtime state. */
   readonly controller: RichController
-  /** Configured soft and hard size limits. */
+  /** Configured soft and hard size limits resolved at injection time, used until a live hook arrives. */
   readonly limits: RichSizeLimits
+  /** Live synced limits source for mounted views. */
+  readonly hooks: { readonly richConfig: HostObservable<RichSizeLimits | undefined> }
+}
+
+/** Component-side face of the Rich Markdown body and banner. */
+export interface RichInjected extends Omit<RichInjectedFace, 'hooks'> {
+  /** Live synced limits selector provided by the slot adapter. */
+  readonly useRichConfig?: InjectFace<RichInjectedFace>['useRichConfig']
 }
 
 /**
@@ -64,6 +73,19 @@ export function apply(ctx: Context, config: RichRegistrationConfig = {}): void {
       ? { maxBytes: RICH_MARKDOWN_DEFAULTS.maxBytes, maxOverrideBytes: RICH_MARKDOWN_DEFAULTS.maxOverrideBytes }
       : { maxBytes: configured.maxBytes, maxOverrideBytes: configured.maxOverrideBytes }
   }
+  let cachedRaw: RichMarkdownLimits | undefined
+  let cachedLimits: RichSizeLimits | undefined
+  const limitsSource: HostObservable<RichSizeLimits | undefined> = {
+    getSnapshot: (): RichSizeLimits | undefined => {
+      const raw = config.richMarkdown?.get()
+      if (raw !== cachedRaw) {
+        cachedRaw = raw
+        cachedLimits = raw === undefined ? undefined : { maxBytes: raw.maxBytes, maxOverrideBytes: raw.maxOverrideBytes }
+      }
+      return cachedLimits
+    },
+    subscribe: (listener: () => void): (() => void) => config.richMarkdown?.subscribe(listener) ?? (() => {}),
+  }
   const controllerFor = (sessionId: SessionId, actions: BoundActions<RichStore>): RichController => {
     let controller = controllers.get(sessionId)
     if (controller === undefined) {
@@ -71,7 +93,7 @@ export function apply(ctx: Context, config: RichRegistrationConfig = {}): void {
         actions,
         write: createWriteBytes(ctx.remote),
         stat: (file, signal) => ctx.remote.workspaceFiles.stat(file.sessionId, locationOf(file), signal),
-        limits: limits(),
+        limits,
       })
       controllers.set(sessionId, controller)
     }
@@ -83,14 +105,14 @@ export function apply(ctx: Context, config: RichRegistrationConfig = {}): void {
   }, 'ui-sidebar-documentpreview: rich controllers')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register({
     name: 'sidebar.right.tab.document', key: RICH_MARKDOWN_BODY_ID, locale: 'sidebarRichMarkdown', store: richStore,
-    inject: (sessionId: SessionId, actions: BoundActions<RichStore>): RichInjected => ({
-      controller: controllerFor(sessionId, actions), limits: limits(),
+    inject: (sessionId: SessionId, actions: BoundActions<RichStore>): RichInjectedFace => ({
+      controller: controllerFor(sessionId, actions), limits: limits(), hooks: { richConfig: limitsSource },
     }),
   }, LazyRichBody)), 'ui-sidebar-documentpreview: rich body')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document.banner', () => ctx.slots.register({
     name: 'sidebar.right.tab.document.banner', id: 'rich-markdown', order: 10, locale: 'sidebarRichMarkdown', store: richStore,
-    inject: (sessionId: SessionId, actions: BoundActions<RichStore>): RichInjected => ({
-      controller: controllerFor(sessionId, actions), limits: limits(),
+    inject: (sessionId: SessionId, actions: BoundActions<RichStore>): RichInjectedFace => ({
+      controller: controllerFor(sessionId, actions), limits: limits(), hooks: { richConfig: limitsSource },
     }),
   }, Banner)), 'ui-sidebar-documentpreview: rich banner')
   ctx.effect(() => ctx.sidebarRight.registerCloseHandler(TEXTPREVIEW_KIND, (sessionId, tab) => {

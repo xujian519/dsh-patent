@@ -24,6 +24,14 @@ export type ReadOfficeBytes = (file: SessionFile, signal: AbortSignal, priority:
 /** Authorize one Office source and report its current identity and version. */
 export type StatOfficeSource = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<WorkspaceFileStat>>
 
+/** Capacity fields the Office preview cache reads on every admission and retention. */
+export interface OfficeCacheLimits {
+  readonly maxCachedEntries: number
+  readonly maxCachedBytes: number
+  readonly maxPending: number
+  readonly maxReaders: number
+}
+
 type Result = Awaited<ReturnType<ReadOfficeDocument>>
 type Success = Extract<Result, { ok: true }>
 interface Pending {
@@ -49,18 +57,28 @@ export class OfficePreviewCache {
   /**
    * @param stat - authorized source metadata lookup.
    * @param convert - Host render Remote returning a PDF Blob shared by callers.
-   * @param maxEntries - maximum completed results retained.
-   * @param maxBytes - maximum total PDF bytes.
-   * @param maxPending - maximum unsettled Host conversion requests, including cancellation teardown.
-   * @param maxReaders - maximum readers, including metadata lookups.
+   * @param limits - capacity limits, or a getter reading the current synced limits.
    * @param generation - current Host renderer generation, checked before cached reuse.
    * @param busy - localized capacity failure.
    */
   constructor(private readonly stat: StatOfficeSource, private readonly convert: ReadOfficeBytes,
-    private readonly maxEntries: number, private readonly maxBytes: number,
-    private readonly maxPending: number, private readonly maxReaders: number,
+    private readonly limits: OfficeCacheLimits | (() => OfficeCacheLimits),
     private readonly currentGeneration: (signal: AbortSignal) => Promise<RemoteResult<OfficeKitGeneration>>,
     private readonly busy: () => Error) {}
+
+  private currentLimits(): OfficeCacheLimits {
+    return typeof this.limits === 'function' ? this.limits() : this.limits
+  }
+
+  /** Evict oldest entries until the retained set fits the current limits. */
+  private trimRetained(): void {
+    const limits = this.currentLimits()
+    while (this.ready.size > limits.maxCachedEntries || this.bytes > limits.maxCachedBytes) {
+      const oldest = this.ready.entries().next().value as [string, Success]
+      this.ready.delete(oldest[0])
+      this.bytes -= oldest[1].value.data.size
+    }
+  }
 
   /**
    * Share a conversion without letting one caller cancel another caller's work.
@@ -73,8 +91,10 @@ export class OfficePreviewCache {
   async read(file: SessionFile, signal: AbortSignal, priority: OfficeKitPriority = 'foreground'): Promise<Result> {
     signal.throwIfAborted()
     this.lifetime.signal.throwIfAborted()
-    const readerLimit = priority === 'background' ? this.maxReaders - 1 : this.maxReaders
-    if (this.readers >= readerLimit || (priority === 'background' && this.maxPending === 1)) throw this.busy()
+    const limits = this.currentLimits()
+    this.trimRetained()
+    const readerLimit = priority === 'background' ? limits.maxReaders - 1 : limits.maxReaders
+    if (this.readers >= readerLimit || (priority === 'background' && limits.maxPending === 1)) throw this.busy()
     this.readers++
     const operation = this.lookup(file, signal, priority)
     this.reads.add(operation)
@@ -122,7 +142,7 @@ export class OfficePreviewCache {
     const pendingKey = JSON.stringify([key, priority])
     let entry = this.pending.get(pendingKey)
     if (entry === undefined) {
-      const pendingLimit = priority === 'background' ? this.maxPending - 1 : this.maxPending
+      const pendingLimit = priority === 'background' ? this.currentLimits().maxPending - 1 : this.currentLimits().maxPending
       if (this.tasks.size >= pendingLimit) throw this.busy()
       const controller = new AbortController()
       const promise = Promise.resolve().then(() => {
@@ -185,8 +205,9 @@ export class OfficePreviewCache {
     const previous = this.ready.get(key)
     if (previous !== undefined) { this.ready.delete(key); this.bytes -= previous.value.data.size }
     const size = result.value.data.size
-    if (size > this.maxBytes) return
-    while (this.ready.size >= this.maxEntries || this.bytes + size > this.maxBytes) {
+    const limits = this.currentLimits()
+    if (size > limits.maxCachedBytes) return
+    while (this.ready.size >= limits.maxCachedEntries || this.bytes + size > limits.maxCachedBytes) {
       const oldest = this.ready.entries().next().value as [string, Success]
       this.ready.delete(oldest[0])
       this.bytes -= oldest[1].value.data.size

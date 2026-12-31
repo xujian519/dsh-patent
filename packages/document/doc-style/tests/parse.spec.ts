@@ -140,6 +140,38 @@ describe('parseStyleAsset', () => {
     expect(rejects(`${MINIMAL_STYLE}sections:\n  citation:\n    format: 3\n`)).toContain('citation.format 必须是字符串')
   })
 
+  it('rejects unknown fields at every style level with the field path', () => {
+    expect(rejects(`${MINIMAL_STYLE}unused: true\n`)).toContain('样式资产 含未知字段 unused')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  formalty:\n    formality: casual\n`)).toContain('sections 含未知字段 formalty')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  extra_section: {}\n`)).toContain('sections 含未知字段 extra_section')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  tone:\n    formalty: casual\n`)).toContain('sections.tone 含未知字段 formalty')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  voice:\n    principle: []\n`)).toContain('sections.voice 含未知字段 principle')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  anti_patterns:\n    - word: a\n      replace: b\n      severity: block\n      note: extra\n`))
+      .toContain('sections.anti_patterns[0] 含未知字段 note')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  citation:\n    style: inline\n    fmt: x\n`)).toContain('sections.citation 含未知字段 fmt')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  output_conventions:\n    confidence_labels: true\n`)).toContain('sections.output_conventions 含未知字段 confidence_labels')
+  })
+
+  it('rejects explicit null sections and section values', () => {
+    expect(rejects(`${MINIMAL_STYLE}sections: null\n`)).toContain('缺少 sections 对象')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  tone: null\n`)).toContain('sections.tone 必须是对象')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  voice: null\n`)).toContain('sections.voice 必须是对象')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  anti_patterns: null\n`)).toContain('anti_patterns 必须是数组')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  disclaimers: null\n`)).toContain('disclaimers 必须是「键: 文本」对象')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  citation: null\n`)).toContain('sections.citation 必须是对象')
+    expect(rejects(`${MINIMAL_STYLE}version: null\n`)).toContain('version 必须是字符串')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  tone:\n    formality: null\n`)).toContain('tone.formality 必须是字符串')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  voice:\n    principles: null\n`)).toContain('voice.principles 必须是字符串数组')
+    expect(rejects(`${MINIMAL_STYLE}sections:\n  output_conventions:\n    confidence_label: null\n`)).toContain('confidence_label 必须是布尔值')
+  })
+
+  it('rejects a disclaimer key no category can reach for its domain', () => {
+    expect(rejects('name: bad\ndomain: legal\nsections:\n  disclaimers:\n    legall_opinion: x\n'))
+      .toContain('sections.disclaimers.legall_opinion 对 domain "legal" 不可达')
+    expect(parseStyleAsset('name: custom\ndomain: finance\nsections:\n  disclaimers:\n    finance_analysis: x\n', 'custom.yaml')
+      .sections.disclaimers.get('finance_analysis')).toBe('x')
+  })
+
   it('validates the output conventions', () => {
     expect(rejects(`${MINIMAL_STYLE}sections:\n  output_conventions:\n    confidence_label: yes\n`))
       .toContain('confidence_label 必须是布尔值')

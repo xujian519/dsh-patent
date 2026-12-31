@@ -4,6 +4,7 @@ import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { expect, it, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionFile } from '../src/client/rpc.ts'
+import type { WorkspaceFileStat } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { ReadOfficeDocument } from '../src/client/office/cache.ts'
 import { OfficePreviewCache } from '../src/client/office/cache.ts'
 
@@ -19,7 +20,8 @@ function harness(entries = 2, bytes = 32, pending = 8, readers = 32) {
   const stat = vi.fn().mockResolvedValue({ ok: true, value: { absolutePath: '/report.docx', version: 'v1' } })
   const convert = vi.fn<import('../src/client/office/cache.ts').ReadOfficeBytes>().mockResolvedValue(result())
   const generation = vi.fn().mockResolvedValue({ ok: true, value: ('renderer' as OfficeKitGeneration) })
-  const cache = new OfficePreviewCache(stat, convert, entries, bytes, pending, readers, generation, () => new Error('busy'))
+  const limits = { maxCachedEntries: entries, maxCachedBytes: bytes, maxPending: pending, maxReaders: readers }
+  const cache = new OfficePreviewCache(stat, convert, limits, generation, () => new Error('busy'))
   return { stat, convert, cache, generation, read: (signal = new AbortController().signal) => cache.read(file, signal) }
 }
 
@@ -444,5 +446,32 @@ it('does not alias omitted hostId with explicit hostId "local"', async () => {
     expect(h.convert).toHaveBeenCalledTimes(2)
   } finally {
     await h.cache.dispose()
+  }
+})
+
+it('reads live limits on admission and evicts retained entries when the cache shrinks', async () => {
+  let limits = { maxCachedEntries: 2, maxCachedBytes: 64, maxPending: 2, maxReaders: 1 }
+  const stat = vi.fn(async (file: SessionFile) => ({
+    ok: true as const, value: { absolutePath: `/${file.path}`, version: 'v1' } satisfies WorkspaceFileStat,
+  }))
+  const convert = vi.fn<import('../src/client/office/cache.ts').ReadOfficeBytes>(async file =>
+    result('v1', file.path, 'renderer', `/${file.path}`))
+  const cache = new OfficePreviewCache(
+    stat, convert, () => limits,
+    async () => ({ ok: true, value: 'renderer' as OfficeKitGeneration }),
+    () => new Error('busy'),
+  )
+  const signal = new AbortController().signal
+  try {
+    await cache.read({ sessionId: 's1' as SessionId, path: 'a.docx' }, signal)
+    await cache.read({ sessionId: 's1' as SessionId, path: 'b.docx' }, signal)
+    limits = { ...limits, maxReaders: 0 }
+    await expect(cache.read({ sessionId: 's1' as SessionId, path: 'c.docx' }, signal)).rejects.toThrow('busy')
+    limits = { ...limits, maxReaders: 1, maxCachedEntries: 1 }
+    await cache.read({ sessionId: 's1' as SessionId, path: 'c.docx' }, signal)
+    await cache.read({ sessionId: 's1' as SessionId, path: 'a.docx' }, signal)
+    expect(convert).toHaveBeenCalledTimes(4)
+  } finally {
+    await cache.dispose()
   }
 })

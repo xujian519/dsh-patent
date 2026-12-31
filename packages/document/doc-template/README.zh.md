@@ -45,7 +45,7 @@ front-matter 字段如下，读取自上游模板约定：
 | `formats` | 支持的渲染格式；缺省表示仅 Markdown。 |
 | `vars` | 变量定义，每项含 `name`、`type`、`required`、`default`、`description`。 |
 
-变量的 `type` 取值是 `string`、`multiline`、`number`、`bool` 之一；未声明类型即单行字符串。`language` 是本批相对上游唯一新增的字段，`formats` 则在上游依赖隐式「仅 Markdown」默认值的地方被显式写出。上游的组合与历史字段（`extends`、`shared_vars`、`changelog`）未保留：没有消费方组合或投影模板（见开发备注）。
+变量的 `type` 取值是 `string`、`multiline`、`number`、`bool` 之一；未声明类型即单行字符串。`language` 是本批相对上游唯一新增的字段，`formats` 则在上游依赖隐式「仅 Markdown」默认值的地方被显式写出。上游的组合与历史字段（`extends`、`shared_vars`、`changelog`）只被接受并忽略：没有消费方组合或投影模板（见开发备注）。其他任何未知的顶层字段或 `vars` 条目字段都会让加载失败，变量名包含花括号或换行同样如此。
 
 <a id="list_doc_templates-tool"></a>
 ## list_doc_templates 工具
@@ -55,7 +55,7 @@ front-matter 字段如下，读取自上游模板约定：
 <a id="render_doc_template-tool"></a>
 ## render_doc_template 工具
 
-`render_doc_template` 解析一个模板的变量并渲染它。结果包含建议文件名、内容类型、编码方式、残余占位符与校验警告。`format` 默认 Markdown，且必须是该模板声明的格式之一；`title`、`author`、`date`、`filename` 可覆盖模板自带的值；`output_path` 把渲染结果经会话文件系统写盘——UTF-8 文本走 `writeText`、DOCX 包走 `writeBytes`——并回报写入路径与字节数，不再重复文档正文。不传 `output_path` 的内联渲染在 `content` 返回文档、在 `markdown` 返回解析后的 Markdown 正文；DOCX 渲染必须传 `output_path`，包内容不会进入结果。
+`render_doc_template` 解析一个模板的变量并渲染它。结果包含建议文件名、内容类型、编码方式、残余占位符与校验警告。`format` 默认 Markdown，且必须是该模板声明的格式之一；`title`、`author`、`date`、`filename` 可覆盖模板自带的值；`output_path` 把渲染结果经会话文件系统写盘——UTF-8 文本走 `writeText`、DOCX 包走 `writeBytes`——并回报写入路径与字节数，不再重复文档正文。相对 `output_path` 按调用会话的实时工作目录解析（经 `workingDirectory.ensure`），只有未挂载该服务时才回退到 Session header 的 cwd。不传 `output_path` 的内联渲染在 `content` 返回文档、在 `markdown` 返回解析后的 Markdown 正文；DOCX 渲染必须传 `output_path`，包内容不会进入结果。
 
 以下情形直接报错，而不是返回一份降级文档：未知模板、未知样式名、模板不支持的格式、变量值不是字符串、缺少必填变量。类型不匹配与未填充的占位符不算失败：它们分别以警告和残余占位符的形式报告，因为调用方可能仍需要这份部分填充的文档。
 
@@ -67,7 +67,7 @@ front-matter 字段如下，读取自上游模板约定：
 - `VarSchema.validate` 先报必填变量缺失再报类型，因为不存在的值没有类型；值不是数值或不是 `true`/`false` 时报 `invalid_type`。
 - `VarSchema.applyDefaults` 把变量复制到无原型映射并填入声明的默认值；空的默认值视为没有默认值。
 - `substitutePlaceholders` 只替换它拿到自身属性值的占位符，因此没有值的占位符（包括以原型成员命名的占位符）会留在正文里。
-- 返回的 `residual` 按首次出现顺序列出仍然存在的每一个 `{{name}}` 占位符（含中文名与带内部空格的名字，按 trim 后的名字去重），`warnings` 按声明顺序列出校验问题。
+- 返回的 `residual` 按首次出现顺序列出仍然存在的每一个 `{{name}}` 占位符（含中文名、带内部空格、超长、含花括号与跨行的名字，按 trim 后的名字去重），`warnings` 按声明顺序列出校验问题。
 
 上游把这两个列表交回调用方就结束了。本包保留该流水线，并在其上补一个判断：渲染路径把 `missing_required` 警告升级为错误，因为缺少必填变量的文档不该被当作交付件。残余占位符列表是确定性文档门禁唯一可依据的证据，因此每次渲染成功都会返回它。
 

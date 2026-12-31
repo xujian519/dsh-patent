@@ -633,3 +633,30 @@ function renderBodyProps(
     t,
   }
 }
+
+it('re-evaluates the open size gate when the injected limits change without remounting', async () => {
+  const h = renderBody({ source: '# Title\n\nbody that is long enough\n', limits: { maxBytes: 600 * 1024, maxOverrideBytes: 1024 * 1024 } })
+  try {
+    await waitFor(() => { expect(h.container.querySelector('.ProseMirror')).not.toBeNull() })
+    h.rerender(<BodyView {...h.props} limits={{ maxBytes: 4, maxOverrideBytes: 1000 }} />)
+    await waitFor(() => { expect(h.container.querySelector('[data-rich-gate="soft-size"]')).not.toBeNull() })
+  } finally {
+    h.unmount()
+  }
+})
+
+it('applies live rich config from the slot hook and falls back to injected limits when absent', async () => {
+  const hookFor = (value: { maxBytes: number; maxOverrideBytes: number } | undefined): NonNullable<RichBodyProps['useRichConfig']> =>
+    selector => selector(value)
+  const high = { maxBytes: 600 * 1024, maxOverrideBytes: 1024 * 1024 }
+  const h = renderBody({ source: '# Title\n\nbody that is long enough\n', limits: high })
+  try {
+    await waitFor(() => { expect(h.container.querySelector('.ProseMirror')).not.toBeNull() })
+    h.rerender(<BodyView {...h.props} limits={high} useRichConfig={hookFor(undefined)} />)
+    await waitFor(() => { expect(h.container.querySelector('.ProseMirror')).not.toBeNull() })
+    h.rerender(<BodyView {...h.props} limits={high} useRichConfig={hookFor({ maxBytes: 4, maxOverrideBytes: 1000 })} />)
+    await waitFor(() => { expect(h.container.querySelector('[data-rich-gate="soft-size"]')).not.toBeNull() })
+  } finally {
+    h.unmount()
+  }
+})

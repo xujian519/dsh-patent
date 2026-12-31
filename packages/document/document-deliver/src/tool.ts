@@ -41,6 +41,7 @@ import {
   READ_CAP_REASON_PREFIX,
   resolveAckIdentities,
   resolveCheckFormat,
+  resolveCallCwd,
   resolveTarget,
   resolveUnreadableReports,
 } from './registration.ts'
@@ -124,6 +125,8 @@ export interface DeliverableCheckReport {
   reason?: string
   /** The caller's declared reason for shipping an `unreadable` file, when one was required. */
   ack?: string
+  /** Host file version observed when the bytes were checked; absent on older results or when the Host returns no stat metadata. */
+  version?: string
   findings: DocumentCheckFinding[]
 }
 
@@ -274,14 +277,15 @@ function toResult(
  * @param ctx - plugin context carrying `ctx.fs`.
  * @param exec - the current tool execution (signal, agent).
  * @param paths - the registered workspace-relative paths.
+ * @param cwd - effective cwd shared by one call, or absent to resolve from the live working directory.
  * @returns the missing paths, empty when every file exists.
  */
 export async function missingDeliverableFiles(
-  ctx: Context, exec: ToolRunContext, paths: readonly string[],
+  ctx: Context, exec: ToolRunContext, paths: readonly string[], cwd?: string,
 ): Promise<string[]> {
   const missing: string[] = []
   for (const path of paths) {
-    const target = await resolveTarget(ctx, exec, path)
+    const target = await resolveTarget(ctx, exec, path, cwd)
     const info = await ctx.fs.stat(target, exec.signal)
     if (info === undefined) missing.push(path)
   }
@@ -313,13 +317,13 @@ interface UniqueDeliverables {
  * @returns the files to check and the duplicate spellings folded into them.
  */
 async function uniqueDeliverableFiles(
-  ctx: Context, exec: ToolRunContext, files: DocumentDeliverSpec['files'],
+  ctx: Context, exec: ToolRunContext, files: DocumentDeliverSpec['files'], cwd?: string,
 ): Promise<UniqueDeliverables> {
   const seen = new Set<string>()
   const unique: DocumentDeliverSpec['files'] = []
   const duplicates: string[] = []
   for (const file of files) {
-    const identity = ctx.fs.processPath(await resolveTarget(ctx, exec, file.path))
+    const identity = ctx.fs.processPath(await resolveTarget(ctx, exec, file.path, cwd))
     if (seen.has(identity)) {
       duplicates.push(file.path)
       continue
@@ -344,24 +348,27 @@ async function uniqueDeliverableFiles(
  * badge. A reason that already explains a failed read keeps both halves, in
  * that order.
  *
- * The report carries the file's canonical `identity` whatever the check
- * outcome: a consumer keys a deliverable on that value, so a format with no
- * reader needs it just as much as a checked one.
+ * The report carries the file's canonical `identity` and observed Host
+ * `version` whatever the check outcome: a consumer keys a deliverable on that
+ * identity and compares the current bytes with the checked version, so a format
+ * with no reader or a vanished stat needs the fields just as much as a checked
+ * file.
  * @param ctx - plugin context carrying `ctx.fs`.
  * @param exec - the current tool execution (signal, agent).
  * @param file - the declared path and format.
  * @param style - the style whose forbidden words are enforced.
  * @param charBudget - the declared character budget, when this file is the primary document the call declared it for.
  * @param limits - the read and tolerance budgets this deployment configured.
+ * @param cwd - effective cwd shared by one call, or absent to resolve from the live working directory.
  * @returns the check report for this file.
  */
 async function checkDeliverable(
   ctx: Context, exec: ToolRunContext, file: { path: string; format: DeliverableFormat },
-  style: DocumentStyle, charBudget: number | undefined, limits: DeliverableCheckLimits,
+  style: DocumentStyle, charBudget: number | undefined, limits: DeliverableCheckLimits, cwd?: string,
 ): Promise<DeliverableCheckReport> {
   const resolved = resolveCheckFormat(file.path, file.format)
   const format = resolved.format
-  const target = await resolveTarget(ctx, exec, file.path)
+  const target = await resolveTarget(ctx, exec, file.path, cwd)
   const base = { path: file.path, identity: ctx.fs.processPath(target), format }
   /**
    * The `reason` field of a report, omitted when there is nothing to say.
@@ -390,13 +397,16 @@ async function checkDeliverable(
   }
   try {
     if (format === 'docx') {
+      const info = await ctx.fs.stat(target, exec.signal)
+      const version = info === undefined ? undefined : String(info.version)
       const bytes = await ctx.fs.readBytes(target, exec.signal, limits.maxCheckBytes)
       const projected = extractDocxText(bytes, limits.docxReadLimits)
+      const versionField = version === undefined ? {} : { version }
       const problems = projected.problems.map(problem => problem.code).join('、')
       // An empty projection always carries at least the `no-text` problem, so
       // the joined codes are the reason.
       if (projected.text === '') {
-        return { ...base, status: 'unreadable', ...reasonField(problems), findings: [] }
+        return { ...base, ...versionField, status: 'unreadable', ...reasonField(problems), findings: [] }
       }
       // A package whose parts did not all project is reported as unreadable even
       // though the projected part was checked: a passing status would claim
@@ -411,6 +421,7 @@ async function checkDeliverable(
       })
       return {
         ...base,
+        ...versionField,
         status: problems === '' ? 'checked' : 'unreadable',
         ...problems === '' ? {} : reasonField(`DOCX 结构报告 ${problems}，投影文本可能不完整`),
         findings: checkDocumentText(projected.text, { ...options, docxHeadings }),
@@ -418,10 +429,13 @@ async function checkDeliverable(
     }
     // The text branch reads under the same cap as the DOCX branch, so an oversized
     // file is reported below instead of being read whole.
+    const info = await ctx.fs.stat(target, exec.signal)
+    const version = info === undefined ? undefined : String(info.version)
     const bytes = await ctx.fs.readBytes(target, exec.signal, limits.maxCheckBytes)
     const text = new TextDecoder().decode(bytes)
     return {
       ...base,
+      ...version === undefined ? {} : { version },
       status: 'checked',
       ...reasonField(),
       findings: checkDocumentText(text, options),
@@ -449,6 +463,7 @@ async function checkDeliverable(
  * @param spec - the validated registration.
  * @param style - the style the checks run against.
  * @param limits - the read and tolerance budgets this deployment configured.
+ * @param cwd - effective cwd shared by one call, or absent to resolve from the live working directory.
  * @returns one report per file, in declaration order.
  *
  * The files are checked one after another: every check reads the same
@@ -464,13 +479,13 @@ async function checkDeliverable(
  */
 export async function checkDeliverables(
   ctx: Context, exec: ToolRunContext, spec: DocumentDeliverSpec, style: DocumentStyle,
-  limits: DeliverableCheckLimits,
+  limits: DeliverableCheckLimits, cwd?: string,
 ): Promise<DeliverableCheckReport[]> {
   const reports: DeliverableCheckReport[] = []
   for (const [index, file] of spec.files.entries()) {
     exec.signal.throwIfAborted()
     const charBudget = index === 0 ? spec.charBudget : undefined
-    reports.push(await checkDeliverable(ctx, exec, file, style, charBudget, limits))
+    reports.push(await checkDeliverable(ctx, exec, file, style, charBudget, limits, cwd))
   }
   return reports
 }
@@ -541,6 +556,7 @@ function deliverMeta(result: DocumentDeliverResult) {
       status: report.status,
       ...report.reason === undefined ? {} : { reason: report.reason },
       ...report.ack === undefined ? {} : { ack: report.ack },
+      ...report.version === undefined ? {} : { version: report.version },
       findings: report.findings.map(finding => ({
         check: finding.check,
         level: finding.level,
@@ -661,6 +677,7 @@ const OUTPUT_SCHEMA = {
             properties: {
               path: { type: 'string', required: true },
               identity: { type: 'string' },
+              version: { type: 'string' },
               format: { type: 'string', required: true, enum: [...DELIVERABLE_FORMATS] },
               status: { type: 'string', required: true, enum: ['checked', 'unchecked', 'unreadable'] },
               reason: { type: 'string' },
@@ -740,23 +757,24 @@ export function createDocumentDeliverTool(ctx: Context, deps: DocumentDeliverDep
       exec.signal.throwIfAborted()
       const declared = parseDocumentDeliverArgs(args)
       const style = resolveStyle(deps, declared)
-      const missing = await missingDeliverableFiles(ctx, exec, declared.files.map(file => file.path))
+      const cwd = await resolveCallCwd(ctx, exec)
+      const missing = await missingDeliverableFiles(ctx, exec, declared.files.map(file => file.path), cwd)
       if (missing.length > 0) {
         throw new HarnessError(
           `document_deliver: 以下交付文件在工作区中不存在，先修复或从登记中移除: ${missing.join('、')}`,
           'deliver_files_missing',
         )
       }
-      const unique = await uniqueDeliverableFiles(ctx, exec, declared.files)
+      const unique = await uniqueDeliverableFiles(ctx, exec, declared.files, cwd)
       const spec: DocumentDeliverSpec = { ...declared, files: unique.files }
       const warnings = p0ChecklistWarnings(spec.gate.p0)
       if (unique.duplicates.length > 0) {
         warnings.push(`同一文件重复声明，按 files[] 中首次出现的拼写登记：${unique.duplicates.join('、')}`)
       }
       if (spec.briefRef !== undefined) {
-        warnings.push(...await briefReferenceWarnings(ctx, exec, spec.briefRef))
+        warnings.push(...await briefReferenceWarnings(ctx, exec, spec.briefRef, cwd))
       }
-      const checks = await checkDeliverables(ctx, exec, spec, style, limits)
+      const checks = await checkDeliverables(ctx, exec, spec, style, limits, cwd)
       const blocking = blockingLines(checks)
       if (blocking.length > 0) {
         throw new HarnessError([
@@ -764,7 +782,7 @@ export function createDocumentDeliverTool(ctx: Context, deps: DocumentDeliverDep
           ...blocking,
         ].join('\n'), 'deliver_gate_failed')
       }
-      const readable = resolveUnreadableReports(spec, checks, await resolveAckIdentities(ctx, exec, spec))
+      const readable = resolveUnreadableReports(spec, checks, await resolveAckIdentities(ctx, exec, spec, cwd))
       warnings.push(...readable.warnings)
       return toResult(spec, readable.reports, style, warnings)
     },

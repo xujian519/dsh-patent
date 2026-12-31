@@ -140,6 +140,20 @@ describe('parseTemplate', () => {
     expect(parseTemplate(asset('name: a\nformats:\n  - docx\n'), 'a.md').supportedFormats).toEqual(['docx'])
   })
 
+  it('rejects unknown top-level and variable fields while allowing ignored legacy fields', () => {
+    expect(rejects(asset('name: a\nstyle_name: patent-standard\n')).message).toContain('front-matter 含未知字段 style_name')
+    expect(rejects(asset('name: a\nvars:\n  - name: v\n    requried: true\n')).message).toContain('vars[0] 含未知字段 requried')
+    expect(parseTemplate(asset('name: a\nextends: base\nshared_vars: true\nchangelog: []\n'), 'a.md').name).toBe('a')
+  })
+
+  it('rejects variable names that the scanner cannot express and accepts long names', () => {
+    expect(rejects(asset('name: a\nvars:\n  - name: "a}b"\n')).message).toContain('不能包含花括号或换行')
+    expect(rejects(asset('name: a\nvars:\n  - name: "a\\nb"\n')).message).toContain('不能包含花括号或换行')
+    const longName = 'x'.repeat(200)
+    const parsed = parseTemplate(asset(`name: a\nvars:\n  - name: ${longName}\n`), 'a.md')
+    expect(parsed.varSchema.names()).toEqual([longName])
+  })
+
   it('validates the declared variables', () => {
     expect(rejects(asset('name: a\nvars: x\n')).message).toContain('vars 必须是变量数组')
     expect(rejects(asset('name: a\nvars:\n  - x\n')).message).toContain('vars[0] 必须是对象')

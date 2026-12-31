@@ -681,13 +681,13 @@
 | 673 | F-DOC-073 | PAT-XE | Low | DOCX 列表项后的普通续行被拆成独立段落，Word 丢失列表归属 | 待批准 |
 | 674 | F-DOC-074 | PAT-XF | Low | DOCX 把显式硬换行折叠为普通空格，反斜杠硬换行还泄漏反斜杠 | 待批准 |
 | 675 | F-DOC-075 | PAT-XG | Low | DOCX 围栏边界用 Unicode trim，全角空格和 NBSP 被误当缩进或闭合后缀 | 待批准 |
-| 676 | F-DOC-076 | PAT-XH | Medium | DOCX 文本投影递归遍历深层 XML，约 8000 层合法结构抛出原生 RangeError 而非 problems | 待批准 |
-| 677 | F-DOC-077 | PAT-XI | Medium | DOCX 文本投影同时遍历 mc:AlternateContent 的 Choice 与 Fallback，互斥正文被重复或粘连 | 待批准 |
-| 678 | F-DOC-078 | PAT-XJ | Medium | DOCX 读取器按固定 `w:` 前缀匹配元素与属性，合法默认命名空间或自定义前缀文档被判为空正文 | 待批准 |
-| 679 | F-DOC-079 | PAT-XK | Medium | DOCX 最终文本投影未处理 moveFrom、已删除行与段落标记，内容重复/残留且段边界错误 | 待批准 |
-| 680 | F-DOC-080 | PAT-XL | Medium | DOCX 文本投影静默丢弃 `w:sym` 与专用连字符，符号或连字符消失、文本粘连甚至误报 no-text | 待批准 |
-| 681 | F-DOC-081 | PAT-XM | Medium | DOCX 投影把 `w:vanish` 隐藏文本当正文，空节被掩盖且字符预算与模型可见内容失真 | 待批准 |
-| 682 | F-DOC-082 | PAT-XN | Medium | DOCX XML 部件与 ZIP UTF-8 名称用非 fatal 解码，非法或截断字节静默变成 U+FFFD 且 problems 为空 | 待批准 |
+| 676 | F-DOC-076 | PAT-XH | Medium | DOCX 文本投影递归遍历深层 XML，约 8000 层合法结构抛出原生 RangeError 而非 problems | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
+| 677 | F-DOC-077 | PAT-XI | Medium | DOCX 文本投影同时遍历 mc:AlternateContent 的 Choice 与 Fallback，互斥正文被重复或粘连 | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
+| 678 | F-DOC-078 | PAT-XJ | Medium | DOCX 读取器按固定 `w:` 前缀匹配元素与属性，合法默认命名空间或自定义前缀文档被判为空正文 | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
+| 679 | F-DOC-079 | PAT-XK | Medium | DOCX 最终文本投影未处理 moveFrom、已删除行与段落标记，内容重复/残留且段边界错误 | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
+| 680 | F-DOC-080 | PAT-XL | Medium | DOCX 文本投影静默丢弃 `w:sym` 与专用连字符，符号或连字符消失、文本粘连甚至误报 no-text | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
+| 681 | F-DOC-081 | PAT-XM | Medium | DOCX 投影把 `w:vanish` 隐藏文本当正文，空节被掩盖且字符预算与模型可见内容失真 | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
+| 682 | F-DOC-082 | PAT-XN | Medium | DOCX XML 部件与 ZIP UTF-8 名称用非 fatal 解码，非法或截断字节静默变成 U+FFFD 且 problems 为空 | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
 | 683 | F-DOC-083 | PAT-XO | Low | 交付门禁把 HTML 注释、属性和脚本中的禁用词当引用正文并产生误导性 anti_pattern 警告 | 待批准 |
 | 684 | F-DOC-084 | PAT-XP | Low | HTML 可见文本把 head/title 元数据和未实例化 template 内容计入正文预算 | 待批准 |
 | 685 | F-DOC-085 | PAT-XQ | Low | 模板 frontmatter 不接受 UTF-8 BOM，合法 BOM 模板被误报缺少 YAML 元数据 | 待批准 |
@@ -709,14 +709,14 @@
 | 701 | F-DOC-097 | PAT-YG | Low | DOCX Markdown 不解释反斜杠标点转义，Word 显示多余反斜杠且与 HTML 可见文本不同 | 待批准 |
 | 702 | F-DOC-098 | PAT-YH | Low | ZIP 读取忽略加密标志，标记为加密的 STORE/DEFLATE 条目仍作为明文成功返回 | 待批准 |
 | 703 | F-DOC-099 | PAT-YI | Low | DOCX 围栏代码每行写成独立段落再按固定空行投影，连续代码多出空行且零/一/多空行不可区分 | 待批准 |
-| 704 | F-DOC-100 | PAT-YJ | Medium | DOCX 投影只收集正文与页眉页脚，脚注、尾注正文及引用标记被静默遗漏 | 待批准 |
+| 704 | F-DOC-100 | PAT-YJ | Medium | DOCX 投影只收集正文与页眉页脚，脚注、尾注正文及引用标记被静默遗漏 | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
 | 705 | F-DOC-101 | PAT-YK | Low | DOCX 文本框内多个段落被递归 w:t 扁平拼接，并与紧邻宿主正文直接粘连 | 待批准 |
-| 706 | F-DOC-102 | PAT-YL | Medium | DOCX 文本投影不识别 Office Math 的 m:oMath/m:t，公式全部消失且纯公式段落被静默丢弃 | 待批准 |
+| 706 | F-DOC-102 | PAT-YL | Medium | DOCX 文本投影不识别 Office Math 的 m:oMath/m:t，公式全部消失且纯公式段落被静默丢弃 | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
 | 707 | F-DOC-103 | PAT-YM | Low | DOCX Markdown 表格强制行首竖线，省略外侧管道的合法 GFM 表格被降为段落或拆成孤立表头与数据 | 待批准 |
 | 708 | F-DOC-104 | PAT-YN | Low | DOCX 标题识别不读取 styles.xml 与 basedOn 继承，自定义标题样式被投影成无层级正文 | 待批准 |
-| 709 | F-DOC-105 | PAT-YO | Medium | DOCX 表格投影忽略 gridSpan/gridBefore，合并表头与跨列数据被压成错误列数并造成值归属错位 | 待批准 |
+| 709 | F-DOC-105 | PAT-YO | Medium | DOCX 表格投影忽略 gridSpan/gridBefore，合并表头与跨列数据被压成错误列数并造成值归属错位 | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
 | 710 | F-DOC-106 | PAT-YP | Low | document_deliver 的 Markdown/HTML 核验用宽松 UTF-8 解码，损坏字节被替换后仍报告 checked | 待批准 |
-| 711 | F-DOC-107 | PAT-YQ | Medium | DOCX 投影忽略 numPr 与 numbering.xml，Word 自动编号和项目符号被静默抹掉 | 待批准 |
+| 711 | F-DOC-107 | PAT-YQ | Medium | DOCX 投影忽略 numPr 与 numbering.xml，Word 自动编号和项目符号被静默抹掉 | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
 | 712 | F-DOC-108 | PAT-YR | Low | 文档交付的 HTML 可见文本只解码六个命名实体，`&copy;`/`&mdash;` 等合法字符被按源码长度计入预算 | 待批准 |
 | 713 | F-DOC-109 | PAT-YS | Low | XLSX 预览忽略 workbookView.activeTab，打开时始终选中第一张可见工作表 | 待批准 |
 | 714 | F-DOC-110 | PAT-YT | Low | DOCX 文本投影把 ruby 注音读音拼到正文前，重复污染原句 | 待批准 |
@@ -770,7 +770,7 @@
 | 762 | F-DOC-152 | PAT-AAP | Low | DOCX 表格按所有正文行最大宽度扩列，超出 GFM 表头列的单元格未忽略并造成错位 | 待批准 |
 | 763 | F-DOC-153 | PAT-AAQ | Low | DOCX 行内解析不处理原始 HTML 标签，`<b>`/`<br>` 等源码原样进入 Word 且无降级提示 | 待批准 |
 | 764 | F-DOC-154 | PAT-AAR | Low | document_deliver 的 unreadable_ack 可登记目录，brief_ref 目录也静默通过存在性检查 | 待批准 |
-| 765 | F-DOC-155 | PAT-AAS | Medium | DOCX altChunk 嵌入正文未进入投影，含禁用词或占位符的可见内容仍可被报告为 checked 且零 findings | 待批准 |
+| 765 | F-DOC-155 | PAT-AAS | Medium | DOCX altChunk 嵌入正文未进入投影，含禁用词或占位符的可见内容仍可被报告为 checked 且零 findings | 已修复（分支 `fix/review-90d-p2-docx-projection`；PR #1351） |
 | 766 | F-LEG-073 | PAT-AAT | Low | 共享续指只认单字连词，“或者/以及”使后续全部条号漏解析并落入未识别 | 已修复（PR #1304） |
 | 767 | F-DOC-156 | PAT-AAU | Low | 重复 P0 项被计为“6 项通过”，同一结果又警告缺少五项 | 待批准 |
 | 768 | F-LEG-074 | PAT-AAV | Low | 未识别引文截断为前 10 种，报告却声称全文恰有“10 处”并隐藏其余项 | 已修复（PR #1304） |

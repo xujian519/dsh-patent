@@ -564,10 +564,37 @@ describe('document_deliver deterministic checks', () => {
       path, identity: await realpath(path), format: 'docx', status: 'checked', findings: [],
     })
 
+    await writeFile(path, renderDocx('# 报告\n'))
+    const emptyHeading = await register(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
+    expect(emptyHeading.value.gate.checks[0]?.findings).toEqual([
+      { check: 'empty_section', level: 'warn', detail: '第 1 行的标题 "报告" 下没有任何内容', line: 1 },
+    ])
+
+    const encodedXml = new TextEncoder()
+    await writeFile(path, writeZip([
+      {
+        name: 'word/document.xml',
+        data: encodedXml.encode('<?xml version="1.0"?><w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t># 报告</w:t></w:r></w:p></w:body></w:document>'),
+      },
+    ]))
+    const literalHeading = await register(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
+    expect(literalHeading.value.gate.checks[0]?.findings).toEqual([])
+
     await writeFile(path, renderDocx('# 报告\n\n客户：{{client_name}}\n'))
     const refused = await run(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
     expect(refused.isError).toBe(true)
     expect(refused.content).toContain('残余占位符 "{{client_name}}"')
+
+    const encoded = new TextEncoder()
+    await writeFile(path, writeZip([
+      {
+        name: 'word/document.xml',
+        data: encoded.encode('<?xml version="1.0"?><w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>```</w:t></w:r></w:p><w:p><w:r><w:t>{{secret}}</w:t></w:r></w:p><w:p><w:r><w:t>```</w:t></w:r></w:p></w:body></w:document>'),
+      },
+    ]))
+    const fenced = await run(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
+    expect(fenced.isError).toBe(true)
+    expect(fenced.content).toContain('残余占位符 "{{secret}}"')
   })
 
   it('reports a package it cannot project and a file it cannot read', async () => {

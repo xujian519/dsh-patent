@@ -148,6 +148,7 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`domhandler`](https://github.com/fb55/domhandler) | BSD-2-Clause |
 | [`dompurify`](https://github.com/cure53/DOMPurify) | (MPL-2.0 OR Apache-2.0) |
 | [`electron-updater`](https://github.com/electron-userland/electron-builder) | MIT |
+| [`entities`](https://github.com/fb55/entities) | BSD-2-Clause |
 | [`eslint-scope`](https://github.com/eslint/js) | BSD-2-Clause |
 | [`eslint-visitor-keys`](https://github.com/eslint/js) | Apache-2.0 |
 | [`eventsource-parser`](https://github.com/rexxars/eventsource-parser) | MIT |

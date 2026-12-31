@@ -11214,7 +11214,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DocxProblemCode',
-    declaration: 'export type DocxProblemCode = \'not-a-zip\' | \'unsupported-archive\' | \'truncated-entry\' | \'too-large\' | \'unsupported-compression\' | \'corrupt-entry\' | \'missing-document\' | \'malformed-xml\' | \'no-text\';',
+    declaration: 'export type DocxProblemCode = \'not-a-zip\' | \'unsupported-archive\' | \'truncated-entry\' | \'too-large\' | \'unsupported-compression\' | \'corrupt-entry\' | \'missing-document\' | \'malformed-xml\' | \'invalid-encoding\' | \'invalid-reference\' | \'invalid-structure\' | \'unsupported-content\' | \'no-text\';',
   },
   {
     name: 'Domain',

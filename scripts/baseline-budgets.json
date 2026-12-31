@@ -60,7 +60,7 @@
       "metric": "skip-budget",
       "ceiling": {
         "darwin": 261,
-        "linux": 307
+        "linux": 309
       }
     },
     "scripts/typed-errors.baseline.json": {

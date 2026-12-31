@@ -574,7 +574,7 @@ describe('document_deliver deterministic checks', () => {
     await writeFile(path, writeZip([
       {
         name: 'word/document.xml',
-        data: encodedXml.encode('<?xml version="1.0"?><w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t># 报告</w:t></w:r></w:p></w:body></w:document>'),
+        data: encodedXml.encode('<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t># 报告</w:t></w:r></w:p></w:body></w:document>'),
       },
     ]))
     const literalHeading = await register(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
@@ -589,12 +589,48 @@ describe('document_deliver deterministic checks', () => {
     await writeFile(path, writeZip([
       {
         name: 'word/document.xml',
-        data: encoded.encode('<?xml version="1.0"?><w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>```</w:t></w:r></w:p><w:p><w:r><w:t>{{secret}}</w:t></w:r></w:p><w:p><w:r><w:t>```</w:t></w:r></w:p></w:body></w:document>'),
+        data: encoded.encode('<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>```</w:t></w:r></w:p><w:p><w:r><w:t>{{secret}}</w:t></w:r></w:p><w:p><w:r><w:t>```</w:t></w:r></w:p></w:body></w:document>'),
       },
     ]))
     const fenced = await run(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
     expect(fenced.isError).toBe(true)
     expect(fenced.content).toContain('残余占位符 "{{secret}}"')
+  })
+
+  it('ignores vanished DOCX text and checks content embedded through altChunk', async () => {
+    const ctx = await mounted()
+    temp = await mkdtemp(join(tmpdir(), 'dsh-deliver-'))
+    const path = join(temp, 'embedded.docx')
+    const encoded = new TextEncoder()
+    const w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    const r = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    await writeFile(path, writeZip([{
+      name: 'word/document.xml',
+      data: encoded.encode(`<?xml version="1.0"?><w:document xmlns:w="${w}"><w:body>`
+        + '<w:p><w:r><w:t>公开正文</w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>{{hidden}}</w:t></w:r></w:p>'
+        + '</w:body></w:document>'),
+    }]))
+    const clean = await register(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
+    expect(clean.value.gate.checks[0]?.status).toBe('checked')
+    expect(clean.value.gate.checks[0]?.findings).toEqual([])
+
+    await writeFile(path, writeZip([
+      {
+        name: 'word/document.xml',
+        data: encoded.encode(`<?xml version="1.0"?><w:document xmlns:w="${w}" xmlns:r="${r}"><w:body>`
+          + '<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:altChunk r:id="rId1"/><w:p><w:r><w:t>After</w:t></w:r></w:p>'
+          + '</w:body></w:document>'),
+      },
+      {
+        name: 'word/_rels/document.xml.rels',
+        data: encoded.encode('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+          + `<Relationship Id="rId1" Type="${r}/aFChunk" Target="chunk.html"/></Relationships>`),
+      },
+      { name: 'word/chunk.html', data: encoded.encode('<p>{{embedded}}</p>') },
+    ]))
+    const refused = await run(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
+    expect(refused.isError).toBe(true)
+    expect(refused.content).toContain('残余占位符 "{{embedded}}"')
   })
 
   it('reports a package it cannot project and a file it cannot read', async () => {
@@ -731,7 +767,7 @@ describe('document_deliver deterministic checks', () => {
     const path = join(temp, 'partial.docx')
     const encoded = new TextEncoder()
     await writeFile(path, writeZip([
-      { name: 'word/document.xml', data: encoded.encode('<?xml version="1.0"?><w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>正文。</w:t></w:r></w:p></w:body></w:document>') },
+      { name: 'word/document.xml', data: encoded.encode('<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>正文。</w:t></w:r></w:p></w:body></w:document>') },
       { name: 'word/header1.xml', data: encoded.encode('<w:p>未闭合') },
     ]))
     const result = await register(ctx, {

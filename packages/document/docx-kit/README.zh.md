@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@deepseek-ai/dsh-docx-kit` 把 Markdown 渲染为 DOCX 包，也把 DOCX 包投影回纯文本。`renderDocx(markdown, options)` 接受六级标题、普通段落、`- ` 与 `* ` 列表项、管道表格、围栏代码块，以及行内加粗与等宽；`extractDocxText(bytes, limits)` 返回正文、页眉与页脚文本并保留标题层级，读取受调用方给出的条目数与解压字节预算约束。两个方向都只用本包在 `node:zlib` 之上实现的 ZIP 与 XML 读写，畸形的归档以 `problems` 返回而不抛异常。本包不向 Cordis 组合注册任何东西。
+`@deepseek-ai/dsh-docx-kit` 把 Markdown 渲染为 DOCX 包，也把 DOCX 包投影回可见文本。`renderDocx` 接受六级标题、段落、列表项、管道表格、围栏代码块及行内加粗与等宽；`extractDocxText` 在调用方读取预算内返回可见正文、页眉、页脚与已引用注释文本并保留标题层级，同时解析命名空间、接受修订、隐藏 run、符号、Office Math、表格网格、编号与受支持的 altChunk 内容。两个方向都使用基于 `node:zlib` 的 ZIP 与 XML 读写，畸形输入以 `problems` 返回；本包不向 Cordis 组合注册任何内容。
 
 ## 目录
 
@@ -38,7 +38,7 @@ const bytes = renderDocx('# 标题\n\n正文**加粗**', { title: '交付件' })
 const { text, problems } = extractDocxText(bytes, { maxArchiveEntries: 10_000, maxUncompressedBytes: 64 * 1024 * 1024 })
 ```
 
-`renderDocx` 返回包字节，仅当部件名无法写入时才抛。`extractDocxText` 总会返回：`text` 为全部投影行以空行相连，`sections` 逐行给出同一批行及其标题层级，`problems` 逐项点名归档或部件的失败，从 `not-a-zip` 到 `too-large`、`malformed-xml`、`no-text`。
+`renderDocx` 返回包字节，仅当部件名无法写入时才抛。`extractDocxText` 总会返回：`text` 为全部投影行以空行相连，`sections` 逐行给出同一批行及其标题层级，`problems` 逐项点名归档或部件的失败，从 `not-a-zip` 到 `too-large`、`malformed-xml`、`invalid-encoding`、`invalid-reference`、`invalid-structure`、`unsupported-content`、`no-text`。可选第三参数 `{ includeHidden: true }` 会包含标记为隐藏（`w:vanish`）的 run；默认是可见视图。
 
 读取预算为必填参数而非缺省值：一条 deflate 流能把小文件膨胀上千倍，不设界的读取器会把有界的输入变成任意大小的分配。超出任一预算的归档以 `too-large` 报出并整条剔除，绝不截断。
 
@@ -63,8 +63,15 @@ const { text, problems } = extractDocxText(bytes, { maxArchiveEntries: 10_000, m
 | `src/ooxml.ts` | `word/document.xml` 片段与另外两个包部件。 |
 | `src/docx-write.ts` | `renderDocx`：块模型转片段再转完整包。 |
 | `src/docx-read.ts` | `extractDocxText`：包转行、区块与问题。 |
+| `src/docx-xml.ts` | 命名空间常量、严格部件解析与 Markup Compatibility 分支选择。 |
+| `src/docx-styles.ts` | 隐藏 run 继承与段落编号的样式链解析。 |
+| `src/docx-numbering.ts` | 编号定义、计数器、覆盖与前缀渲染。 |
+| `src/docx-relationships.ts` | OPC 关系解析与包内目标解析。 |
+| `src/docx-symbols.ts` | `w:sym` 的 Symbol/Wingdings 字形映射。 |
+| `src/docx-math.ts` | 迭代式 Office Math 线性化。 |
+| `src/docx-altchunk.ts` | altChunk 的 HTML、RTF 与纯文本可见文本提取。 |
 
-读取方向的投影规则完整写在 `src/docx-read.ts` 的模块 JSDoc 上：一个段落投影为一行，文本取自其 `w:t`；标题行按层级带 `#` 前缀；表格一行投影为其单元格以 ` | ` 相连；页眉与页脚部件按其标记行、按归档顺序投影。
+读取方向的投影规则完整写在 `src/docx-read.ts` 的模块 JSDoc 上：一个段落投影为一行可见 run 内容；标题行按层级带 `#` 前缀；表格行把单元格映射到网格列后以 ` | ` 相连；编号段落带上渲染前缀；页眉、正文、已引用注释与页脚按此顺序投影，并带各自标记行（`[页眉]`、`[脚注]`、`[尾注]`、`[页脚]`）。
 
 </details>
 
@@ -105,12 +112,16 @@ const { text, problems } = extractDocxText(bytes, { maxArchiveEntries: 10_000, m
 - **围栏代码保留文本、不保留围栏** —— 围栏内的行按原样渲染为等宽段落，样例里的 `#`、`|` 与 `**` 不会变成标题、表格或加粗；信息串与围栏标记本身不渲染，文本投影也不会还原它们。
 - **文本投影不是 Markdown 往返** —— 加粗与等宽是 run 属性而非文本，其标记不会被还原；列表项投影为它自身的项目符号字符，表格行投影为以空行相隔的多行，再渲染时会被读成多个单行表格。
 - **标题层级来自两个属性** —— `w:pStyle` 名为 `HeadingN` 或本地化的数字形式，否则取行内的 `w:outlineLvl`（自 0 起算）；两者皆无的段落即正文段落，且命名了层级的样式优先于大纲级别。
-- **部件按 UTF-8 解码** —— 不查看 ZIP 的名称标志，因而遗留 CP437 条目名会被有损解码，UTF-16 的 document 部件会报 `malformed-xml`。
+- **XML 部件严格按 UTF-8 解码** —— 非法字节报 `invalid-encoding`；声明 UTF-8 标志的 ZIP 名称严格解码，遗留名称按 CP437 解码，UTF-16 的 document 部件会被拒绝。
 - **ZIP64 归档报 `unsupported-archive`** —— 超出 32 位长度与偏移字段的条目数据与归档不在范围内。
 - **读取预算约束的是内存而非工作量** —— 在预算内的归档仍同步解压，调用方的进程会在整个解压期间阻塞，取消信号到不了这里。
 - **单元格内嵌套的表格只贡献文本** —— 其段落并入单元格文本，行与单元格分隔符不投影。
 - **页眉页脚按名称前缀选取** —— 任何 `word/header*.xml` 或 `word/footer*.xml` 部件都按归档顺序投影，包括 `word/headerStyles.xml` 这样的部件。
-- **只读取文本与标题层级** —— 样式、编号、脚注、批注、图片与删除文本（`w:delText`）都不投影。
+- **批注、图片、域与自定义脚注标记不投影** —— 已引用的脚注与尾注按首次引用顺序编号；接受修订视图排除删除与移走内容，`w:vanish` 隐藏 run 默认排除。
+- **符号映射是固定表** —— 常见 Symbol 与 Wingdings 字形映射为 Unicode；其他字体或码位报 `unsupported-content`，不会静默消失。
+- **Office Math 使用线性文本** —— OMML 分数、上下标、根式、定界符、n 元运算符、函数、极限与矩阵转为可读线性记法；复杂结构降级为子节点文本。
+- **altChunk 支持 HTML、RTF 与纯文本** —— 不支持的嵌入格式、外部目标与损坏关系会报问题；嵌入内容从不执行或抓取。
+- **Markup Compatibility 理解核心 WordprocessingML 与 Math** —— 要求不支持扩展命名空间的 `mc:Choice` 回退到 `mc:Fallback`；缺失可用分支时跳过。
 - **消费方插件负责文件路径与授权** —— [`@deepseek-ai/dsh-doc-template`](../doc-template/README.zh.md) 传入字节上限并拥有输出路径；[`@deepseek-ai/dsh-document-deliver`](../document-deliver/README.zh.md) 传入读取预算并拥有提取的文本。
 
 <a id="dev-note"></a>

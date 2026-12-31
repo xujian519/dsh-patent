@@ -25,7 +25,6 @@ const STYLE_CASES: [value: string, level: number][] = [
 ]
 
 const BODY_PARAGRAPH_CASES: [name: string, properties: string][] = [
-  ['an unknown style', '<w:pStyle w:val="Normal"/>'],
   ['a style without a value', '<w:pStyle/>'],
   ['an outline level without a value', '<w:outlineLvl/>'],
   ['a non-numeric outline level', '<w:outlineLvl w:val="deep"/>'],
@@ -46,7 +45,15 @@ function part(name: string, xml: string): ZipEntryInput {
 /** A document part whose body holds the given fragment. */
 function documentPart(body: string): ZipEntryInput {
   return part('word/document.xml', '<?xml version="1.0" encoding="UTF-8"?>'
-    + `<w:document xmlns:w="urn:w"><w:body>${body}</w:body></w:document>`)
+    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    + ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${body}</w:body></w:document>`)
+}
+
+/** Styles part defining the named styles used by fixtures. */
+function stylesPart(): ZipEntryInput {
+  return part('word/styles.xml', '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+    + '<w:style w:styleId="Heading2"/><w:style w:styleId="heading 3"/><w:style w:styleId="4"/></w:styles>')
 }
 
 /** Package bytes holding exactly the parts given, in archive order. */
@@ -57,6 +64,11 @@ function packageOf(parts: readonly ZipEntryInput[]): Uint8Array {
 /** Projection of one document body fragment. */
 function project(body: string): DocxTextResult {
   return extractDocxText(packageOf([documentPart(body)]), LIMITS)
+}
+
+/** Projection of one document body fragment with the shared styles part. */
+function projectWithStyles(body: string): DocxTextResult {
+  return extractDocxText(packageOf([documentPart(body), stylesPart()]), LIMITS)
 }
 
 /** Projected lines of one document body fragment. */
@@ -101,7 +113,7 @@ describe('extractDocxText body projection', () => {
   })
 
   it.each(STYLE_CASES)('reads the style %s as a level %i heading', (value, level) => {
-    const result = project(`<w:p><w:pPr><w:pStyle w:val="${value}"/></w:pPr><w:r><w:t>标题</w:t></w:r></w:p>`)
+    const result = projectWithStyles(`<w:p><w:pPr><w:pStyle w:val="${value}"/></w:pPr><w:r><w:t>标题</w:t></w:r></w:p>`)
     expect(result.sections).toEqual([{ text: `${'#'.repeat(level)} 标题`, headingLevel: level }])
   })
 
@@ -113,7 +125,7 @@ describe('extractDocxText body projection', () => {
   })
 
   it('prefers the style over the outline level', () => {
-    const result = project('<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:outlineLvl w:val="4"/></w:pPr>'
+    const result = projectWithStyles('<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:outlineLvl w:val="4"/></w:pPr>'
       + '<w:r><w:t>x</w:t></w:r></w:p>')
     expect(result.sections[0]?.headingLevel).toBe(2)
   })
@@ -164,11 +176,11 @@ describe('extractDocxText table projection', () => {
 describe('extractDocxText headers and footers', () => {
   it('labels and orders the header, body, and footer blocks', () => {
     const result = extractDocxText(packageOf([
-      part('word/header1.xml', '<w:document><w:body><w:p><w:r><w:t>页眉一</w:t></w:r></w:p></w:body></w:document>'),
-      part('word/header2.xml', '<w:document><w:body><w:p><w:r><w:t>页眉二</w:t></w:r></w:p></w:body></w:document>'),
+      part('word/header1.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>页眉一</w:t></w:r></w:p></w:body></w:document>'),
+      part('word/header2.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>页眉二</w:t></w:r></w:p></w:body></w:document>'),
       documentPart('<w:p><w:r><w:t>正文</w:t></w:r></w:p>'),
-      part('word/footer1.xml', '<w:document><w:body><w:p><w:r><w:t>页脚</w:t></w:r></w:p></w:body></w:document>'),
-      part('word/headerStyles.xml', '<w:document><w:body><w:p><w:r><w:t>前缀命中即计</w:t></w:r></w:p></w:body></w:document>'),
+      part('word/footer1.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>页脚</w:t></w:r></w:p></w:body></w:document>'),
+      part('word/headerStyles.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>前缀命中即计</w:t></w:r></w:p></w:body></w:document>'),
     ]), LIMITS)
     expect(result.text).toBe('[页眉]\n\n页眉一\n\n页眉二\n\n前缀命中即计\n\n正文\n\n[页脚]\n\n页脚')
     expect(result.problems).toEqual([])
@@ -176,9 +188,10 @@ describe('extractDocxText headers and footers', () => {
 
   it('keeps the heading level of a header paragraph', () => {
     const result = extractDocxText(packageOf([
-      part('word/header1.xml', '<w:document><w:body><w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>'
+      part('word/header1.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>'
         + '<w:r><w:t>页眉标题</w:t></w:r></w:p></w:body></w:document>'),
       documentPart('<w:p><w:r><w:t>正文</w:t></w:r></w:p>'),
+      stylesPart(),
     ]), LIMITS)
     expect(result.sections.map(section => section.headingLevel)).toEqual([undefined, 2, undefined])
   })
@@ -187,8 +200,8 @@ describe('extractDocxText headers and footers', () => {
 describe('extractDocxText failures', () => {
   it('does not treat a part whose name leaves word/ as the document', () => {
     const result = extractDocxText(packageOf([
-      part('../word/document.xml', '<w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>越界</w:t></w:r></w:p></w:body></w:document>'),
-      part('word/document.xml/../secrets.xml', '<w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>机密</w:t></w:r></w:p></w:body></w:document>'),
+      part('../word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>越界</w:t></w:r></w:p></w:body></w:document>'),
+      part('word/document.xml/../secrets.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>机密</w:t></w:r></w:p></w:body></w:document>'),
     ]), LIMITS)
     expect(result.text).not.toContain('越界')
     expect(result.text).not.toContain('机密')
@@ -197,7 +210,7 @@ describe('extractDocxText failures', () => {
 
   it('reports a package without a document part', () => {
     const result = extractDocxText(packageOf([
-      part('word/header1.xml', '<w:document><w:body><w:p><w:r><w:t>页眉</w:t></w:r></w:p></w:body></w:document>'),
+      part('word/header1.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>页眉</w:t></w:r></w:p></w:body></w:document>'),
     ]), LIMITS)
     expect(codes(result.problems)).toEqual(['missing-document'])
     expect(result.text).toBe('[页眉]\n\n页眉')
@@ -226,11 +239,17 @@ describe('extractDocxText failures', () => {
     expect(result.text).toBe('')
   })
 
-  it('reports a document part written in another encoding as malformed', () => {
+  it('reports a missing style reference and hides its runs', () => {
+    const result = project('<w:p><w:pPr><w:pStyle w:val="Normal"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>')
+    expect(codes(result.problems)).toContain('invalid-reference')
+    expect(result.text).toBe('')
+  })
+
+  it('reports a document part written in another encoding as invalid', () => {
     const result = extractDocxText(packageOf([
       { name: 'word/document.xml', data: new Uint8Array([0xff, 0xfe, 0x3c, 0x00]) },
     ]), LIMITS)
-    expect(codes(result.problems)).toEqual(['malformed-xml', 'no-text'])
+    expect(codes(result.problems)).toEqual(['invalid-encoding', 'no-text'])
   })
 })
 

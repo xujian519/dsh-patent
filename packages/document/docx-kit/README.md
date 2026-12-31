@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@deepseek-ai/dsh-docx-kit` renders Markdown into a DOCX package and projects a DOCX package back to text. `renderDocx(markdown, options)` accepts six heading levels, plain paragraphs, `- ` and `* ` list items, pipe tables, fenced code blocks, and inline bold and code spans; `extractDocxText(bytes, limits)` returns the body, header, and footer text with heading levels preserved, reading under the caller's entry-count and uncompressed-byte budgets. Both directions use the ZIP and XML readers of this package over `node:zlib`, and a malformed archive comes back as `problems` rather than an exception. The package registers nothing into a Cordis composition.
+`@deepseek-ai/dsh-docx-kit` renders Markdown into a DOCX package and projects a DOCX package back to visible text. `renderDocx` accepts six heading levels, paragraphs, list items, pipe tables, code fences, and inline bold and code spans; `extractDocxText` returns visible body, header, footer, and referenced note text with heading levels, resolving namespaces, accepted revisions, hidden runs, symbols, Office Math, table grids, numbering, and supported altChunk content under caller read budgets. Both directions use ZIP and XML readers over `node:zlib`, reporting malformed input as `problems`; the package registers nothing into a Cordis composition.
 
 ## Table of Contents
 
@@ -38,7 +38,7 @@ const bytes = renderDocx('# 标题\n\n正文**加粗**', { title: '交付件' })
 const { text, problems } = extractDocxText(bytes, { maxArchiveEntries: 10_000, maxUncompressedBytes: 64 * 1024 * 1024 })
 ```
 
-`renderDocx` returns the package bytes and throws only for a part name that cannot be stored. `extractDocxText` always returns: `text` holds every projected line joined by a blank line, `sections` lists the same lines with their heading levels, and `problems` names every archive or part failure, from `not-a-zip` through `too-large`, `malformed-xml`, and `no-text`.
+`renderDocx` returns the package bytes and throws only for a part name that cannot be stored. `extractDocxText` always returns: `text` holds every projected line joined by a blank line, `sections` lists the same lines with their heading levels, and `problems` names every archive or part failure, from `not-a-zip` through `too-large`, `malformed-xml`, `invalid-encoding`, `invalid-reference`, `invalid-structure`, `unsupported-content`, and `no-text`. The optional third argument `{ includeHidden: true }` includes runs formatted as hidden (`w:vanish`); the default is the visible view.
 
 The read budgets are a required argument rather than a default: one deflate stream can expand a small file thousands of times, so a reader that bounds nothing turns a bounded input into an arbitrary allocation. An archive over either budget is reported as `too-large` and left out, never truncated.
 
@@ -63,8 +63,15 @@ Both directions share the ZIP container and the XML scanner, so each line of the
 | `src/ooxml.ts` | The `word/document.xml` fragments and the two package parts. |
 | `src/docx-write.ts` | `renderDocx`: the block model to fragments to a complete package. |
 | `src/docx-read.ts` | `extractDocxText`: a package to lines, sections, and problems. |
+| `src/docx-xml.ts` | Namespace constants, strict part parsing, and Markup Compatibility branch selection. |
+| `src/docx-styles.ts` | Style chains for hidden-run inheritance and paragraph numbering. |
+| `src/docx-numbering.ts` | Numbering definitions, counters, overrides, and prefix rendering. |
+| `src/docx-relationships.ts` | OPC relationship parsing and package target resolution. |
+| `src/docx-symbols.ts` | Symbol and Wingdings glyph mapping for `w:sym`. |
+| `src/docx-math.ts` | Iterative Office Math linearization. |
+| `src/docx-altchunk.ts` | Visible-text extraction for altChunk HTML, RTF, and plain text. |
 
-The projection rules of the read direction are stated in full on the module JSDoc of `src/docx-read.ts`: a paragraph becomes one line built from its `w:t` text, a heading line carries a `#` prefix per level, a table row becomes its cells joined by ` | `, and the header and footer parts project in archive order behind their label lines.
+The projection rules of the read direction are stated in full on the module JSDoc of `src/docx-read.ts`: a paragraph becomes one line of visible run content, a heading line carries a `#` prefix per level, a table row maps cells onto grid columns with ` | ` separators, numbered paragraphs carry their rendered prefix, and header, body, referenced notes, and footer project in that order behind their label lines (`[页眉]`, `[脚注]`, `[尾注]`, `[页脚]`).
 
 </details>
 
@@ -105,12 +112,16 @@ None: the package sends nothing to a provider and mutates no request prefix.
 - **Fenced code keeps its text, not its fence** — a fenced block's lines are rendered verbatim as monospace paragraphs, so `#`, `|`, and `**` inside a sample stay text; the info string and the fence markers themselves are not rendered, and the text projection does not restore them.
 - **The text projection is not a Markdown round trip** — bold and code are run properties rather than text, so their markers are not restored; a list item projects as its bullet character, and table rows project as separate lines separated by a blank line, which a re-render reads as one single-row table per row.
 - **Heading levels come from two properties** — `w:pStyle` naming `HeadingN` or the localized numeric form, otherwise an inline `w:outlineLvl` counting from zero; a paragraph carrying neither is a body paragraph, and a style that names a level wins over an outline level.
-- **Parts are decoded as UTF-8** — the ZIP name flag is not consulted, so a legacy CP437 entry name decodes lossily and a UTF-16 document part reports `malformed-xml`.
+- **XML parts are strictly UTF-8** — invalid bytes report `invalid-encoding`; ZIP names declaring the UTF-8 flag are decoded strictly and legacy names use CP437, while a UTF-16 document part is rejected.
 - **ZIP64 archives report `unsupported-archive`** — entry data and archives beyond the 32-bit size and offset fields are out of scope.
 - **The read budgets bound memory, not the work** — an archive that fits its budgets is still inflated synchronously, so the caller's process blocks for the duration and no cancellation reaches it.
 - **A table nested in a cell contributes only text** — its paragraphs join the cell text, so its row and cell separators are not projected.
 - **Headers and footers are selected by name prefix** — any `word/header*.xml` or `word/footer*.xml` part is projected in archive order, including a part such as `word/headerStyles.xml`.
-- **Only text and heading levels are read** — styles, numbering, footnotes, comments, images, and deleted text (`w:delText`) are not projected.
+- **Comments, images, fields, and custom footnote marks are not projected** — referenced footnotes and endnotes use sequential first-reference numbering; accepted-revision view excludes deleted and moved-from content, and `w:vanish` hidden runs are excluded by default.
+- **Symbol mapping is a fixed table** — common Symbol and Wingdings glyphs map to Unicode; other fonts or codes report `unsupported-content` instead of disappearing silently.
+- **Office Math uses linear text** — OMML fractions, scripts, radicals, delimiters, n-ary operators, functions, limits, and matrices become readable linear notation; complex structures degrade to child text.
+- **altChunk supports HTML, RTF, and plain text** — unsupported embedded formats, external targets, and broken relationships report problems; embedded content is never executed or fetched.
+- **Markup Compatibility understands core WordprocessingML and Math** — `mc:Choice` requiring unsupported extension namespaces falls back to `mc:Fallback`; a missing usable branch is skipped.
 - **The consuming plugins own file paths and authorization** — [`@deepseek-ai/dsh-doc-template`](../doc-template/README.md) passes a byte limit and owns the output path; [`@deepseek-ai/dsh-document-deliver`](../document-deliver/README.md) passes read budgets and owns the extracted text.
 
 <a id="dev-note"></a>

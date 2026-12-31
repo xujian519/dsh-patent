@@ -26,6 +26,12 @@ export const HEADER_PART_LABEL = '[页眉]'
 /** Label marking the projected footer block, taken from the upstream reader. */
 export const FOOTER_PART_LABEL = '[页脚]'
 
+/** Label marking the projected footnote block. */
+export const FOOTNOTE_PART_LABEL = '[脚注]'
+
+/** Label marking the projected endnote block. */
+export const ENDNOTE_PART_LABEL = '[尾注]'
+
 /** Archive part holding the document body. */
 export const DOCUMENT_PART = 'word/document.xml'
 
@@ -90,6 +96,14 @@ export type DocxProblemCode =
   | 'missing-document'
   /** A part is not well-formed XML. */
   | 'malformed-xml'
+  /** An XML part is not valid UTF-8. */
+  | 'invalid-encoding'
+  /** A relationship, style, note, or numbering reference cannot be resolved. */
+  | 'invalid-reference'
+  /** A referenced structure has invalid values such as a broken table grid. */
+  | 'invalid-structure'
+  /** A part carries content this projection cannot represent. */
+  | 'unsupported-content'
   /** No paragraph text was projected. */
   | 'no-text'
 
@@ -174,6 +188,12 @@ export interface DocxTextResult {
   readonly sections: readonly DocxSection[]
   /** Recoverable failures; empty for a document that projected text cleanly. */
   readonly problems: readonly DocxProblem[]
+}
+
+/** Options selecting which projection view `extractDocxText` returns. */
+export interface DocxExtractOptions {
+  /** Include text formatted as hidden (`w:vanish`); defaults to false. */
+  readonly includeHidden?: boolean
 }
 
 /**

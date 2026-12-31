@@ -49,7 +49,43 @@ const BUFFER_TOO_LARGE = 'ERR_BUFFER_TOO_LARGE'
 
 /** Name codec of the archive format, fixed by the UTF-8 name flag this writer sets. */
 const TEXT_CODEC = new TextEncoder()
-const TEXT_DECODER = new TextDecoder()
+const UTF8_NAME_DECODER = new TextDecoder('utf-8', { fatal: true })
+
+/** High-half characters of the legacy CP437 name codec used when the UTF-8 flag is absent. */
+const CP437_HIGH = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ '
+
+/**
+ * Decode one entry name from the central directory.
+ * Names declaring the UTF-8 flag are decoded strictly; legacy names use CP437.
+ * @param bytes - the archive bytes.
+ * @param start - start of the stored name.
+ * @param length - stored name length.
+ * @param flags - general-purpose bit flag of the entry.
+ * @param problems - problem list to append to.
+ * @returns the name, or `undefined` when a UTF-8 name is invalid.
+ */
+function decodeEntryName(
+  bytes: Uint8Array,
+  start: number,
+  length: number,
+  flags: number,
+  problems: DocxProblem[],
+): string | undefined {
+  const nameBytes = bytes.subarray(start, start + length)
+  if ((flags & UTF8_FLAG) !== 0) {
+    try {
+      return UTF8_NAME_DECODER.decode(nameBytes)
+    } catch {
+      problems.push({ code: 'corrupt-entry', detail: 'an entry name declares UTF-8 but is not valid UTF-8' })
+      return undefined
+    }
+  }
+  let name = ''
+  for (const byte of nameBytes) {
+    name += byte < 0x80 ? String.fromCharCode(byte) : CP437_HIGH.charAt(byte - 0x80)
+  }
+  return name
+}
 
 /**
  * Compute the CRC-32 checksum ZIP stores for an entry.
@@ -306,8 +342,10 @@ function readCentralRecord(
     return undefined
   }
   const nameOffset = offset + CENTRAL_HEADER_LENGTH
+  const name = decodeEntryName(bytes, nameOffset, nameLength, view.getUint16(offset + 8, true), problems)
+  if (name === undefined) return undefined
   return {
-    name: TEXT_DECODER.decode(bytes.subarray(nameOffset, nameOffset + nameLength)),
+    name,
     method: view.getUint16(offset + 10, true),
     crc: view.getUint32(offset + 16, true),
     compressedSize: view.getUint32(offset + 20, true),

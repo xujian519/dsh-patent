@@ -107,7 +107,6 @@ export type {
 export { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 export { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
 export type { PreviewPatentFigureInput, PreviewPatentFigureOutput, PreviewPatentFigureDeps } from './tool/preview-patent-figure.ts'
-export { createRenderCadBaseDrawingTool } from './tool/render-cad-base-drawing.ts'
 export type {
   RenderCadBaseDrawingInput,
   RenderCadBaseDrawingOutput,

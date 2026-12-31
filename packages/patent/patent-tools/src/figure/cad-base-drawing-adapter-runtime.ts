@@ -311,9 +311,9 @@ function parseAudit(audit: JsonObject): { readonly documentId: number; readonly 
     const missing = typeof documentId !== 'number' || !Number.isInteger(documentId) || documentId < 1
       ? 'document_id'
       : 'bounds'
-    const detail = typeof audit['error'] === 'string'
-      ? audit['error']
-      : typeof audit['status'] === 'string' ? audit['status'] : '未知错误'
+    let detail = '未知错误'
+    if (typeof audit['error'] === 'string') detail = audit['error']
+    else if (typeof audit['status'] === 'string') detail = audit['status']
     return { error: `OpenCADStudio 审计失败（缺少有效的 ${missing}）：${detail}` }
   }
   return { documentId, bounds: [min[0], min[1], max[0], max[1]] }

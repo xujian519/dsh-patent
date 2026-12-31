@@ -11,6 +11,9 @@ import type { WorkflowEvidenceLedger } from '../evidence/index.ts'
 import type { StageProvider } from '../types.ts'
 import type { PatentPlanId, PlanSelection } from './plan-types.ts'
 
+/** 工作流声明允许的最大重试预算，供 manifest 与执行器共用。 */
+export const MAX_WORKFLOW_RETRIES = 100
+
 /** 阶段执行策略：chain / react / sub_agent。 */
 export type WorkflowStrategy = 'chain' | 'react' | 'sub_agent'
 

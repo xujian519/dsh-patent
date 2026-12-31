@@ -31,6 +31,22 @@ function requireWorkerContract(workerName: string): NonNullable<ReturnType<typeo
 }
 
 /**
+ * Resolve the effective hard fields for one task, using the shared field-declaration check
+ * for both the worker contract and task-level overrides.
+ * @param workerName - the catalog worker the task was created with.
+ * @param output - the completed output to validate.
+ * @param contractFields - task-level override of the worker's hard fields.
+ * @returns effective hard fields missing from the output.
+ */
+function missingContractFields(
+  workerName: string,
+  output: string,
+  contractFields?: readonly string[],
+): string[] {
+  return validateWorkerOutput(requireWorkerContract(workerName), output, undefined, contractFields).missingHardFields
+}
+
+/**
  * Validate one task's completed output against its worker contract (soft, never blocks).
  * @param workerName - the catalog worker the task was created with.
  * @param output - the completed output to validate.
@@ -44,16 +60,12 @@ export function validateTaskContract(
   output: string,
   contractFields?: readonly string[],
 ): TaskContractValidation {
-  const worker = requireWorkerContract(workerName)
-  const validation = validateWorkerOutput(worker, output)
-  const missingHardFields = contractFields === undefined
-    ? validation.missingHardFields
-    : contractFields.filter(field => !output.includes(field))
+  const missingHardFields = missingContractFields(workerName, output, contractFields)
   return {
     worker: workerName,
     valid: missingHardFields.length === 0,
     missingHardFields,
-    degraded: validation.degraded,
+    degraded: missingHardFields.length > 0,
   }
 }
 
@@ -89,10 +101,7 @@ export function runQualityGate(
   contractFields?: readonly string[],
 ): TaskGateFeedback {
   const failures: string[] = []
-  const validation = validateWorkerOutput(requireWorkerContract(workerName), output)
-  const missingHardFields = contractFields === undefined
-    ? validation.missingHardFields
-    : contractFields.filter(field => !output.includes(field))
+  const missingHardFields = missingContractFields(workerName, output, contractFields)
   if (missingHardFields.length > 0) {
     failures.push(`契约缺字段:${missingHardFields.join('、')}（${workerName}）`)
   }

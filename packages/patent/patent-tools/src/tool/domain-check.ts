@@ -22,7 +22,7 @@ import type { PatentType } from './draft-claims.ts'
 export type DomainCheckDomain = 'mechanical' | 'software' | 'chemical'
 
 /** Submission fields a checklist item's rules read; without them the item stays open. */
-type ChecklistInput = 'claims' | 'abstract' | 'figure_analysis' | 'patent_type'
+type ChecklistInput = 'claims' | 'abstract' | 'figure_analysis' | 'patent_type' | 'title'
 
 /** One checklist entry. */
 interface ChecklistItem {
@@ -34,9 +34,18 @@ interface ChecklistItem {
   readonly rules: readonly string[]
   /** Fields the rules read; a missing field leaves the item open instead of passing it. */
   readonly needs?: readonly ChecklistInput[]
+  /** Per-rule submission dependencies for items whose rules read different fields. */
+  readonly ruleNeeds?: Readonly<Record<string, ChecklistInput>>
   /** Why a clean run still cannot be called a pass: the rules cover only part of the defect. */
   readonly partial?: string
 }
+
+/** Submission fields read by the commercial-wording rules mapped into one checklist item. */
+const ADVERTISING_RULE_NEEDS = {
+  'commercial-language': 'claims',
+  abstract_commercial_advertising: 'abstract',
+  title_prohibited_word: 'title',
+} as const satisfies Readonly<Record<string, ChecklistInput>>
 
 /**
  * Mechanical-domain drafting defects, in checklist order. Rule ids come from
@@ -47,7 +56,7 @@ const MECHANICAL_CHECKLIST: readonly ChecklistItem[] = [
   { id: 'MECH-DC-001', title: '标号不统一（权要/说明书/附图三处）', rules: ['figure_mark_consistency', 'claim_figure_mark_reference', 'term_mark_consistency'], needs: ['claims', 'figure_analysis'] },
   { id: 'MECH-DC-002', title: '组件命名不一致（一物多名）', rules: ['term_mark_consistency'], partial: '规则只核带标号的名称配对（同号多名、同名多号）；不含标号的部件用不同叫法需人工通读比对' },
   { id: 'MECH-DC-003', title: '附图标号缺失（漏标号）', rules: [] },
-  { id: 'MECH-DC-004', title: '含宣传性用语', rules: ['commercial-language', 'commercial_advertising', 'title_prohibited_word', 'abstract_commercial_advertising', 'placeholder_content'] },
+  { id: 'MECH-DC-004', title: '含宣传性用语', rules: ['commercial-language', 'commercial_advertising', 'title_prohibited_word', 'abstract_commercial_advertising', 'placeholder_content'], ruleNeeds: ADVERTISING_RULE_NEEDS },
   { id: 'MECH-DC-005', title: '法条条号引用过时', rules: [] },
   { id: 'MECH-DC-006', title: '结构限定优先级错误', rules: [] },
   { id: 'MECH-DC-007', title: '独立权要缺必要技术特征', rules: [] },
@@ -86,7 +95,7 @@ const SOFTWARE_CHECKLIST: readonly ChecklistItem[] = [
   { id: 'SOFT-DC-001', title: '法条条号过时', rules: [] },
   { id: 'SOFT-DC-002', title: 'AI/算法术语不一致', rules: ['software_abbreviation_undefined'], partial: '规则只核缩写是否给出中文全称；同一概念在全文多种叫法需人工通读比对' },
   { id: 'SOFT-DC-003', title: '用商品名/商标替代技术术语', rules: [] },
-  { id: 'SOFT-DC-004', title: '含宣传性用语', rules: ['commercial-language', 'commercial_advertising', 'title_prohibited_word', 'abstract_commercial_advertising'] },
+  { id: 'SOFT-DC-004', title: '含宣传性用语', rules: ['commercial-language', 'commercial_advertising', 'title_prohibited_word', 'abstract_commercial_advertising'], ruleNeeds: ADVERTISING_RULE_NEEDS },
   { id: 'SOFT-DC-005', title: '摘要超长', rules: ['abstract_length'], needs: ['abstract'] },
   { id: 'SOFT-DC-006', title: '仅是智力活动规则', rules: ['software_no_technical_means', 'software_business_rule_feature'], needs: ['claims'], partial: '规则只按技术载体与商业词汇判断风险；是否落入专利法第二十五条第一款第二项须按技术三要素作法律判断' },
   { id: 'SOFT-DC-007', title: '算法未关联具体技术', rules: ['software_no_technical_means'], needs: ['claims'], partial: '规则只核是否出现技术载体；关联是否充分须人工判断' },
@@ -235,6 +244,7 @@ const MISSING_INPUT_REASON: Readonly<Record<ChecklistInput, string>> = {
   abstract: '未提供 abstract，摘要相关检查未运行',
   figure_analysis: '未提供可用的附图分析结果（缺省、空数组或全部不可用），图面标号未核',
   patent_type: '未提供 patent_type，按实用新型客体判定的检查项未运行',
+  title: '未提供 title，发明名称相关检查未运行',
 }
 
 /**
@@ -254,6 +264,7 @@ function collectFindings(
   inputs: {
     claims: string
     abstract: string | undefined
+    title: string | undefined
     patentType: PatentType | undefined
     figureAnalysis: ValidateSpecificationInput['figure_analysis']
     techDomain: DomainCheckDomain
@@ -263,6 +274,7 @@ function collectFindings(
     specification: text,
     ...(inputs.claims.trim().length > 0 ? { claims: inputs.claims } : {}),
     ...(inputs.abstract === undefined ? {} : { abstract: inputs.abstract }),
+    ...(inputs.title === undefined ? {} : { title: inputs.title }),
     ...(inputs.patentType === undefined ? {} : { patentType: inputs.patentType }),
     ...(inputs.figureAnalysis === undefined ? {} : { figureAnalysis: inputs.figureAnalysis }),
     techDomain: inputs.techDomain,
@@ -339,10 +351,21 @@ function evaluateItems(
   const hitRules = new Set(findings.map(finding => finding.rule))
   return items.map((item) => {
     const hitRulesOfItem = item.rules.filter(rule => hitRules.has(rule))
-    const missing = item.needs?.find(input => !available.has(input))
-    if (missing !== undefined) {
+    const missingInputs: ChecklistInput[] = [
+      ...(item.needs ?? []).filter(input => !available.has(input)),
+      ...item.rules.flatMap((rule) => {
+        const need = item.ruleNeeds?.[rule]
+        return need !== undefined && !available.has(need) ? [need] : []
+      }),
+    ].filter((input, index, all) => all.indexOf(input) === index)
+    if (missingInputs.length > 0) {
+      const reasons = missingInputs.map((input) => {
+        const blockedRules = item.rules.filter(rule => item.ruleNeeds?.[rule] === input)
+        const base = MISSING_INPUT_REASON[input]
+        return blockedRules.length === 0 ? base : `${base}（未执行规则：${blockedRules.join('、')}）`
+      })
       const hitNote = hitRulesOfItem.length > 0 ? `；但已命中规则：${hitRulesOfItem.join('、')}` : ''
-      return { id: item.id, title: item.title, status: 'manual', rules: [], reason: `${MISSING_INPUT_REASON[missing]}${hitNote}` }
+      return { id: item.id, title: item.title, status: 'manual', rules: [], reason: `${reasons.join('；')}${hitNote}` }
     }
     if (item.rules.length === 0) {
       return { id: item.id, title: item.title, status: 'manual', rules: [], reason: MANUAL_REASON }
@@ -397,7 +420,7 @@ export function createDomainCheckTool(): ToolDefinition {
       '按专利领域缺陷清单对一份申请文件跑确定性自检（不调用模型）。当前支持 mechanical（机械域 30 项）、software（软件/AI 域 28 项）与 chemical（化学域 33 项）。',
       '它把 claim_lint（权利要求形式）与 validate_specification（说明书）的结论按清单项汇总：每项给出 pass（已核干净）、hit（命中，附规则与说明）或 manual（须人工判断，不得视为通过）。',
       'manual 有两种来源：判据本身不可机械判定；或规则只覆盖该缺陷的一部分（未命中不等于通过，reason 会说明覆盖到哪）。',
-      '输入 text 为说明书全文；传 claims 才能跑权项相关项；传 abstract 才能跑摘要项；传 patent_type 才能跑实用新型客体项。software 域会自动按 tech_domain=software 运行软件客体与模型公开规则；chemical 域会自动按 tech_domain=chemical 运行化学撰写与公开规则。',
+      '输入 text 为说明书全文；传 claims 才能跑权项相关项；传 abstract 才能跑摘要项；传 title 才能跑发明名称项；传 patent_type 才能跑实用新型客体项。software 域会自动按 tech_domain=software 运行软件客体与模型公开规则；chemical 域会自动按 tech_domain=chemical 运行化学撰写与公开规则。',
       'passed 只在已运行的确定性规则未发现 error 且清单没有 manual 项时为 true；manual 项必须由人复核，不得视为通过。',
     ].join(''),
     parameters: {
@@ -405,6 +428,7 @@ export function createDomainCheckTool(): ToolDefinition {
       text: { type: 'string', required: true, description: '说明书全文（markdown 或纯文本）。' },
       claims: { type: 'string', description: '权利要求书全文（可选）；不传时权项相关清单项报 manual。' },
       abstract: { type: 'string', description: '摘要（可选）；不传时摘要相关清单项报 manual。' },
+      title: { type: 'string', description: '发明名称（可选）；不传时发明名称相关清单项报 manual。' },
       patent_type: { type: 'string', enum: ['invention', 'utility_model'], description: '专利类型（可选）；实用新型客体项需要它。' },
       figure_analysis: {
         ...FIGURE_ANALYSIS_INPUT_SCHEMA,
@@ -423,6 +447,7 @@ export function createDomainCheckTool(): ToolDefinition {
       const findings = collectFindings(args.text, {
         claims,
         abstract: args.abstract,
+        title: args.title,
         patentType: args.patent_type,
         figureAnalysis: args.figure_analysis,
         techDomain: domain,
@@ -430,6 +455,7 @@ export function createDomainCheckTool(): ToolDefinition {
       const available = new Set<ChecklistInput>()
       if (claims.trim().length > 0) available.add('claims')
       if (args.abstract !== undefined && args.abstract.trim().length > 0) available.add('abstract')
+      if (args.title !== undefined && args.title.trim().length > 0) available.add('title')
       // 空数组是附图分析被跳过时写入的状态（`atoms/figure-analysis.ts`），不是「已分析」；
       // 只有拿到至少一张可用图的分析结果，图面标号才算核过。
       if (args.figure_analysis?.some(figure => figure.usable) === true) available.add('figure_analysis')

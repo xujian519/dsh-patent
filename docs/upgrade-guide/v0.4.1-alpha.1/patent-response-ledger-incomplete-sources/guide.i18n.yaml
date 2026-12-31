@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/patent-response-ledger-incomplete-sources/guide.md
+/:
+  en: 1f9c57a912913066
+  zh: bca732a328d36e77
+/response-ledger-fails-on-malformed-required-sources:
+  en: 6a37ed42634de385
+  zh: 2a7adfeb4443538a
+/response-ledger-fails-on-malformed-required-sources/change:
+  en: a17c82fd6d27a1a0
+  zh: 599dcd88fea76f27
+/response-ledger-fails-on-malformed-required-sources/migration:
+  en: b42b04eec9f3eb31
+  zh: a74b26c852854d96

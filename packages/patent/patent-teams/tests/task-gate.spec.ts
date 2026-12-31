@@ -31,6 +31,19 @@ describe('validateTaskContract', () => {
   it('rejects an unregistered worker', () => {
     expect(() => validateTaskContract('ghost-worker', COMPLETE)).toThrow(/is not registered/)
   })
+
+  it('applies placeholder-aware field checks to task-level overrides', () => {
+    expect(validateTaskContract('patent-search-commander', '公开日：本轮未做', ['公开日'])).toMatchObject({
+      valid: false,
+      missingHardFields: ['公开日'],
+      degraded: true,
+    })
+    expect(validateTaskContract('patent-search-commander', '公开日：2024', ['公开日'])).toMatchObject({
+      valid: true,
+      missingHardFields: [],
+      degraded: false,
+    })
+  })
 })
 
 describe('runQualityGate', () => {
@@ -41,5 +54,8 @@ describe('runQualityGate', () => {
     const verdict = runQualityGate(ctx, 'patent-search-commander', MISSING, 0.7, ['公开日'])
     expect(verdict.satisfied).toBe(false)
     expect(verdict.failures[0]).toContain('契约缺字段:公开日')
+    const placeholder = runQualityGate(ctx, 'patent-search-commander', '公开日：本轮未做', 0.7, ['公开日'])
+    expect(placeholder.satisfied).toBe(false)
+    expect(placeholder.failures[0]).toContain('契约缺字段:公开日')
   })
 })

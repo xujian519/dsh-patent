@@ -142,6 +142,17 @@ describe('checkPfeConsistency：结构性判据', () => {
     ])
     expect(violations.map(v => v.tripleId)).toEqual(['T2'])
   })
+
+  it('directly constructed whitespace-only features do not satisfy the solution slot', () => {
+    expect(violationIds([triple({ features: ['   ', '\t'] })])).toEqual([
+      'pfe-problem-without-solution',
+      'pfe-insight-without-solution',
+    ])
+    expect(violationIds([triple({ id: 'T1', features: ['   '], insight: null })])).toEqual([
+      'pfe-problem-without-solution',
+    ])
+    expect(violationIds([triple({ features: ['  特征A  '] })])).toEqual([])
+  })
 })
 
 describe('checkPfeConsistency：层级下的子树承接', () => {

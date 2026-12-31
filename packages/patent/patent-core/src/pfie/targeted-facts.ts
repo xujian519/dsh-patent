@@ -4,7 +4,7 @@
  */
 
 import { asRecord } from '@deepseek-ai/dsh-value'
-import { readStringArray, readText, type PfeParseResult } from './model.ts'
+import { readStringArray, readText, pfeTextItems, type PfeParseResult } from './model.ts'
 import type { PFETriple } from './types.ts'
 
 /** extract 支持的目标事实输出模式。 */
@@ -124,11 +124,11 @@ export function applyTargetedFacts(
     triples: triples.map(triple => ({
       ...triple,
       features: [
-        ...triple.features,
+        ...pfeTextItems(triple.features),
         ...(facts.features ?? []).filter(item => item.targetId === triple.id).map(item => item.value.trim()),
       ],
       effects: [
-        ...triple.effects,
+        ...pfeTextItems(triple.effects),
         ...(facts.effects ?? []).filter(item => item.targetId === triple.id).map(item => item.value.trim()),
       ],
     })),

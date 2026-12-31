@@ -157,6 +157,75 @@ describe('response-ledger atom', () => {
     expect(summary.sourcesMissing).toEqual([])
   })
 
+  it('reports required sources with malformed entries as incomplete instead of clean', async () => {
+    const out = await handler.execute({
+      state: {
+        response_check_violations: [{ message: '缺 ruleId' }],
+        response_concision_violations: [7],
+        adversary_review_disputes: [{ point: '缺 relation' }, '文本'],
+        amendment_basis_violations: [null, '文本'],
+        claim_lint_findings: [{ severity: 'error' }],
+        office_action: JSON.stringify({ parseConflicts: [] }),
+      },
+    })
+    const summary = matrixOf(out)
+    expect(summary.sourcesMissing).toEqual([])
+    expect(summary.sourcesIncomplete).toEqual([
+      'response-check', 'adversary-review', 'amendment-basis', 'claim-lint',
+    ])
+    expect(summary.blockingOpen).toBe(0)
+    expect(summary.passed).toBe(false)
+    expect(out.response_ledger_passed).toBe(false)
+    const report = String(out.response_ledger_report)
+    expect(report).toContain('结构化结果含无法识别条目')
+    expect(report).toContain('response-check、adversary-review、amendment-basis、claim-lint')
+  })
+
+  it('marks an optional source with malformed entries incomplete without failing the ledger', async () => {
+    const summary = foldResponseLedger({
+      response_check_violations: [],
+      response_concision_violations: [],
+      adversary_review_disputes: [],
+      amendment_basis_violations: [],
+      claim_lint_findings: [],
+      office_action: JSON.stringify({ parseConflicts: [{ source: '缺候选' }, null] }),
+    })
+    expect(summary.sourcesMissing).toEqual([])
+    expect(summary.sourcesIncomplete).toEqual(['parse-conflict'])
+    expect(summary.passed).toBe(true)
+    const out = await handler.execute({
+      state: {
+        response_check_violations: [],
+        response_concision_violations: [],
+        adversary_review_disputes: [],
+        amendment_basis_violations: [],
+        claim_lint_findings: [],
+        office_action: JSON.stringify({ parseConflicts: [{ source: '缺候选' }] }),
+      },
+    })
+    expect(String(out.response_ledger_report)).toContain('可选源结构化结果含无法识别条目')
+  })
+
+  it('treats a non-array concision channel as an incomplete response-check source', () => {
+    const summary = foldResponseLedger({
+      ...FULL_STATE,
+      response_concision_violations: '文本',
+    })
+    expect(summary.sourcesMissing).toEqual([])
+    expect(summary.sourcesIncomplete).toEqual(['response-check'])
+    expect(summary.passed).toBe(false)
+  })
+
+  it('keeps valid entries from a partially malformed source and still marks it incomplete', () => {
+    const summary = foldResponseLedger({
+      ...FULL_STATE,
+      claim_lint_findings: [LINT_FINDING, { severity: 'error' }],
+    })
+    expect(summary.entries.some(entry => entry.source === 'claim-lint')).toBe(true)
+    expect(summary.sourcesIncomplete).toEqual(['claim-lint'])
+    expect(summary.passed).toBe(false)
+  })
+
   it('缺省可选字段时用稳定兜底：document 标识与默认文案', () => {
     const summary = foldResponseLedger({
       response_check_violations: [{ ruleId: 'PR-X' }],

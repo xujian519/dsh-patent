@@ -19,6 +19,7 @@ import { type Atom } from '../../atom.ts'
 import { type PipelineState, type StageExecuteInput, type StageHandler, getStateArray } from '../../handler.ts'
 import { checkAtomic } from '../../../problem/atomicChecker.ts'
 import { readPfeHierarchy, type PFETriple, type PfeHierarchy } from './extract.ts'
+import { hasPfeText } from '../../../pfie/model.ts'
 import { degraded } from './llm.ts'
 
 /**
@@ -80,7 +81,7 @@ export function checkPfeConsistency(triples: readonly PFETriple[]): PfeConsisten
   const byId = new Map(triples.map(triple => [triple.id, triple]))
   /** 本组或任一子组是否有特征（子树遍历时 `visited` 只防字面构造的环状输入）。 */
   const covered = (triple: PFETriple, visited: Set<string>): boolean => {
-    if (triple.features.length > 0) return true
+    if (hasPfeText(triple.features)) return true
     for (const childId of hierarchy.children.get(triple.id) ?? []) {
       if (visited.has(childId)) continue
       visited.add(childId)

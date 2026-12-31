@@ -53,7 +53,7 @@ kind: "package-reference"
 
 默认根在 workspace 之外。成员保留 `write`/`edit`/`bash`，而 workspace-write 沙箱把这些工具限制在 workspace 内；状态根若在 workspace 内，成员就能直接改 `team.json`，绕过 attempt 能力与质量门禁。绝对 `stateDir` 原样使用；相对值仍按 workspace 解析以兼容旧配置。旧版把团队放在 `<workspace>/.patent-teams` 的部署，需把该目录整体移到新根；查找在配置根缺失但发现旧目录时，会在错误里点名旧路径。`DSH_PERMISSION_MODE=danger-full-access` 会移除沙箱，此防护依赖 workspace-write 默认。
 
-`qualityGate` 默认关闭，只作用于创建时带 `worker` 契约的任务。完成时必须带输出（本次提交，或之前更新已存下）；契约缺字段、内容不足或规则门禁命中都会把任务打回给成员并附反馈。派工消息会列出 worker 的字面硬字段；任务可用 `contract_fields` 覆盖该列表，空数组表示本任务的交付物不是该 worker 的标准产物、跳过字面字段检查。`passThreshold` 只控制何时在反馈中点名综合评分偏低，不决定是否打回。
+`qualityGate` 默认关闭，只作用于创建时带 `worker` 契约的任务。完成时必须带输出（本次提交，或之前更新已存下）；契约缺字段、内容不足或规则门禁命中都会把任务打回给成员并附反馈。派工消息会列出 worker 的字面硬字段；任务可用 `contract_fields` 覆盖该列表，空数组表示本任务的交付物不是该 worker 的标准产物、跳过字面字段检查。任务级覆盖与 worker 契约使用同一份占位感知的字段声明判定，「本轮未做」等占位或否定值仍算字段缺失。`passThreshold` 只控制何时在反馈中点名综合评分偏低，不决定是否打回。
 
 每个成员都是队长的可续子会话，与队长同处一次预设生成。它的工具面由成员共享基线（文件、shell、后台任务、委派、团队通道与校验工具）、组合挂载的 `mcp__cnlaw__*`、角色声明且确实存在的工具，以及四件协作工具（`claim_task`、`update_task`、`send_message`、`status`）组成；队长专用改动工具与通用 `send_message` 被拒绝。没有角色的成员，或没有 cnlaw 的组合，退回仅拒绝模式。允许列表按队长的会话上下文解析，预设自身注册的工具因此能到达子会话；每次启动成员都传入完整的拒绝列表（`deny` 接受继承面尚未提供的名字），允许列表中的未知名字仍会让成员创建失败。
 

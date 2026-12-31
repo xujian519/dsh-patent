@@ -245,6 +245,46 @@ describe('rule_check', () => {
     expect(text(result)).toContain(`评估输入: text ${body.length} 字 · `)
   })
 
+  it('rejects a scope whose domain filter leaves no ordinary rule to evaluate', async () => {
+    const ruleSet: RuleSet = {
+      rules: [{
+        id: 'other-domain', name: '其他域规则', severity: 'major', action: 'warn', domain: 'other_domain',
+        check: { type: 'keyword_blocklist', keywords: ['禁止词'] },
+      }],
+    }
+    const tool = createRuleCheckTool({ loader: () => ruleSet, synonyms: () => new Map() })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'rule_check', { text: '干净文本', scope: 'patent-oa-response' }, 'r-empty-domain')
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain('patent-oa-response')
+    expect(JSON.stringify(result.content)).toContain('请求域')
+    expect(JSON.stringify(result.content)).toContain('已加载域')
+    expect(JSON.stringify(result.content)).toContain('other_domain')
+  })
+
+  it('marks a dual-only scope unevaluated when notice is absent', async () => {
+    const tool = createRuleCheckTool({ loader: () => dualRules, synonyms: () => new Map() })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'rule_check', { text: '答复正文。', scope: 'patent-oa-response' }, 'r-only-dual')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect((result.value as RuleCheckOutput).unevaluated).toBe(true)
+    expect(text(result)).toContain('未评估')
+    expect(text(result)).not.toContain('无违规')
+  })
+
+  it('evaluates dual-only scopes and omits the unevaluated flag when a notice is parsed', async () => {
+    const tool = createRuleCheckTool({ loader: () => dualRules, synonyms: () => new Map() })
+    const ctx = await ctxWith(tool)
+    const notice = '权利要求 1-2 不具备创造性，不符合专利法第22条第3款的规定。'
+    const response = '关于创造性：对比文件 1 与 2 的结合无技术启示。'
+    const result = await execute(ctx, 'rule_check', { text: response, scope: 'patent-oa-response', notice }, 'r-only-dual-notice')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect((result.value as RuleCheckOutput).unevaluated).toBeUndefined()
+    expect(text(result)).not.toContain('未评估')
+  })
+
   it('reports zero violations on clean text', async () => {
     const ruleSet: RuleSet = { rules: [{ id: 'r1', name: '禁止词', severity: 'critical', action: 'block', check: { type: 'keyword_blocklist', keywords: ['禁止词'] } }] }
     const tool = createRuleCheckTool({ loader: () => ruleSet, synonyms: () => new Map() })

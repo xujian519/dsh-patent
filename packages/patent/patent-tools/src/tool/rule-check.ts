@@ -77,6 +77,8 @@ export type RuleCheckOutput = {
   dualInputNoticeIssue?: string
   /** 提供了 `notice`，但当前 scope 没有可评估的双输入规则时的显式提示。 */
   noticeIgnored?: string
+  /** 没有任何规则实际参与评估时为 true，模型不得把它读成“无违规”。 */
+  unevaluated?: boolean
   /**
    * 规则资产降级警告（如同义词资产缺失，同义词匹配退化为纯关键词）。非空时模型
    * 据此判断本次判定强度低于完整资产。
@@ -158,7 +160,7 @@ function renderRuleCheck(value: RuleCheckOutput): string {
   // `text` is a required input, so an evaluation always reports at least one identity.
   const trailer = `${warnings}${assetWarnings}${skipped}${ignored}${blocked}\n${evaluated}`
   if (value.violations.length === 0) {
-    return `${header}rule_check(${value.scope}): 无违规${trailer}`
+    return `${header}rule_check(${value.scope}): ${value.unevaluated === true ? '未评估' : '无违规'}${trailer}`
   }
   const counts = new Map<string, number>()
   for (const violation of value.violations) counts.set(violation.action, (counts.get(violation.action) ?? 0) + 1)
@@ -329,6 +331,7 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
           dualInputSkipped: { type: 'array', items: { type: 'string' } },
           dualInputNoticeIssue: { type: 'string' },
           noticeIgnored: { type: 'string' },
+          unevaluated: { type: 'boolean' },
           assetWarnings: { type: 'array', items: { type: 'string' } },
         },
       },
@@ -356,12 +359,25 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
       // 作业 scope 与 patent-full 同源加载，只在评估期按作业域过滤（规则集本身不变，
       // 故缓存与 pack 路径不受 scope 影响）。
       const domains = patentCaseDomains(scope)
+      const requestedDomains = domains !== undefined && domains.length > 0 ? domains : undefined
+      const appliesToScope = (rule: RuleSet['rules'][number]): boolean =>
+        requestedDomains === undefined || rule.domain === undefined || rule.domain === '' || requestedDomains.includes(rule.domain)
+      const applicableRules = ruleSet.rules.filter(appliesToScope)
+      const ordinaryRules = applicableRules.filter(rule => !isDualInputCheck(rule.check.type))
+      const dualRules = applicableRules.filter(rule => isDualInputCheck(rule.check.type))
+      if (applicableRules.length === 0 && requestedDomains !== undefined) {
+        const loadedDomains = [...new Set(ruleSet.rules
+          .map(rule => rule.domain)
+          .filter((domain): domain is string => domain !== undefined && domain !== ''))]
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `rule_check(${scope}): 过滤后没有可评估的规则（请求域：${requestedDomains.join('、')}；已加载域：${loadedDomains.join('、')}）。请检查 scope、规则域或规则资产。`,
+          { tool: 'rule_check', scope },
+        )
+      }
       const evaluation = evaluateText(args.text, ruleSet, synonymsCache, domains === undefined ? undefined : { domain: domains })
       // 双输入规则（PR-OA-008/009 一族）：只在提供 notice 时评估；未提供则显式列出，
       // 不静默跳过——否则「跑了 rule_check」与「双输入规则没跑」在结果上无法区分。
-      const dualRules = ruleSet.rules.filter(rule =>
-        isDualInputCheck(rule.check.type)
-        && (domains === undefined || rule.domain === undefined || domains.includes(rule.domain)))
       const noticeText = args.notice?.trim() ?? ''
       const dualViolations: RuleViolation[] = []
       let dualInputSkipped: string[] | undefined
@@ -392,6 +408,8 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
       const packHeader = pack !== null
         ? `规则分层: ${summarizeRulePackLayers(pack.layers)}（清单: ${pack.manifestPath ?? '无，默认 rules/base'}）`
         : undefined
+      const dualEvaluated = dualRules.length > 0 && dualInputSkipped === undefined && dualInputNoticeIssue === undefined
+      const unevaluated = ordinaryRules.length === 0 && !dualEvaluated
       const violations = [...evaluation.violations, ...dualViolations]
       return {
         scope,
@@ -414,6 +432,7 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
         ...(dualInputSkipped !== undefined ? { dualInputSkipped } : {}),
         ...(dualInputNoticeIssue !== undefined ? { dualInputNoticeIssue } : {}),
         ...(noticeIgnored !== undefined ? { noticeIgnored } : {}),
+        ...(unevaluated ? { unevaluated: true } : {}),
         ...(loadWarnings.length > 0 || assetWarnings.length > 0
           ? { assetWarnings: [...loadWarnings, ...assetWarnings] }
           : {}),

@@ -95,7 +95,12 @@ export type ResponseLedgerSummary = {
   passed: boolean
   /** 未提供结构化结果、因而未参与折叠的源，必需源与可选源都在内。 */
   sourcesMissing: ResponseLedgerSource[]
+  /** 提供了结构化结果但含无法识别条目、未完整折叠的源。 */
+  sourcesIncomplete: ResponseLedgerSource[]
 }
+
+/** 一个检查源的结构化结果状态。 */
+type SourceState = 'missing' | 'provided' | 'incomplete'
 
 /**
  * 取缺失的必需源。
@@ -105,6 +110,16 @@ export type ResponseLedgerSummary = {
  */
 function requiredMissingOf(summary: ResponseLedgerSummary): ResponseLedgerSource[] {
   return summary.sourcesMissing.filter(source => REQUIRED_SOURCES.includes(source))
+}
+
+/**
+ * 取结构化结果不完整的必需源。
+ *
+ * @param summary - 账本汇总。
+ * @returns 必需源中条目不可读的源，按 `sourcesIncomplete` 顺序。
+ */
+function requiredIncompleteOf(summary: ResponseLedgerSummary): ResponseLedgerSource[] {
+  return summary.sourcesIncomplete.filter(source => REQUIRED_SOURCES.includes(source))
 }
 
 /** 读取一个状态键的数组值；不是数组（含缺失）时返回 undefined。 */
@@ -132,34 +147,47 @@ function textList(value: unknown): string[] {
     : []
 }
 
+/** 把一组结构化条目折叠成 finding，并记录是否存在无法识别的条目。 */
+function foldRecords(
+  entries: readonly unknown[],
+  classify: (record: Record<string, unknown>) => ResponseLedgerFinding | 'malformed' | 'skip',
+): { findings: ResponseLedgerFinding[]; malformed: boolean } {
+  const findings: ResponseLedgerFinding[] = []
+  let malformed = false
+  for (const entry of entries) {
+    const record = asRecord(entry)
+    if (record === null) { malformed = true; continue }
+    const outcome = classify(record)
+    if (outcome === 'malformed') malformed = true
+    else if (outcome !== 'skip') findings.push(outcome)
+  }
+  return { findings, malformed }
+}
+
 /**
  * 把一个违规数组映射为 finding。
  *
  * 合规与表达质量两个通道的条目字段相同，只有定级不同，故由调用方给出 severity。
- * @param entries - 违规数组；缺失时返回空数组。
+ * @param entries - 违规数组。
  * @param severity - 该通道的定级。
  * @returns 归一后的 finding。
  */
 function violationFindings(
-  entries: readonly unknown[] | undefined,
+  entries: readonly unknown[],
   severity: ResponseLedgerFinding['severity'],
-): ResponseLedgerFinding[] {
-  const findings: ResponseLedgerFinding[] = []
-  for (const entry of entries ?? []) {
-    const record = asRecord(entry)
-    if (record === null) continue
+): { findings: ResponseLedgerFinding[]; malformed: boolean } {
+  return foldRecords(entries, (record) => {
     const ruleId = text(field(record, 'ruleId'))
-    if (ruleId === undefined) continue
+    if (ruleId === undefined) return 'malformed'
     const legalBasis = text(field(record, 'legalBasis'))
-    findings.push({
+    return {
       findingId: `oa:${ruleId}`,
       source: 'response-check',
       ...(legalBasis === undefined ? {} : { provision: legalBasis }),
       detail: text(field(record, 'message')) ?? `${ruleId} 违规`,
       severity,
-    })
-  }
-  return findings
+    }
+  })
 }
 
 /**
@@ -168,18 +196,38 @@ function violationFindings(
  * 合规通道的违规阻断交付，表达质量通道只提示——`response-check` 已按通道分开写出两个
  * 键，本模块据此定级，不重新判定通道归属。
  * @param state - 阶段执行态。
- * @returns 两类 finding，以及合规通道是否提供了结构化结果。
+ * @returns 两类 finding，以及该源的结构化结果状态。
  */
 function fromResponseCheck(state: PipelineState): {
   findings: ResponseLedgerFinding[]
-  complianceProvided: boolean
+  state: SourceState
 } {
   const compliance = readArray(state, 'response_check_violations')
-  const findings = [
-    ...violationFindings(compliance, 'block'),
-    ...violationFindings(readArray(state, 'response_concision_violations'), 'warn'),
-  ]
-  return { findings, complianceProvided: compliance !== undefined }
+  if (compliance === undefined) return { findings: [], state: 'missing' }
+  const rawConcision = state['response_concision_violations']
+  const concision = readArray(state, 'response_concision_violations')
+  const block = violationFindings(compliance, 'block')
+  const warn = violationFindings(concision ?? [], 'warn')
+  const incomplete = block.malformed || warn.malformed || (rawConcision !== undefined && concision === undefined)
+  return { findings: [...block.findings, ...warn.findings], state: incomplete ? 'incomplete' : 'provided' }
+}
+
+/**
+ * 把结构化条目数组折叠成 finding，并记录是否存在无法识别的条目。
+ * @param state - 阶段执行态。
+ * @param key - 阶段执行态中的结果数组键。
+ * @param classify - 把单个对象条目映射为 finding、畸形标记或跳过标记。
+ * @returns 归一后的 finding 与源状态。
+ */
+function foldEntries(
+  state: PipelineState,
+  key: string,
+  classify: (record: Record<string, unknown>) => ResponseLedgerFinding | 'malformed' | 'skip',
+): { findings: ResponseLedgerFinding[]; state: SourceState } {
+  const entries = readArray(state, key)
+  if (entries === undefined) return { findings: [], state: 'missing' }
+  const folded = foldRecords(entries, classify)
+  return { findings: folded.findings, state: folded.malformed ? 'incomplete' : 'provided' }
 }
 
 /**
@@ -187,49 +235,44 @@ function fromResponseCheck(state: PipelineState): {
  *
  * 只收分歧与基线遗漏两类：`agreement` 表示对立审查员认可该争点的处理，不是缺陷。
  * @param state - 阶段执行态。
- * @returns 归一后的 finding。
+ * @returns 归一后的 finding 与源状态。
  */
-function fromAdversaryReview(state: PipelineState): ResponseLedgerFinding[] {
-  const findings: ResponseLedgerFinding[] = []
-  for (const entry of readArray(state, 'adversary_review_disputes') ?? []) {
-    const record = asRecord(entry)
-    if (record === null) continue
+function fromAdversaryReview(state: PipelineState): { findings: ResponseLedgerFinding[]; state: SourceState } {
+  return foldEntries(state, 'adversary_review_disputes', (record) => {
     const relation = text(field(record, 'relation'))
-    if (relation === undefined || relation === 'agreement') continue
+    if (relation === undefined) return 'malformed'
+    if (relation === 'agreement') return 'skip'
     const statute = text(field(record, 'statute'))
     const claims = textList(field(record, 'claims'))
     const point = text(field(record, 'point')) ?? '对立审查员提出未处理的争点'
     const locator = claims.length === 0 ? undefined : `权利要求 ${claims.join('、')}`
-    findings.push({
+    return {
       findingId: `adv:${statute ?? 'unknown'}@${claims.join(',') || 'document'}`,
       source: 'adversary-review',
       ...(statute === undefined ? {} : { provision: statute }),
       ...(locator === undefined ? {} : { locator }),
       detail: point,
       severity: 'warn',
-    })
-  }
-  return findings
+    }
+  })
 }
 
 /**
  * 读取修改依据检查的违规。
  * @param state - 阶段执行态。
- * @returns 归一后的 finding。
+ * @returns 归一后的 finding 与源状态。
  */
-function fromAmendmentBasis(state: PipelineState): ResponseLedgerFinding[] {
-  return (readArray(state, 'amendment_basis_violations') ?? []).flatMap((entry) => {
-    const record = asRecord(entry)
-    if (record === null) return []
+function fromAmendmentBasis(state: PipelineState): { findings: ResponseLedgerFinding[]; state: SourceState } {
+  return foldEntries(state, 'amendment_basis_violations', (record) => {
     const claimNo = text(field(record, 'claimNo'))
-    return [{
+    return {
       findingId: `amend:${claimNo ?? 'document'}`,
-      source: 'amendment-basis' as const,
+      source: 'amendment-basis',
       provision: '专利法第33条',
       ...(claimNo === undefined ? {} : { locator: `权利要求 ${claimNo}` }),
       detail: text(field(record, 'detail')) ?? '修改后权项的新增特征未记载于原申请文件',
-      severity: 'block' as const,
-    }]
+      severity: 'block',
+    }
   })
 }
 
@@ -238,26 +281,24 @@ function fromAmendmentBasis(state: PipelineState): ResponseLedgerFinding[] {
  *
  * 首期 severity 记 warn，与 `legal_gaps` 的该项口径一致。
  * @param state - 阶段执行态。
- * @returns 归一后的 finding。
+ * @returns 归一后的 finding 与源状态。
  */
-function fromClaimLint(state: PipelineState): ResponseLedgerFinding[] {
-  return (readArray(state, 'claim_lint_findings') ?? []).flatMap((entry) => {
-    const record = asRecord(entry)
-    if (record === null) return []
+function fromClaimLint(state: PipelineState): { findings: ResponseLedgerFinding[]; state: SourceState } {
+  return foldEntries(state, 'claim_lint_findings', (record) => {
     const rule = text(field(record, 'rule'))
-    if (rule === undefined) return []
+    if (rule === undefined) return 'malformed'
     const claim = field(record, 'claim')
     const claimText = typeof claim === 'number' ? String(claim) : undefined
     const severity = text(field(record, 'severity'))
     const basis = text(field(record, 'basis'))
-    return [{
+    return {
       findingId: `lint:${rule}@${claimText ?? 'document'}`,
-      source: 'claim-lint' as const,
+      source: 'claim-lint',
       ...(basis === undefined ? {} : { provision: basis }),
       ...(claimText === undefined ? {} : { locator: `权利要求 ${claimText}` }),
       detail: text(field(record, 'message')) ?? `${rule} 形式缺陷`,
-      severity: severity === 'error' ? 'block' as const : 'warn' as const,
-    }]
+      severity: severity === 'error' ? 'block' : 'warn',
+    }
   })
 }
 
@@ -270,7 +311,10 @@ function fromClaimLint(state: PipelineState): ResponseLedgerFinding[] {
  * @param state - 阶段执行态。
  * @returns 冲突列表；该可选源未提供时为 `undefined`。
  */
-function readParseConflicts(state: PipelineState): NoticeParseConflict[] | undefined {
+function readParseConflicts(state: PipelineState): {
+  conflicts: NoticeParseConflict[]
+  state: SourceState
+} {
   const raw = state['office_action']
   let parsed: unknown = raw
   if (typeof raw === 'string') {
@@ -278,24 +322,30 @@ function readParseConflicts(state: PipelineState): NoticeParseConflict[] | undef
       parsed = JSON.parse(raw)
     } catch {
       // JSON.parse 只抛 SyntaxError：通知书不是 JSON 时该可选源按缺失观测。
-      return undefined
+      return { conflicts: [], state: 'missing' }
     }
   }
   const record = asRecord(parsed)
-  if (record === null) return undefined
+  if (record === null) return { conflicts: [], state: 'missing' }
   const conflicts = record['parseConflicts']
-  if (!Array.isArray(conflicts)) return undefined
-  return conflicts.flatMap((entry): NoticeParseConflict[] => {
+  if (!Array.isArray(conflicts)) return { conflicts: [], state: 'missing' }
+  let malformed = false
+  const valid: NoticeParseConflict[] = []
+  for (const entry of conflicts) {
     const item = asRecord(entry)
-    if (item === null) return []
+    if (item === null) { malformed = true; continue }
     const source = text(field(item, 'source'))
     const basis = text(field(item, 'basis'))
     const candidates = item['candidates']
-    if (source === undefined || basis === undefined || !Array.isArray(candidates)) return []
+    if (source === undefined || basis === undefined || !Array.isArray(candidates)) {
+      malformed = true
+      continue
+    }
     const values = candidates.filter((candidate): candidate is string => typeof candidate === 'string')
-    if (values.length === 0) return []
-    return [{ source, candidates: values, basis }]
-  })
+    if (values.length === 0) { malformed = true; continue }
+    valid.push({ source, candidates: values, basis })
+  }
+  return { conflicts: valid, state: malformed ? 'incomplete' : 'provided' }
 }
 
 /**
@@ -333,24 +383,28 @@ function fromParseConflicts(conflicts: readonly NoticeParseConflict[]): Response
  */
 export function foldResponseLedger(state: PipelineState): ResponseLedgerSummary {
   const sourcesMissing: ResponseLedgerSource[] = []
-  const responseCheck = fromResponseCheck(state)
-  if (!responseCheck.complianceProvided) sourcesMissing.push('response-check')
-  for (const [source, key] of [
-    ['adversary-review', 'adversary_review_disputes'],
-    ['amendment-basis', 'amendment_basis_violations'],
-    ['claim-lint', 'claim_lint_findings'],
-  ] as const) {
-    if (readArray(state, key) === undefined) sourcesMissing.push(source)
+  const sourcesIncomplete: ResponseLedgerSource[] = []
+  const recordState = (source: ResponseLedgerSource, status: SourceState): void => {
+    if (status === 'missing') sourcesMissing.push(source)
+    else if (status === 'incomplete') sourcesIncomplete.push(source)
   }
+  const responseCheck = fromResponseCheck(state)
+  recordState('response-check', responseCheck.state)
+  const adversaryReview = fromAdversaryReview(state)
+  recordState('adversary-review', adversaryReview.state)
+  const amendmentBasis = fromAmendmentBasis(state)
+  recordState('amendment-basis', amendmentBasis.state)
+  const claimLint = fromClaimLint(state)
+  recordState('claim-lint', claimLint.state)
   const parseConflicts = readParseConflicts(state)
-  if (parseConflicts === undefined) sourcesMissing.push('parse-conflict')
+  recordState('parse-conflict', parseConflicts.state)
 
   const findings = [
     ...responseCheck.findings,
-    ...fromAdversaryReview(state),
-    ...fromAmendmentBasis(state),
-    ...fromClaimLint(state),
-    ...fromParseConflicts(parseConflicts ?? []),
+    ...adversaryReview.findings,
+    ...amendmentBasis.findings,
+    ...claimLint.findings,
+    ...fromParseConflicts(parseConflicts.conflicts),
   ]
   const entries: ResponseLedgerEntry[] = findings.map(finding => ({
     ...finding,
@@ -367,20 +421,26 @@ export function foldResponseLedger(state: PipelineState): ResponseLedgerSummary 
     introduced: entries.length,
     blockingOpen,
     // 必需源未参与折叠时账本只覆盖了部分检查面：没有阻断项不等于通过。
-    passed: blockingOpen === 0 && sourcesMissing.every(source => !REQUIRED_SOURCES.includes(source)),
+    passed: blockingOpen === 0 && REQUIRED_SOURCES.every(source =>
+      !sourcesMissing.includes(source) && !sourcesIncomplete.includes(source)),
     sourcesMissing,
+    sourcesIncomplete,
   }
 }
 
 /** 把账本渲染成可读报告。 */
 function renderLedger(summary: ResponseLedgerSummary): string {
   const requiredMissing = requiredMissingOf(summary)
+  const requiredIncomplete = requiredIncompleteOf(summary)
   const optionalMissing = summary.sourcesMissing.filter(source => !REQUIRED_SOURCES.includes(source))
+  const optionalIncomplete = summary.sourcesIncomplete.filter(source => !REQUIRED_SOURCES.includes(source))
   let headline: string
   if (summary.blockingOpen > 0) {
     headline = `答复账本：${String(summary.blockingOpen)} 条阻断项未销账（共 ${String(summary.entries.length)} 条）`
   } else if (requiredMissing.length > 0) {
     headline = `答复账本：已折叠的 ${String(summary.entries.length)} 条无阻断项，但 ${String(requiredMissing.length)} 个检查源未提供结果，本轮不算通过`
+  } else if (requiredIncomplete.length > 0) {
+    headline = `答复账本：已折叠的 ${String(summary.entries.length)} 条无阻断项，但 ${String(requiredIncomplete.length)} 个检查源的结构化结果含无法识别条目，本轮不算通过`
   } else {
     headline = `答复账本：无阻断项（共 ${String(summary.entries.length)} 条，其中 warning ${String(summary.entries.length - summary.blockingOpen)} 条）`
   }
@@ -392,8 +452,14 @@ function renderLedger(summary: ResponseLedgerSummary): string {
   if (requiredMissing.length > 0) {
     lines.push(`- 未提供结构化结果、未参与折叠：${requiredMissing.join('、')}`)
   }
+  if (requiredIncomplete.length > 0) {
+    lines.push(`- 结构化结果含无法识别条目、未完整折叠：${requiredIncomplete.join('、')}`)
+  }
   if (optionalMissing.length > 0) {
     lines.push(`- 可选源未提供、未参与折叠（不影响通过判定）：${optionalMissing.join('、')}`)
+  }
+  if (optionalIncomplete.length > 0) {
+    lines.push(`- 可选源结构化结果含无法识别条目（不影响通过判定）：${optionalIncomplete.join('、')}`)
   }
   return lines.join('\n')
 }

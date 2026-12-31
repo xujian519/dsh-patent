@@ -49,10 +49,10 @@ describe('domain_check: 机械域清单', () => {
     expect(value.items).toHaveLength(30)
     expect(value.passed).toBe(false)
     expect(countBy(value.items, 'hit')).toBe(0)
-    // 001/025 需要图面标号数据、021/022/024 需要专利类型，本次未提供 → manual，不得算通过；
+    // 001/025 需要图面标号数据、021/022/024 需要专利类型、004 需要摘要与标题，本次未提供 → manual，不得算通过；
     // 002/013/018/030 的规则只覆盖缺陷的一部分，未命中也是 manual。
-    expect(countBy(value.items, 'pass')).toBe(5)
-    expect(countBy(value.items, 'manual')).toBe(25)
+    expect(countBy(value.items, 'pass')).toBe(4)
+    expect(countBy(value.items, 'manual')).toBe(26)
     expect(itemOf(value, 'MECH-DC-001')?.reason).toContain('附图分析结果')
     expect(itemOf(value, 'MECH-DC-021')?.reason).toContain('patent_type')
     // 渲染在无命中时也要给出稳定的段落结构
@@ -61,6 +61,34 @@ describe('domain_check: 机械域清单', () => {
     const text = blocks.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
     expect(text).toContain('## 命中（按清单项）\n- 无')
     expect(text).toContain('通过')
+  })
+
+  it('MECH-DC-004 requires claims, abstract, and title before passing', async () => {
+    const missingAll = await run({ domain: 'mechanical', text: SPEC })
+    expect(itemOf(missingAll, 'MECH-DC-004')?.status).toBe('manual')
+    expect(itemOf(missingAll, 'MECH-DC-004')?.reason).toContain('未提供 claims')
+    expect(itemOf(missingAll, 'MECH-DC-004')?.reason).toContain('未提供 abstract')
+    expect(itemOf(missingAll, 'MECH-DC-004')?.reason).toContain('未提供 title')
+
+    const clean = await run({
+      domain: 'mechanical', text: SPEC, claims: PRODUCT_CLAIMS,
+      abstract: '本发明公开一种检测装置，包括壳体，用于检测。', title: '一种检测装置',
+    })
+    expect(itemOf(clean, 'MECH-DC-004')?.status).toBe('pass')
+
+    const missingTitle = await run({
+      domain: 'mechanical', text: SPEC, claims: PRODUCT_CLAIMS,
+      abstract: '本发明公开一种检测装置，包括壳体，用于检测。',
+    })
+    expect(itemOf(missingTitle, 'MECH-DC-004')?.status).toBe('manual')
+    expect(itemOf(missingTitle, 'MECH-DC-004')?.reason).toContain('未提供 title')
+
+    const hit = await run({
+      domain: 'mechanical', text: SPEC, claims: PRODUCT_CLAIMS,
+      abstract: '本发明公开一种检测装置，包括壳体，用于检测。', title: '一种世界领先检测装置',
+    })
+    expect(itemOf(hit, 'MECH-DC-004')?.status).toBe('hit')
+    expect(hit.findings.some(finding => finding.rule === 'title_prohibited_word')).toBe(true)
   })
 
   it('提供可用的附图分析结果后图面标号项才算核过；全部不可用时保持 manual', async () => {
@@ -136,8 +164,8 @@ describe('domain_check: 机械域清单', () => {
     expect(itemOf(value, 'MECH-DC-022')?.status).toBe('pass')
     expect(itemOf(value, 'MECH-DC-024')?.status).toBe('manual')
     expect(itemOf(value, 'MECH-DC-024')?.reason).toContain('不能据此判定通过')
-    expect(countBy(value.items, 'pass')).toBe(7)
-    expect(countBy(value.items, 'manual')).toBe(23)
+    expect(countBy(value.items, 'pass')).toBe(6)
+    expect(countBy(value.items, 'manual')).toBe(24)
   })
 
   it('多项从属同时命中 009 与 010', async () => {
@@ -251,6 +279,20 @@ describe('domain_check: 软件域清单', () => {
   it('软件域不套用机械域清单项', async () => {
     const value = await run({ domain: 'software', text: SOFTWARE_SPEC, claims: SOFTWARE_CLAIMS })
     expect(value.items.some(item => item.id.startsWith('MECH-DC-'))).toBe(false)
+  })
+
+  it('SOFT-DC-004 waits for claims, abstract, and title before passing', async () => {
+    const missingTitle = await run({
+      domain: 'software', text: SOFTWARE_SPEC, claims: SOFTWARE_CLAIMS,
+      abstract: '本发明公开一种图像识别方法，用于识别图像。',
+    })
+    expect(itemOf(missingTitle, 'SOFT-DC-004')?.status).toBe('manual')
+    expect(itemOf(missingTitle, 'SOFT-DC-004')?.reason).toContain('未提供 title')
+    const clean = await run({
+      domain: 'software', text: SOFTWARE_SPEC, claims: SOFTWARE_CLAIMS,
+      abstract: '本发明公开一种图像识别方法，用于识别图像。', title: '一种图像识别方法',
+    })
+    expect(itemOf(clean, 'SOFT-DC-004')?.status).toBe('pass')
   })
 })
 

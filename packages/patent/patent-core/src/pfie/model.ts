@@ -22,6 +22,37 @@ export function readStringArray(value: unknown, label: string): string[] | strin
   return result
 }
 
+/**
+ * 将 PFIE 文本列表中的合法项 trim 后返回，用于统一判定与展示。
+ * @param values - 待归一的文本列表。
+ * @returns 去除首尾空白后仍非空的项。
+ */
+export function pfeTextItems(values: readonly string[] | undefined): string[] {
+  return (values ?? []).map(value => value.trim()).filter(value => value.length > 0)
+}
+
+/**
+ * PFIE 文本列表是否至少有一项非空内容。
+ * @param values - 待判定的文本列表。
+ * @returns 至少一项 trim 后非空时为 true。
+ */
+export function hasPfeText(values: readonly string[] | undefined): boolean {
+  return pfeTextItems(values).length > 0
+}
+
+/**
+ * 读取 PFIE 特征/效果文本列表：拒绝非字符串与仅含空白的项，合法项统一 trim。
+ * @param value - 外部 JSON 值。
+ * @param label - 错误文本中的字段路径。
+ * @returns 归一化后的文本数组，或错误原因。
+ */
+export function readPfeTextArray(value: unknown, label: string): string[] | string {
+  const raw = readStringArray(value, label)
+  if (typeof raw === 'string') return raw
+  const result = raw.map(item => item.trim())
+  return result.some(item => item.length === 0) ? `${label} 含有空项` : result
+}
+
 /** 读取非空字符串。 */
 export function readText(value: unknown, _label: string): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined
@@ -45,9 +76,9 @@ export function parsePfeTriples(value: unknown): PfeParseResult<PFETriple[]> {
     if (problem === undefined) return { ok: false, reason: `pfe_triples ${id} 缺少非空 problem` }
     if (ids.has(id)) return { ok: false, reason: `pfe_triples 的 id 重复：${id}` }
     ids.add(id)
-    const features = readStringArray(record['features'], `pfe_triples ${id} 的 features`)
+    const features = readPfeTextArray(record['features'], `pfe_triples ${id} 的 features`)
     if (typeof features === 'string') return { ok: false, reason: features }
-    const effects = readStringArray(record['effects'], `pfe_triples ${id} 的 effects`)
+    const effects = readPfeTextArray(record['effects'], `pfe_triples ${id} 的 effects`)
     if (typeof effects === 'string') return { ok: false, reason: effects }
     const insight = record['insight'] === undefined ? undefined : readText(record['insight'], 'insight')
     if (record['insight'] !== undefined && insight === undefined) {

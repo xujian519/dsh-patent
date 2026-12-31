@@ -293,6 +293,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates`（PR #1353）；PFIE 三元组与候选解析对 `features`/`effects` 逐项 trim 并拒绝空白条目，评估、定向事实合并、候选内容与 PFE 一致性门禁只把非空文本当作内容；更新 README/工具相关文档与 `patent-pfie-blank-items` 升级指南，补空白拒绝与 trim 回归。
+
 ## F-PAT-160 工作区模式锁和模式记录按路径拼写区分同一物理目录
 
 - 位置：`packages/patent/patent-case/src/case-lock.ts` 的 `WorkspaceModeWriteLock.acquire`，`src/workspace-mode.ts` 的 `LocalWorkspaceModeStore.modePath`，以及 `src/config.ts` 的路径归一。
@@ -1186,6 +1188,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates`（PR #1353）；`rule_check` 过滤后零可评估规则改抛 `invalid_tool_input`，仅剩未评估双输入规则时输出 `unevaluated: true` 并渲染“未评估”；同步输出 schema、README、工具目录与 `patent-gate-tools-title-and-unevaluated` 升级指南，补回归。
 
 ## F-PAT-214 尚未到 `effectiveFrom` 的规则仍参与 block 且没有时间效力警告
 
@@ -4817,6 +4821,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates`（PR #1353）；`domain_check` 新增可选 `title`，为 `MECH-DC-004`/`SOFT-DC-004` 声明 `claims`/`abstract`/`title` 规则级依赖，缺输入转 `manual` 并列出未执行规则；同步工具目录、快照、README 与升级指南，更新既有计数期望并补回归。
+
 ## F-PAT-468 compactPatentNumber 在剥离校验位前不先去分隔符，带连字符的 CN 申请号仍以 `.0` 被校验器拒绝
 
 - 位置：`packages/patent/patent-tools/src/tool/patent-metadata.ts` 的 `compactPatentNumber`：先去除空白并大写，随后立刻用 `/^(CN)?(\d{12})\.\d$/` 剥离 CN 申请号校验位，最后才移除 `-`、`:`、`/`。只要数字主体含可接受分隔符，校验位正则就不命中，最终字符串保留点后缀，工具在 scrape 前以 `invalid_tool_input` 拒绝。
@@ -6587,6 +6593,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates`（PR #1353）；`response-ledger` 将含非对象或缺稳定标识条目的源记入 `sourcesIncomplete`，必需源不完整时 `passed:false`，可选源畸形只报告；同步摘要/矩阵字段、报告文本、4 份会话快照、README 与 `patent-response-ledger-incomplete-sources` 升级指南，补畸形与部分有效回归。
+
 ## F-PAT-594 withFileLock 释放失败覆盖操作本身的返回值或领域异常，调用方无法区分已提交与未执行
 
 - 位置：`packages/util/atomic-write/src/index.ts` 的 `withFileLock` 结尾：`try { return await operation() } finally { await rm(lockPath,{force:true}) }`。`finally` 中 unlink 权限、目录只读、I/O 等错误会直接替代 `operation()` 的返回值或抛出的原始错误；成功路径也没有说明“操作已完成但锁释放失败”，失败路径则丢失领域异常。
@@ -8233,6 +8241,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates`（PR #1353）；任务级 `contract_fields` 复用 `validateWorkerOutput` 的占位感知字段声明检查并统一 `valid`/`degraded`；增加覆盖参数与占位“本轮未做”回归，同步 README。
 
 ## F-PAT-704 团队成员名与团队名原样写入子代理 persona，可注入系统提示并触发模板变量错误
 
@@ -10728,6 +10738,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates`（PR #1353）；workflow manifest 的 `validation.maxRetries`、`stages[].retry.maxRetries` 与 `runStageOnce` 的 `maxRetries` 限制在 0–100 安全整数（共享 `assertWorkflowRetryLimit`），超限抛 `WorkflowError` 且不执行；同步 README、工具文档与 `patent-workflow-retry-limit` 升级指南，补回归。
 
 ## F-PAT-731 prompt_char_limit 没有业务上限，stage 传 1e20 可把整份长文直接送入模型并放大提示词与费用
 

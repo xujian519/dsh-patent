@@ -10,8 +10,10 @@ export { parseInline, parseMarkdown } from './markdown.ts'
 export {
   DEFAULT_ZIP_READ_LIMITS,
   DOCUMENT_PART,
+  ENDNOTE_PART_LABEL,
   FOOTER_PART_LABEL,
   FOOTER_PART_PREFIX,
+  FOOTNOTE_PART_LABEL,
   HEADER_PART_LABEL,
   HEADER_PART_PREFIX,
   HEADING_LEVELS,
@@ -22,6 +24,7 @@ export {
 } from './types.ts'
 export type {
   DocxBlock,
+  DocxExtractOptions,
   DocxInlineRun,
   DocxProblem,
   DocxProblemCode,

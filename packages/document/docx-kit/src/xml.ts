@@ -38,6 +38,12 @@ const XML_FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/gu
 /** Opening delimiter of a CDATA section. */
 const CDATA_OPEN = '<![CDATA['
 
+/** Namespace bound to the reserved `xml` prefix. */
+export const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace'
+
+/** Namespace bound to the reserved `xmlns` prefix. */
+export const XMLNS_NAMESPACE = 'http://www.w3.org/2000/xmlns/'
+
 /**
  * Escaped form of one character of XML text.
  * @param character - one character.
@@ -286,7 +292,13 @@ export function scanXml(source: string): XmlScan {
 export interface XmlNode {
   /** Element name, namespace prefix included. */
   readonly name: string
-  /** Quoted attributes. */
+  /** Resolved namespace URI; `''` for no namespace and `undefined` for an unbound prefix. */
+  readonly namespace: string | undefined
+  /** Local element name without its namespace prefix. */
+  readonly localName: string
+  /** Namespace bindings in scope at this element, keyed by prefix with `''` for the default. */
+  readonly namespaces: ReadonlyMap<string, string>
+  /** Quoted attributes, keyed by qualified name. */
   readonly attributes: ReadonlyMap<string, string>
   /** Character data directly inside the element, with entity references resolved. */
   readonly text: string
@@ -301,13 +313,134 @@ interface MutableXmlNode extends XmlNode {
   readonly children: MutableXmlNode[]
 }
 
+/** A qualified name split into its namespace prefix and local name. */
+interface QualifiedName {
+  readonly prefix: string | undefined
+  readonly localName: string
+}
+
+/**
+ * Split one qualified name into prefix and local name.
+ * @param name - the qualified name.
+ * @returns the parts, or `undefined` when the name uses a malformed prefix.
+ */
+function splitQualifiedName(name: string): QualifiedName | undefined {
+  const colon = name.indexOf(':')
+  if (colon < 0) return { prefix: undefined, localName: name }
+  if (colon === 0 || colon === name.length - 1) return undefined
+  if (name.indexOf(':', colon + 1) >= 0) return undefined
+  return { prefix: name.slice(0, colon), localName: name.slice(colon + 1) }
+}
+
+/**
+ * Resolve one namespace prefix against the bindings in scope.
+ * @param namespaces - bindings in scope.
+ * @param prefix - the prefix to resolve; `xml` and `xmlns` are reserved.
+ * @returns the namespace URI, or `undefined` when the prefix is unbound.
+ */
+export function resolveNamespacePrefix(
+  namespaces: ReadonlyMap<string, string>,
+  prefix: string,
+): string | undefined {
+  if (prefix === 'xml') return XML_NAMESPACE
+  if (prefix === 'xmlns') return XMLNS_NAMESPACE
+  return namespaces.get(prefix)
+}
+
+/**
+ * Extend one element's inherited namespace bindings with its declarations.
+ * @param parent - bindings in scope at the parent element.
+ * @param attributes - the element's raw attributes.
+ * @returns the parent bindings, or a new map when the element declares a binding.
+ */
+function elementNamespaces(
+  parent: ReadonlyMap<string, string>,
+  attributes: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
+  let extended: Map<string, string> | undefined
+  for (const [name, value] of attributes) {
+    if (name === 'xmlns') {
+      extended ??= new Map(parent)
+      extended.set('', value)
+      continue
+    }
+    if (name.startsWith('xmlns:')) {
+      extended ??= new Map(parent)
+      extended.set(name.slice('xmlns:'.length), value)
+    }
+  }
+  return extended ?? parent
+}
+
+/**
+ * Resolve one element name against its in-scope bindings.
+ * @param name - the qualified element name.
+ * @param namespaces - bindings in scope at the element.
+ * @returns the resolved namespace and local name.
+ */
+function elementName(name: string, namespaces: ReadonlyMap<string, string>): QualifiedName & { namespace: string | undefined } {
+  const split = splitQualifiedName(name)
+  if (split === undefined) return { prefix: undefined, localName: name, namespace: undefined }
+  const namespace = split.prefix === undefined
+    ? namespaces.get('') ?? ''
+    : resolveNamespacePrefix(namespaces, split.prefix)
+  return { ...split, namespace }
+}
+
+/**
+ * Read one namespace-qualified attribute value.
+ * @param node - the element holding the attribute.
+ * @param namespace - the required namespace URI; `''` selects an unprefixed attribute.
+ * @param localName - the attribute's local name.
+ * @returns the decoded value, or `undefined` when the element has no such attribute.
+ */
+export function xmlAttribute(node: XmlNode, namespace: string, localName: string): string | undefined {
+  for (const [name, value] of node.attributes) {
+    if (name === 'xmlns' || name.startsWith('xmlns:')) continue
+    const split = splitQualifiedName(name)
+    if (split === undefined || split.localName !== localName) continue
+    const uri = split.prefix === undefined ? '' : resolveNamespacePrefix(node.namespaces, split.prefix)
+    if (uri === namespace) return value
+  }
+  return undefined
+}
+
+/**
+ * Find the first element or attribute whose namespace prefix has no binding.
+ * @param root - the synthetic root returned by {@link buildXmlTree}.
+ * @returns the offending qualified name, or `undefined` when every prefix is bound.
+ */
+export function findUnboundPrefix(root: XmlNode): string | undefined {
+  const pending: XmlNode[] = [root]
+  while (pending.length > 0) {
+    const node = pending.pop() as XmlNode
+    if (node.namespace === undefined && node.name !== '') return node.name
+    for (const name of node.attributes.keys()) {
+      if (name === 'xmlns' || name.startsWith('xmlns:')) continue
+      const split = splitQualifiedName(name)
+      if (split?.prefix !== undefined && resolveNamespacePrefix(node.namespaces, split.prefix) === undefined) return name
+    }
+    for (let index = node.children.length - 1; index >= 0; index -= 1) pending.push(node.children[index] as XmlNode)
+  }
+  return undefined
+}
+
 /**
  * Build the element tree of a token stream.
  * @param tokens - tokens of one document.
  * @returns the synthetic root element; a stray closing tag is ignored and an unclosed element keeps its children.
  */
 export function buildXmlTree(tokens: readonly XmlToken[]): XmlNode {
-  const root: MutableXmlNode = { name: '', attributes: new Map(), text: '', children: [], parent: undefined }
+  const root: MutableXmlNode = {
+    name: '',
+    namespace: '',
+    localName: '',
+    namespaces: new Map(),
+    attributes: new Map(),
+    text: '',
+    children: [],
+    parent: undefined,
+  }
   let current = root
   for (const token of tokens) {
     switch (token.kind) {
@@ -318,8 +451,13 @@ export function buildXmlTree(tokens: readonly XmlToken[]): XmlNode {
         if (current.parent !== undefined) current = current.parent
         break
       case 'start': {
+        const namespaces = elementNamespaces(current.namespaces, token.attributes)
+        const resolved = elementName(token.name, namespaces)
         const node: MutableXmlNode = {
           name: token.name,
+          namespace: resolved.namespace,
+          localName: resolved.localName,
+          namespaces,
           attributes: token.attributes,
           text: '',
           children: [],

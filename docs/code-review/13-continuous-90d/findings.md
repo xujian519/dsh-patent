@@ -9147,6 +9147,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；三个投影遍历入口改为显式栈迭代；新增 8,000/20,000 层嵌套、表格单元格深层、畸形深层 XML 与真实 `writeZip`→`extractDocxText` 回归。
+
 ## F-DOC-077 DOCX 文本投影同时遍历 mc:AlternateContent 的 Choice 与 Fallback，互斥正文被重复或直接拼接
 
 - 位置：`packages/document/docx-kit/src/docx-read.ts` 的 `collectLines` 对所有非 `w:p`/`w:tbl` 子节点无条件递归，`elementsText` 与 `collectParagraphTexts` 又递归所有子元素；`xml.ts` 的 `buildXmlTree` 保留了 `mc:AlternateContent` 下的 `mc:Choice` 和 `mc:Fallback` 两棵子树，读取投影没有按 Markup Compatibility 选择唯一有效分支。F-PAT-608 是专利交付附图扫描中的平行问题，`docx-kit` 的正文投影是独立入口。
@@ -9160,6 +9162,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；新增 `docx-xml.ts` 命名空间感知有效树与 `mc:AlternateContent` 分支选择，块级/行内/嵌套/表格/内容控件只投影生效分支。
+
 ## F-DOC-078 DOCX 读取器按固定 w: 前缀匹配元素与属性，合法默认命名空间或自定义前缀文档被判为空正文
 
 - 位置：`packages/document/docx-kit/src/xml.ts` 的 `scanXml`/`buildXmlTree` 只保存 XML 限定名 qname，不解析命名空间 URI；`packages/document/docx-kit/src/docx-read.ts` 的 `PARAGRAPH='w:p'`、`TABLE='w:tbl'`、`ROW='w:tr'`、`CELL='w:tc'`、`TEXT='w:t'`、`PARAGRAPH_STYLE='w:pStyle'`、`OUTLINE_LEVEL='w:outlineLvl'` 与 `VALUE_ATTRIBUTE='w:val'` 直接比较字符串。XML 中前缀只是命名空间的局部缩写，同一 URI 可以绑定默认命名空间或任意前缀。
@@ -9172,6 +9176,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；XML 建树解析作用域命名空间并保留 namespace/localName；`docx-read.ts` 改为按 URI 与本地名匹配，未绑定前缀报 `malformed-xml`。
 
 ## F-DOC-079 DOCX 最终文本投影同时包含 moveFrom 与 moveTo 修订，移动的段落或词句被重复
 
@@ -9188,6 +9194,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；投影改为接受全部修订的最终视图：跳过 `moveFrom`、`delText` 与已删除行，保留 `moveTo`/`ins`，删除段落标记与下一段合并。
+
 ## F-DOC-080 DOCX 文本投影静默丢弃 w:sym 可见符号，公式符号消失或文本粘连乃至误报 no-text
 
 - 位置：`packages/document/docx-kit/src/docx-read.ts` 的 `elementsText` 只把名为 `w:t` 的节点文本追加到结果，对其他节点仅递归其子节点；行内 `<w:sym w:font="…" w:char="…"/>` 没有字符子节点，因此被静默跳过，段落、表格单元格和页眉页脚都复用该入口。F-PAT-617 处理 `w:tab`/`w:br`/`w:cr` 分隔控制，本项是独立的可见符号内容。
@@ -9202,6 +9210,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；新增 `docx-symbols.ts` 映射 Symbol/Wingdings 字形并报告未映射码位；`w:noBreakHyphen`/`w:softHyphen` 投影为可辨识 Unicode。
+
 ## F-DOC-081 DOCX 投影把 w:vanish 隐藏文本当正文，空节被掩盖且字符预算和模型可见内容失真
 
 - 位置：`packages/document/docx-kit/src/docx-read.ts` 的 `elementsText` 只读取 `w:t` 文本，不检查所属 run 的 `w:rPr/w:vanish`、字符样式、段落样式或文档默认样式；`pushParagraph`/`cellText` 把结果交给 `extractDocxText`。`packages/document/document-deliver/src/tool.ts` 对 DOCX 直接把该投影传入 `checkDocumentText`，并按正文计算空节、占位符、禁用词与字符预算。
@@ -9214,6 +9224,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；新增 `docx-styles.ts` 解析 `basedOn` 链、字符/段落样式与 `docDefaults` 的 `w:vanish` 继承；默认隐藏、`includeHidden` 可选、损坏或循环样式引用 fail-closed 报 `invalid-reference`。
 
 ## F-DOC-082 DOCX XML 部件与 ZIP UTF-8 名称用非 fatal 解码，非法或截断字节静默变成 U+FFFD 且 problems 为空
 
@@ -9228,6 +9240,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；XML 部件与声明 UTF-8 的 ZIP 名称改为严格 UTF-8 解码，失败报 `invalid-encoding`/`corrupt-entry`；旧名称按 CP437 解码。
 
 ## F-DOC-083 文档交付把 HTML 注释、属性和脚本中的禁用词当引用正文并产生误导性 anti_pattern 警告
 
@@ -9453,6 +9467,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；按主文档关系读取脚注/尾注部件，输出行内标记与正文后标签块；跳过分隔符/孤立注释并报告缺失、重复、坏关系/坏 XML。
+
 ## F-DOC-101 DOCX 文本框内多个段落被递归 w:t 扁平拼接，并与紧邻宿主正文直接粘连
 
 - 位置：`packages/document/docx-kit/src/docx-read.ts` 的 `elementsText` 递归所有后代并把遇到的 `w:t` 直接相加，没有在嵌套的 `w:txbxContent/w:p` 处保留段落边界；`pushParagraph` 处理宿主 `w:p` 后 `collectLines` 直接 `continue`，因此文本框段落不会作为独立行投影。
@@ -9478,6 +9494,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；新增 `docx-math.ts` 迭代线性化 OMML 分数、上下标、根式、定界符、n 元运算符、函数、极限与矩阵，未知结构降级保留内容。
 
 ## F-DOC-103 DOCX Markdown 表格强制行首竖线，省略外侧管道的合法 GFM 表格被降为段落或拆成孤立表头与数据
 
@@ -9518,6 +9536,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；表格投影按 `tblGrid`/`gridBefore`/`gridAfter`/`gridSpan`/`vMerge` 对齐逻辑列，续格输出 `^`，非法跨度或越界报 `invalid-structure`。
+
 ## F-DOC-106 document_deliver 的 Markdown/HTML 核验用宽松 UTF-8 解码，损坏字节被替换后仍报告 checked
 
 - 位置：`packages/document/document-deliver/src/tool.ts` 的 `checkDeliverable` 文本分支对 `ctx.fs.readBytes` 结果执行 `new TextDecoder().decode(bytes)`，默认 UTF-8 解码器在非法字节处不抛错而写入 U+FFFD；随后文本被 `checkDocumentText` 检查并返回 `status:'checked'`。
@@ -9543,6 +9563,8 @@
 - 预估工作量：L。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；新增 `docx-numbering.ts` 按 OPC 关系加载 `numbering.xml`，渲染多格式、层级、覆盖与样式继承编号，计数器按故事独立，缺失或非法引用报 `invalid-reference`。
 
 ## F-DOC-108 文档交付的 HTML 可见文本只解码六个命名实体，`&copy;`/`&mdash;` 等合法字符被按源码长度计入预算
 
@@ -10306,6 +10328,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-docx-projection`（PR #1351）；新增 `docx-altchunk.ts`/`docx-altchunk-part.ts` 解析 `w:altChunk` 关系并按原位置投影 HTML/RTF/纯文本可见文本；外部、缺失或不支持格式报问题且不执行内容。
 
 ## F-LEG-073 法律与专利共享续指只接受单字连词，正式并列引用“第143条或者第144条、第145条”漏掉后续全部条号
 

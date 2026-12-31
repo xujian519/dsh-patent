@@ -747,6 +747,38 @@ describe('canonical deliverable identity', () => {
     expect(fold.produced.map(entry => entry.identity)).toEqual(['/ws/out/report.html', '/ws/out/summary.html'])
   })
 
+  it('keeps two different identities apart even when they declare the same spelling', () => {
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      write(2, 'w1', 'report.md'),
+      resolvedResult(3, 'w1', '/ws/a/report.md'),
+      write(4, 'w2', 'report.md'),
+      resolvedResult(5, 'w2', '/ws/b/report.md'),
+      write(6, 'w3', 'report.md'),
+      result(7, 'w3'),
+    ])
+
+    const fold = documentDeliverablesViewDefinition.create().replace({ nodes: [], timeline: timelineOf(value) })
+    expect(fold.produced.map(entry => entry.identity)).toEqual(['/ws/a/report.md', '/ws/b/report.md', undefined])
+    expect(fold.produced[0]?.path).toBe('report.md')
+    expect(fold.produced[1]?.path).toBe('report.md')
+  })
+
+  it('joins one legacy path row and never lets a conflicting identity overwrite it', () => {
+    const legacyFirst = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      write(2, 'w0', 'report.md'),
+      result(3, 'w0'),
+      write(4, 'w1', 'report.md'),
+      resolvedResult(5, 'w1', '/ws/a/report.md'),
+      write(6, 'w2', 'report.md'),
+      resolvedResult(7, 'w2', '/ws/b/report.md'),
+    ])
+    const fold = documentDeliverablesViewDefinition.create().replace({ nodes: [], timeline: timelineOf(legacyFirst) })
+    expect(fold.produced.map(entry => entry.identity)).toEqual(['/ws/a/report.md', '/ws/b/report.md'])
+    expect(fold.produced.map(entry => entry.seq)).toEqual([3, 7])
+  })
+
   it('joins an unresolved registration to an already-identified write of the same spelling', () => {
     // Degrade path while the Host half is not yet in the log: the mutation
     // records a canonical target but the registration result carries no
@@ -875,6 +907,18 @@ describe('canonical deliverable identity', () => {
       checks: [{ path: ABS, format: 'html', status: 'checked', findings: [] }],
     })
     expect(reports?.get(ABS)).toEqual({ status: 'checked', findings: [] })
+  })
+
+  it('keeps the recorded byte version and rejects malformed version metadata', () => {
+    const reports = parseCheckReports({
+      checks: [{ path: ABS, format: 'html', status: 'checked', version: 'v1', findings: [] }],
+    })
+    expect(reports?.get(ABS)).toEqual({ status: 'checked', version: 'v1', findings: [] })
+    for (const version of ['', '   ', 7, null, {}]) {
+      expect(parseCheckReports({
+        checks: [{ path: ABS, format: 'html', status: 'checked', version, findings: [] }],
+      })).toBeUndefined()
+    }
   })
 })
 

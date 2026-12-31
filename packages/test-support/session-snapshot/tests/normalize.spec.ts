@@ -1305,6 +1305,28 @@ describe('scrubSessionSnapshot', () => {
     expect(scrubSessionSnapshot(output)).toBe(output)
   })
 
+  it('normalizes deliverable check file versions without touching other versions', () => {
+    const records = [
+      { type: 'session', id: 's' },
+      {
+        type: 'tool/result',
+        data: { meta: { checks: [
+          { path: 'out/a.md', version: '16777233:1:2:3:4' },
+          null,
+          { path: 'out/b.md', version: 7 },
+        ] } },
+      },
+      { type: 'tool/result', data: { meta: { style: 'assistant-neutral' } } },
+      { type: 'feedback/message-put', data: { item: { version: 'opaque-version' } } },
+    ]
+    const input = records.map(record => JSON.stringify(record)).join('\n')
+    const output = scrubSessionSnapshot(input)
+    expect(output).toContain('{"path":"out/a.md","version":"{{fileVersion}}"}')
+    expect(output).toContain('{"path":"out/b.md","version":7}')
+    expect(output).toContain('"version":"opaque-version"')
+    expect(scrubSessionSnapshot(output)).toBe(output)
+  })
+
   it('preserves the header while projecting and scrubbing each body record', () => {
     const header = '  {"type":"session","version":0,"id":"s","createdAt":7}  '
     const system = systemMessageEvent('secret', 0)

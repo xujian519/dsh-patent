@@ -35,16 +35,18 @@ export const PLACEHOLDER_MARKERS = {
 
 /**
  * The unfilled double-brace placeholder: any non-empty run between `{{` and
- * `}}` that holds neither a brace nor a newline, at most 80 characters. A name
- * may be CJK or carry surrounding spaces (`{{ case_id }}`); a consumer trims it
- * before matching a variable name.
+ * the next `}}`, with no length limit and no restriction on braces or line
+ * breaks inside. A name may be CJK or carry surrounding spaces (`{{ case_id }}`);
+ * a consumer trims it before matching a variable name. Template declarations
+ * reject names containing braces or line separators, while the scan still sees
+ * any undeclared brace form a draft leaves behind.
  *
  * A caller owns the returned expression's `lastIndex`, so each call returns a
  * fresh one rather than sharing a stateful instance across scan sites.
  * @returns a new global, Unicode regular expression matching one placeholder.
  */
 export function placeholderBracePattern(): RegExp {
-  return /\{\{[^{}\n]{1,80}\}\}/gu
+  return /\{\{[\s\S]+?\}\}/gu
 }
 
 /**

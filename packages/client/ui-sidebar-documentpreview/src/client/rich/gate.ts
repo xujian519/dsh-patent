@@ -48,7 +48,8 @@ export function checkRichSize(byteLength: number, limits: RichSizeLimits, sizeOv
 
 /**
  * Detect Markdown syntax that the minimal schema cannot preserve.
- * Code fences and inline code are ignored so examples never trigger the gate.
+ * Fenced code (including fences inside blockquotes or list items), indented
+ * code blocks, and inline code are ignored so examples never trigger the gate.
  * @param body - Markdown body text (BOM and frontmatter already removed).
  * @returns the first unsupported syntax family, or null when editable.
  */
@@ -87,32 +88,81 @@ function hasRawHtml(content: string): boolean {
   return new RegExp(HTML_TAG.source, 'gu').test(content)
 }
 
-/** Blank fenced blocks and inline code spans so their contents cannot trip syntax gates. */
+/** Strip blockquote and list-marker container prefixes so fences inside them are still found. */
+function stripContainerPrefix(line: string): string {
+  let rest = line
+  for (;;) {
+    const quote = /^ {0,3}> ?/u.exec(rest)
+    if (quote !== null) {
+      rest = rest.slice(quote[0].length)
+      continue
+    }
+    const list = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+/u.exec(rest)
+    if (list !== null) {
+      rest = rest.slice(list[0].length)
+      continue
+    }
+    return rest
+  }
+}
+
+/** Width of leading indentation, counting a tab as four columns. */
+function indentWidth(line: string): number {
+  let width = 0
+  for (const char of line) {
+    if (char === ' ') width += 1
+    else if (char === '\t') width += 4
+    else break
+  }
+  return width
+}
+
+/** Blank fenced and indented code blocks plus inline code spans so their contents cannot trip syntax gates. */
 function stripMarkdownCode(content: string): string {
-  if (!content.includes('`') && !content.includes('~')) return content
   const lines = content.split('\n')
   let fence: { readonly char: string; readonly length: number } | undefined
+  let indented = false
+  let previousBlank = true
   const kept: string[] = []
   for (const line of lines) {
     const trimmed = line.replace(/\r$/u, '')
-    const match = /^ {0,3}(`{3,}|~{3,})/u.exec(trimmed)
-    if (fence === undefined) {
+    const rest = stripContainerPrefix(trimmed)
+    const blankLine = rest.trim() === ''
+    const match = /^ {0,3}(`{3,}|~{3,})/u.exec(rest)
+    if (fence !== undefined) {
       if (match !== null) {
         const marker = match[1] as string
-        fence = { char: marker.charAt(0), length: marker.length }
-        kept.push('')
-      } else {
-        kept.push(stripInlineCode(trimmed))
-      }
-    } else {
-      if (match !== null) {
-        const marker = match[1] as string
-        if (marker.charAt(0) === fence.char && marker.length >= fence.length && trimmed.slice(match[0].length).trim() === '') {
+        if (marker.charAt(0) === fence.char && marker.length >= fence.length && rest.slice(match[0].length).trim() === '') {
           fence = undefined
         }
       }
       kept.push('')
+      previousBlank = true
+      indented = false
+      continue
     }
+    if (match !== null) {
+      const marker = match[1] as string
+      fence = { char: marker.charAt(0), length: marker.length }
+      kept.push('')
+      previousBlank = true
+      indented = false
+      continue
+    }
+    if (blankLine) {
+      kept.push('')
+      previousBlank = true
+      continue
+    }
+    if (indentWidth(rest) >= 4 && (indented || previousBlank)) {
+      indented = true
+      previousBlank = false
+      kept.push('')
+      continue
+    }
+    indented = false
+    previousBlank = false
+    kept.push(stripInlineCode(trimmed))
   }
   return kept.join('\n')
 }

@@ -45,7 +45,7 @@ Front-matter fields, read from the upstream template contract:
 | `formats` | Supported render formats; absent means Markdown only. |
 | `vars` | Variable definitions, each with `name`, `type`, `required`, `default`, and `description`. |
 
-A variable's `type` is one of `string`, `multiline`, `number`, or `bool`; an absent type is a single-line string. `language` is the only field this batch added to the upstream assets, and `formats` was written out explicitly where the upstream asset relied on the implicit Markdown-only default. The upstream composition and history fields (`extends`, `shared_vars`, `changelog`) are not carried: nothing composes or projects templates (see the Dev Note).
+A variable's `type` is one of `string`, `multiline`, `number`, or `bool`; an absent type is a single-line string. `language` is the only field this batch added to the upstream assets, and `formats` was written out explicitly where the upstream asset relied on the implicit Markdown-only default. The upstream composition and history fields (`extends`, `shared_vars`, `changelog`) are accepted and ignored: nothing composes or projects templates (see the Dev Note). Any other unknown top-level or `vars` entry field fails the load, as does a variable name containing braces or a line break.
 
 <a id="list_doc_templates-tool"></a>
 ## list_doc_templates tool
@@ -55,7 +55,7 @@ A variable's `type` is one of `string`, `multiline`, `number`, or `bool`; an abs
 <a id="render_doc_template-tool"></a>
 ## render_doc_template tool
 
-`render_doc_template` resolves one template's variables and renders it. The result carries the suggested file name, the content type, the encoding, the residual placeholders, and the validation warnings. `format` defaults to Markdown and must be one the template declares; `title`, `author`, `date`, and `filename` override the template's own values, and `output_path` writes the rendered document through the session filesystem — UTF-8 text through `writeText`, a DOCX package through `writeBytes` — reporting the written path and byte count instead of repeating the document. An inline render without `output_path` returns the document in `content` and the resolved Markdown body in `markdown`; a DOCX render requires `output_path`, so the package never enters the result.
+`render_doc_template` resolves one template's variables and renders it. The result carries the suggested file name, the content type, the encoding, the residual placeholders, and the validation warnings. `format` defaults to Markdown and must be one the template declares; `title`, `author`, `date`, and `filename` override the template's own values, and `output_path` writes the rendered document through the session filesystem — UTF-8 text through `writeText`, a DOCX package through `writeBytes` — reporting the written path and byte count instead of repeating the document. A relative `output_path` resolves against the calling session's live working directory through `workingDirectory.ensure`, falling back to the Session header cwd only when that service is not mounted. An inline render without `output_path` returns the document in `content` and the resolved Markdown body in `markdown`; a DOCX render requires `output_path`, so the package never enters the result.
 
 The call fails rather than returning a degraded document for an unknown template, an unknown style name, a format the template does not support, a variable whose value is not a string, and a missing required variable. A type mismatch and an unfilled placeholder are not failures: they are reported as a warning and as a residual placeholder, because a caller may still want the partially filled document.
 
@@ -67,7 +67,7 @@ The call fails rather than returning a degraded document for an unknown template
 - `VarSchema.validate` reports a missing required variable before its type, since an absent value has no type, and reports `invalid_type` for a value that is not a number or not `true`/`false`.
 - `VarSchema.applyDefaults` copies the variables into a prototype-free map and fills the declared defaults; an empty default is no default.
 - `substitutePlaceholders` replaces only the placeholders it has an own-property value for, so an unfilled placeholder, including one named after a prototype member, stays in the text.
-- The returned `residual` lists every distinct `{{name}}` placeholder still present (CJK and inner-space names included, the name trimmed), in first-occurrence order, and `warnings` lists the validation issues in declaration order.
+- The returned `residual` lists every distinct `{{name}}` placeholder still present (CJK, inner-space, long, inner-brace, and multiline names included, the name trimmed), in first-occurrence order, and `warnings` lists the validation issues in declaration order.
 
 Upstream returned both lists to the caller and stopped there. This package keeps that pipeline and adds one decision above it: the render path turns a `missing_required` warning into an error, because a document missing a required variable is not a document a caller should deliver. The residual list is the deterministic evidence a document gate reads; it is reported for every successful render.
 

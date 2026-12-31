@@ -22,6 +22,27 @@ const MAX_ASSET_BYTES = 4 * 1024 * 1024
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024
 const MAX_ASSETS = 64
 
+/** Classic script MIME types browsers execute (exact values; parameters disqualify). */
+const CLASSIC_SCRIPT_TYPES = new Set([
+  '',
+  'application/ecmascript',
+  'application/javascript',
+  'application/x-ecmascript',
+  'application/x-javascript',
+  'text/ecmascript',
+  'text/javascript',
+  'text/javascript1.0',
+  'text/javascript1.1',
+  'text/javascript1.2',
+  'text/javascript1.3',
+  'text/javascript1.4',
+  'text/javascript1.5',
+  'text/jscript',
+  'text/livescript',
+  'text/x-ecmascript',
+  'text/x-javascript',
+])
+
 /** Whether this reference can be read relative to the original document, never the parent application URL. */
 function relative(reference: string): boolean {
   return reference.length > 0 && !/^(?:[a-z][a-z\d+.-]*:|[/\\#?])/iu.test(reference) && !reference.includes('\0')
@@ -55,7 +76,7 @@ export async function packHtml(
   for (const element of template.content.querySelectorAll('script[src],link[href]')) {
     const script = element.localName === 'script'
     const type = element.getAttribute('type')?.trim().toLowerCase() ?? ''
-    if (script && !['', 'text/javascript', 'application/javascript'].includes(type)) continue
+    if (script && !CLASSIC_SCRIPT_TYPES.has(type)) continue
     if (!script && !(element.getAttribute('rel') ?? '').toLowerCase().split(/\s+/u).includes('stylesheet')) continue
     // The selector requires the corresponding URL attribute.
     const reference = element.getAttribute(script ? 'src' : 'href') as string

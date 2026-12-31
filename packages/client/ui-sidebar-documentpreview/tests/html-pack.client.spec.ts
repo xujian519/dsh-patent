@@ -29,6 +29,23 @@ describe('packHtml', () => {
     expect(read).not.toHaveBeenCalled()
   })
 
+  it('packs every classic script type the browser executes and rejects module or parameterized types', async () => {
+    const classic = ['', 'text/javascript', 'application/javascript', 'application/ecmascript', 'text/ecmascript', 'text/javascript1.0', 'application/x-javascript']
+    for (const type of classic) {
+      const read = vi.fn<ReadHtmlRelative>().mockResolvedValue(file(utf8('1')))
+      const attr = type === '' ? '' : ` type="${type}"`
+      const bundle = await packHtml(utf8(`<script${attr} src="./main.js"></script>`), read, new AbortController().signal)
+      expect(bundle.assets.map(asset => asset.kind)).toEqual(['script'])
+      expect(read).toHaveBeenCalledOnce()
+    }
+    for (const type of ['module', 'importmap', 'application/json', 'text/template', 'text/javascript; charset=utf-8', 'text/unknown']) {
+      const read = vi.fn<ReadHtmlRelative>()
+      const bundle = await packHtml(utf8(`<script type="${type}" src="./main.js"></script>`), read, new AbortController().signal)
+      expect(bundle.assets).toEqual([])
+      expect(read).not.toHaveBeenCalled()
+    }
+  })
+
   it('does not turn base-relative browser resources into local file reads', async () => {
     const read = vi.fn<ReadHtmlRelative>()
     for (const base of ['https://example.invalid/assets/', './assets/', 'file:///assets/']) {

@@ -65,7 +65,7 @@ Web 和桌面端均通过代码工作工具选择 HTML 预览策略。渲染器�
 - **渲染器自有流式加载** —— 视频容器（`mp4`、`webm`、`mov`、`m4v`、`ogv`）通过已鉴权 `/api/file` 路由上的 URL 渲染。正文从文件的 `file` Resource 元数据取得绝对路径与版本，把该版本写进 URL，并让浏览器用 Range 请求拖动进度；完整文件不进入视图状态。Host 仍会在每个请求中读取完整文件再切片，因此附件字节上限继续生效。
 - **重新载入** —— 手动重新载入仅让当前 Preview tab 通过自己的 Remote 回调重读，保留滚动偏好并淘汰旧请求。`ResourceGroup` 成员变化后，自动刷新使用相同回调。每个 tab 记忆自己的滚动偏移；新内容到达时，若记忆偏移在当前位置之下，视图移到该偏移，文本预览会继续读取后续页，直到该偏移可达或文件结束。内容短于记忆偏移时，停在内容末尾的滚动事件属于布局夹紧，不改写记忆偏移，因此文件变短后再变长仍会回到该位置。记忆的是像素距离，前文变化导致段落移动时不跟随段落。各成员首次元数据仅建立基线，不触发重新载入或首读版本对账；后续在读取期间收到的变化仍会留待下一次刷新。读取既不刷新共享元数据，也不清除其它 tab 的提示。
 
-开启代码工作工具时，HTML 以贴合正文四边的 Blob iframe 运行，沙箱属性严格为 `sandbox="allow-scripts"`，不含 `allow-same-origin`；脚本无法访问父应用的源或文件读取接口。渲染器通过注入的 Remote 回调，加载直接声明的相对 `.js` 经典脚本和 `.css` 样式表；固定安全上限为单个资源 4 MiB、总计 32 MiB、64 个不同资源。Host 代码解析关联路径，带 `baseFile` 的 `readBytes` 返回 Blob。依赖 Resource 在读取返回后加入，使用返回的 `absolutePath`，失败时则使用字符串类型的 `error.details.path`；没有 Host 路径时，Client 不自行猜测。在渲染器内部，base64 仅用于把 iframe 引导载荷嵌入脚本文本。`<base href>` 将依赖解析交给浏览器，HTTPS 资源也由浏览器处理。本地模块 import、CSS `url()`/`@import` 和动态 `fetch` 不使用 Host 文件访问。读取失败、无效 UTF-8 或超出上限都使预览失败，不发布部分资源包。替换或卸载文档会释放其 Blob URL。
+开启代码工作工具时，HTML 以贴合正文四边的 Blob iframe 运行，沙箱属性严格为 `sandbox="allow-scripts"`，不含 `allow-same-origin`；脚本无法访问父应用的源或文件读取接口。渲染器通过注入的 Remote 回调，加载直接声明的相对 `.js` 经典脚本和 `.css` 样式表；固定安全上限为单个资源 4 MiB、总计 32 MiB、64 个不同资源。Host 代码解析关联路径，带 `baseFile` 的 `readBytes` 返回 Blob。依赖 Resource 在读取返回后加入，使用返回的 `absolutePath`，失败时则使用字符串类型的 `error.details.path`；没有 Host 路径时，Client 不自行猜测。在渲染器内部，base64 仅用于把 iframe 引导载荷嵌入脚本文本。`<base href>` 将依赖解析交给浏览器，HTTPS 资源也由浏览器处理。本地模块 import、CSS `url()`/`@import` 和动态 `fetch` 不使用 Host 文件访问。只有 `type` 缺失或为精确经典 JavaScript MIME 类型的脚本才会被打包；module、import map、JSON 与带参数的 type 不打包。读取失败、无效 UTF-8 或超出上限都使预览失败，不发布部分资源包。替换或卸载文档会释放其 Blob URL。
 
 PNG、JPEG、GIF、WebP、BMP、ICO 和 SVG 通过 Blob URL 在 `<img>` 静态图片上下文中渲染，带 12px 内边距和圆角。图片默认适应宽度，但不会放大小于面板的内容；100% 使用图片的固有 CSS 像素宽度。图片在任一方向超出视口时，按住鼠标左键拖动可平移，指针显示为抓手或抓取状态。图片完全位于视口内时，拖动会将原文件交给输入框或外部应用；一次手势的模式保持到松开为止。Ctrl+滚轮和触控板捏合沿用共享缩放行为。缩放不会替换 `<img>` 或 Blob URL，因此动画图片会继续播放。位图超过固有尺寸后可能变虚，SVG 则继续使用浏览器的矢量渲染路径。SVG 标记绝不进入应用 DOM 或 iframe，因此其中的脚本无法执行，也无法访问父页面。替换或卸载图片会撤销其 Blob URL。
 
@@ -92,14 +92,14 @@ Markdown 文件默认以富文本（所见即所得编辑）打开；查看器�
 
 磁盘字节是唯一事实源。300ms 防抖只序列化候选草稿：Tiptap Markdown 先经语法门，再按未触碰的源码行做三路合并，并由 headless 编辑器完成往返证明后才可保存；任何解码、合并、证明或大小失败都 fail-closed，保留草稿且拒绝写入 canonical 输出。只有显式保存操作（Cmd/Ctrl+S、工具栏保存按钮或保存并关闭）会写入，使用同源最后版本调用带版本守卫的 `remote.workspaceFiles.writeBytes`。写入成功后采用返回的字节与版本，使自身回声不触发重载；草稿脏、保存中或失败时收到外部版本变化则进入冲突。文档级 `sidebar.right.tab.document.banner` slot 显示序列化/保存失败（含复制草稿）、冲突（确认后重新加载并放弃、复制草稿，或重新 stat 并确认后覆盖）与关闭保护：close handler 保留标签页，banner 提供保存并关闭、确认后放弃并关闭或取消。阻塞状态还会挂载 `beforeunload` 保护。
 
-在 `ui-sidebar-documentpreview` 条目上配置 `richMarkdown`；两个上限独立于 Host 的 `maxWriteBytes`。
+在 `ui-sidebar-documentpreview` 条目上配置 `richMarkdown`；两个上限独立于 Host 的 `maxWriteBytes`。修改 `richMarkdown` 无需重新加载页面即可到达已挂载的编辑器及其打开、保存序列化检查。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `richMarkdown.maxBytes` | `614400`（600 KiB） | 软字节上限；打开或保存更大文件需要该标签页的“仍要打开”操作 |
 | `richMarkdown.maxOverrideBytes` | `1048576`（1 MiB） | 硬字节上限；更大文件不会在富文本中打开 |
 
-工具栏提供正文、H1-H3、加粗/斜体/删除线、列表、引用、链接、图片、溢出菜单（H4/H5、代码块、表格、分割线）与保存；输入 `/` 打开按 `TextSearchIndex` 过滤的本地化命令菜单，支持方向键、Enter、Escape 与 IME 组合输入守卫。链接和图片按钮提示输入路径或 URL，不执行文档标记也不上传资源。编辑器文案位于八种支持语言的 `sidebarRichMarkdown` 中。原始 HTML/JSX、脚注与引用式链接一律 fail-closed，避免有损往返。
+工具栏提供正文、H1-H3、加粗/斜体/删除线、列表、引用、链接、图片、溢出菜单（H4/H5、代码块、表格、分割线）与保存；输入 `/` 打开按 `TextSearchIndex` 过滤的本地化命令菜单，支持方向键、Enter、Escape 与 IME 组合输入守卫。链接和图片按钮提示输入路径或 URL，不执行文档标记也不上传资源。编辑器文案位于八种支持语言的 `sidebarRichMarkdown` 中。原始 HTML/JSX、脚注与引用式链接一律 fail-closed，避免有损往返。语法门禁会忽略位于引用块或列表项内的围栏代码块、缩进代码块与行内代码片段。
 
 <a id="excel-preview"></a>
 ## Excel 预览
@@ -110,7 +110,7 @@ XLSX 预览在解析前从内存副本中移除 DrawingML 部件，并忽略工�
 
 CSV 和 TSV 默认使用表格查看器，选择「代码」可查看源文件。两者分别以逗号和制表符分隔字段，支持引号内分隔符、转义引号、多行字段、空字段和不等长行。首行仍作为数据。值保持为字面字符串，包括前导零、日期、布尔值和类似公式的文本。文本文件支持 UTF-8 或带 BOM 的 UTF-16；无效编码会显示转换提示。引号字段格式错误会使表格预览失败，不会静默丢弃数据。
 
-在同一个 `ui-sidebar-documentpreview` 条目上配置 `excel`。这些限制补充 Host 的完整文件读取限制；XLSX 解包会流式处理 ZIP 条目，并在条目数、单条目字节或总解压字节超过配置预算时立即停止，但仍不限制这些分配之外的浏览器进程内存。浏览器应用这些限制的方式与 [`office`](#office-preview) 相同。
+在同一个 `ui-sidebar-documentpreview` 条目上配置 `excel`。这些限制补充 Host 的完整文件读取限制；XLSX 解包会流式处理 ZIP 条目，并在条目数、单条目字节或总解压字节超过配置预算时立即停止，但仍不限制这些分配之外的浏览器进程内存。浏览器应用这些限制的方式与 [`office`](#office-preview) 相同。修改 `excel` 无需重新加载页面即可按新上限重新解析已打开的工作簿。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -134,7 +134,7 @@ CSV 和 TSV 默认使用表格查看器，选择「代码」可查看源文件�
 
 默认情况下（`vibeOfficePreview.enabled: true`），`.docx` 由内置的 VibeOffice（Quire）渲染器只读显示：vendored 的 Quire 静态页面（`apps/web/public/vibeoffice/`）在沙箱同源 iframe 中加载，文档字节经 `postMessage` 交给桥接脚本，脚本读取文档后显式设置只读（`L.ed.readOnly = true` 与 `contentEditable = 'false'`）并隐藏编辑界面与保存/打印快捷键。该渲染器不经过 Host 转换，页数与排版跟随 Quire（与 Word/WPS 页面布局更接近）；渲染器下拉中仍保留「Office 文档」作为回退，可切回原有 LibreOfficeKit 原生预览或 PDF 转换路径。Quire 不报告缺失字体，字体替换由固定 CSS 栈决定（例如 macOS 上楷体、仿宋可能落到 Songti SC）；`.pptx`、`.xlsx`、`.doc` 不受影响。`vibeOfficePreview.enabled` 默认 `true`，设为 `false` 可恢复原 Office 渲染器路径；`vibeOfficePreview.timeoutMs` 默认 `60000`，是单个修订从 iframe 挂载到收到渲染回执的看门狗时限，超时（包括 Quire 页面从未握手）会显示可重试的失败视图。
 
-[Web bundle](../../bundle/web-app/README.zh.md) 以 `ui-sidebar-documentpreview` 挂载本包。通过该条目的 `office` 设置配置临时 Office 缓存和远程读取时限；[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-client-ui-sidebar-documentpreview)定义可接受的值。`office`、`excel` 和 `vibeOfficePreview` 对象通过插件的[同步配置](../modules/README.zh.md#synced-plugin-configuration)送达浏览器；浏览器在插件激活时各读取一次，因此修改在下次页面加载或插件重新激活时生效。未收到值的页面使用下表默认值。
+[Web bundle](../../bundle/web-app/README.zh.md) 以 `ui-sidebar-documentpreview` 挂载本包。通过该条目的 `office` 设置配置临时 Office 缓存和远程读取时限；[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-client-ui-sidebar-documentpreview)定义可接受的值。`office`、`excel` 与 `richMarkdown` 对象通过插件的[同步配置](../modules/README.zh.md#synced-plugin-configuration)送达浏览器，并在操作运行时读取其实时引用，因此修改无需重新加载页面或重新激活插件即可到达已挂载的预览；`markdown` 与 `vibeOfficePreview` 在插件激活时读取。Office 缓存调小后会在下次读取时淘汰超额保留的 PDF。未收到值的页面使用下表默认值。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -193,7 +193,7 @@ Office 预览缓存会在授权读取之间复用 Office Remote 返回的 PDF Bl
 - **视频取决于浏览器编解码器。** 浏览器无法解码的容器显示播放失败行；预览不做转码、不生成封面、不挂载字幕，并要求应用基址能够提供文件。每次 Range 请求都由 Host 完整读取文件后再切片，因此超过附件字节上限的文件无法播放。
 - **PDF 交互与滚动。** 链接、注释和表单不可交互，注释与表单的外观仍绘制在画布上。文档超过 10,000 页时，PDF.js 强制使用单页滚动模式；预览不提供翻页控件。
 - **滚动位置的恢复取决于格式。** PDF 预览按 PDF 页面点坐标独立恢复阅读位置，不使用文本预览的像素滚动偏移。HTML 与图片预览在重新挂载或重新载入时回到左上角。PDF 与图片使用固定倍率时可能横向溢出，HTML iframe 的滚动由其不透明浏览上下文管理。
-- **本地 HTML 依赖集合有限。** 只打包直接引用的经典 `.js` 脚本和 `.css` 样式表。浏览器解析的资源仍受浏览器源与网络规则限制；iframe 不获得运行时文件读取桥接。
+- **本地 HTML 依赖集合有限。** 只打包直接引用的经典 `.js` 脚本（无 `type` 或为精确经典 JavaScript MIME 类型）和 `.css` 样式表；module、import map、JSON 与带参数的脚本类型不打包。浏览器解析的资源仍受浏览器源与网络规则限制；iframe 不获得运行时文件读取桥接。
 - **滚动写入未节流。** 除布局夹紧外，每次滚动事件都把偏移记进 store。
 - **重载代码预览会重置其搜索。** 重载或自动刷新会丢弃已加载的页并重新挂载 `code.viewer` 实例；滚动位置会恢复，但搜索面板、查询和选区不会恢复。
 - **PDF chunk 加载失败后需要刷新页面。** React 会在页面生命周期内缓存被拒绝的 lazy import；已加载正文中的普通 PDF 打开或渲染失败仍可重试。

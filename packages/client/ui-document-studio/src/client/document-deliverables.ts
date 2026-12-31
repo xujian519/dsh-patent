@@ -44,6 +44,8 @@ interface DocumentCheckReport {
   readonly reason?: string
   /** The findings the harness computed, empty for a clean file. */
   readonly findings: readonly DocumentCheckFinding[]
+  /** Host file version observed when the bytes were checked; absent on older results. */
+  readonly version?: string
   /**
    * Host-resolved canonical path of the file this report checked; absent on
    * results recorded before it existed. It joins the report to the delivered
@@ -286,6 +288,7 @@ export function parseCheckReports(meta: unknown): ReadonlyMap<string, DocumentCh
     if (!DOCUMENT_CHECK_STATUSES.some(status => status === entry.status)) return undefined
     if (entry.reason !== undefined && typeof entry.reason !== 'string') return undefined
     if (entry.identity !== undefined && pathValue(entry.identity) === null) return undefined
+    if (entry.version !== undefined && (typeof entry.version !== 'string' || entry.version.trim() === '')) return undefined
     const findings: DocumentCheckFinding[] = []
     for (const raw of entry.findings) {
       const finding = normalizeCheckFinding(raw)
@@ -297,6 +300,7 @@ export function parseCheckReports(meta: unknown): ReadonlyMap<string, DocumentCh
       status,
       ...typeof entry.reason === 'string' ? { reason: entry.reason } : {},
       findings,
+      ...typeof entry.version === 'string' ? { version: entry.version } : {},
       ...typeof entry.identity === 'string' ? { identity: entry.identity } : {},
     })
   }
@@ -557,30 +561,17 @@ function augmented(previous: DocumentDeliverable, next: DocumentDeliverable): Do
   }
 }
 
-/** The key one produced-file entry is deduplicated by: its identity, else its spelling. */
-function identityOf(entry: DocumentDeliverable): string {
-  return entry.identity ?? entry.path
-}
-
 /**
- * Claim every key one folded row answers to, so a later entry reaches it by
- * either. An entry joins a row by its identity or by the spelling it declares,
- * so both must point at the same row — otherwise the next entry spelled the
- * other way starts a duplicate.
- * @param seen - the fold's key-to-row-index map, updated in place.
- * @param row - the row the keys now belong to.
- * @param index - that row's index in the produced list.
+ * Fold produced-file entries into deliverables. Identity is the primary key:
+ * two entries with different canonical identities never merge even when they
+ * declare the same spelling. Only legacy entries without an identity may join
+ * by declared path, and a path answered by more than one identity is ambiguous
+ * rather than a stable key.
  */
-function claimKeys(
-  seen: Map<string, number>, row: DocumentDeliverable, index: number,
-): void {
-  seen.set(row.path, index)
-  if (row.identity !== undefined) seen.set(row.identity, index)
-}
-
 function producedFromTimeline(timeline: ConversationTimelineSnapshot): DocumentDeliverablesSnapshot {
   const produced: DocumentDeliverable[] = []
-  const seen = new Map<string, number>()
+  const byIdentity = new Map<string, number>()
+  const byPath = new Map<string, Set<number>>()
   let rejection: DocumentRegistrationRejection | undefined
   for (const turn of timeline.turns.values()) {
     const data = turn.data.get('documentDeliverables')
@@ -590,24 +581,33 @@ function producedFromTimeline(timeline: ConversationTimelineSnapshot): DocumentD
     if (data.rejected !== undefined) rejection = data.rejected
     else if (data.produced.some(entry => entry.gate !== undefined)) rejection = undefined
     for (const entry of data.produced) {
-      // Identity first: the same file written as `out/report.html` and
-      // registered under its absolute path is one deliverable. The declared
-      // spelling still answers, so a legacy entry joins the same row.
-      const index = seen.get(identityOf(entry)) ?? seen.get(entry.path)
-      if (index === undefined) {
-        claimKeys(seen, entry, produced.length)
-        produced.push(entry)
-        continue
+      let index: number | undefined
+      if (entry.identity !== undefined) {
+        index = byIdentity.get(entry.identity)
+        if (index === undefined) {
+          const pathRows = byPath.get(entry.path)
+          if (pathRows !== undefined && pathRows.size === 1) {
+            const candidate = [...pathRows][0] as number
+            const row = produced[candidate]
+            if (row !== undefined && row.identity === undefined) index = candidate
+          }
+        }
+      } else {
+        const pathRows = byPath.get(entry.path)
+        if (pathRows !== undefined && pathRows.size === 1) index = [...pathRows][0]
       }
-      const previous = produced[index]
-      // The map entry and the array index move together; the guard only
-      // narrows the index access for the compiler.
-      /* v8 ignore next -- the fold only records indices it pushed, so the indexed row always exists */
-      if (previous === undefined) continue
-      const merged = augmented(previous, entry)
-      produced[index] = merged
-      // A merge can introduce the key the earlier entry did not have.
-      claimKeys(seen, merged, index)
+      if (index === undefined) {
+        index = produced.length
+        produced.push(entry)
+      } else {
+        const previous = produced[index] as DocumentDeliverable
+        produced[index] = augmented(previous, entry)
+      }
+      const row = produced[index] as DocumentDeliverable
+      const paths = byPath.get(entry.path) ?? new Set<number>()
+      paths.add(index)
+      byPath.set(entry.path, paths)
+      if (row.identity !== undefined) byIdentity.set(row.identity, index)
     }
   }
   return { produced, ...rejection === undefined ? {} : { rejection } }

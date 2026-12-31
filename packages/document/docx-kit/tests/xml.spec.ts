@@ -39,6 +39,7 @@ describe('decodeXmlText', () => {
   it('keeps unknown and out-of-range references verbatim', () => {
     expect(decodeXmlText('&nbsp;')).toBe('&nbsp;')
     expect(decodeXmlText('&#x110000;')).toBe('&#x110000;')
+    expect(decodeXmlText('&#0;&#xD800;')).toBe('&#0;&#xD800;')
     expect(decodeXmlText('100 & 200')).toBe('100 & 200')
   })
 })
@@ -64,14 +65,6 @@ describe('scanXml', () => {
     expect(document?.kind === 'start' ? document.attributes.get('mode') : undefined).toBe('plain')
   })
 
-  it('reads a tag whose attribute has no value without inventing one', () => {
-    const scan = scanXml('<w:t xml:space>text</w:t>')
-    expect(scan.wellFormed).toBe(true)
-    expect(outline(scan.tokens)).toEqual(['start:w:t', 'text:text', 'end:w:t'])
-    const tag = scan.tokens[0]
-    expect(tag?.kind === 'start' ? [...tag.attributes] : undefined).toEqual([])
-  })
-
   it('reads attributes written with spaces around the equals sign', () => {
     const scan = scanXml('<w:p w:val = "a" />')
     expect(scan.wellFormed).toBe(true)
@@ -79,25 +72,40 @@ describe('scanXml', () => {
     expect(tag?.kind === 'start' ? [...tag.attributes] : undefined).toEqual([['w:val', 'a']])
   })
 
-  it('skips a stray separator between attributes', () => {
-    const scan = scanXml('<w:p a/b="1"/>')
+  it('keeps a quoted greater-than inside an attribute value', () => {
+    const scan = scanXml('<w:p descr="A > B"><w:t>x</w:t></w:p>')
     expect(scan.wellFormed).toBe(true)
     const tag = scan.tokens[0]
-    expect(tag?.kind === 'start' ? [...tag.attributes] : undefined).toEqual([['b', '1']])
+    expect(tag?.kind === 'start' ? tag.attributes.get('descr') : undefined).toBe('A > B')
+    expect(outline(scan.tokens)).toEqual(['start:w:p', 'start:w:t', 'text:x', 'end:w:t', 'end:w:p'])
   })
 
-  it('ends attribute parsing at an unquoted value', () => {
-    const scan = scanXml('<w:p w:val=1/>')
-    expect(scan.wellFormed).toBe(true)
-    const tag = scan.tokens[0]
-    expect(tag?.kind === 'start' ? [...tag.attributes] : undefined).toEqual([])
+  it.each([
+    ['an attribute without a value', '<w:t xml:space>text</w:t>'],
+    ['a stray separator between attributes', '<w:p a/b="1"/>'],
+    ['an unquoted attribute value', '<w:p w:val=1/>'],
+    ['an unterminated attribute value', '<w:p w:val="1></w:p>'],
+    ['a duplicate attribute', '<w:p w:val="1" w:val="2"/>'],
+    ['missing whitespace between attributes', '<w:p a="1"b="2"/>'],
+    ['an attribute with an empty name', '<w:p a="1" = "2"/>'],
+  ])('reports %s as malformed', (_name, source) => {
+    expect(scanXml(source).wellFormed).toBe(false)
   })
 
-  it('ends attribute parsing at an unterminated value', () => {
-    const scan = scanXml('<w:p w:val="1></w:p>')
+  it.each([
+    '<w:p>&#0;</w:p>',
+    '<w:p>&#xD800;</w:p>',
+    '<w:p>&#x110000;</w:p>',
+    '<w:p w:val="&#1;"/>',
+    '<w:p>a</w:p>tail&#0;',
+  ])('reports an illegal XML character reference as malformed', (source) => {
+    expect(scanXml(source).wellFormed).toBe(false)
+  })
+
+  it('keeps legal XML character references and leaves unknown references verbatim', () => {
+    const scan = scanXml('<w:p w:val="&#65;">a&#x4e2d;&#9;&amp;&unknown;</w:p>')
     expect(scan.wellFormed).toBe(true)
-    const tag = scan.tokens[0]
-    expect(tag?.kind === 'start' ? [...tag.attributes] : undefined).toEqual([])
+    expect(outline(scan.tokens)).toEqual(['start:w:p', 'text:a中\t&&unknown;', 'end:w:p'])
   })
 
   it('reads character data that follows the last tag', () => {

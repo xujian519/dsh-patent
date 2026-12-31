@@ -109,6 +109,14 @@ describe('rich gates', () => {
     expect(checkRichSyntax('```\n~~~\n```\n<div>x</div>')).toBe('html-or-jsx')
     expect(checkRichSyntax('````\n```\n<div>x</div>\n``` trailing\n````')).toBeNull()
     expect(checkRichSyntax('# plain\n\n- list')).toBeNull()
+    expect(checkRichSyntax('> ```html\n> <div>example</div>\n> ```\n')).toBeNull()
+    expect(checkRichSyntax('- item\n  ```html\n  <div>example</div>\n  ```\n')).toBeNull()
+    expect(checkRichSyntax('1. item\n   ~~~\n   <Component />\n   ~~~\n')).toBeNull()
+    expect(checkRichSyntax('    <div>example</div>\n')).toBeNull()
+    expect(checkRichSyntax('\t<div>example</div>\n')).toBeNull()
+    expect(checkRichSyntax('paragraph\n\t\t<div>not code</div>')).toBe('html-or-jsx')
+    expect(checkRichSyntax('> ```\n> <div>x</div>\n> ```\n\n<div>raw</div>')).toBe('html-or-jsx')
+    expect(checkRichSyntax('paragraph\n    <div>not code</div>')).toBe('html-or-jsx')
   })
 
   it('combines size and syntax gates', () => {

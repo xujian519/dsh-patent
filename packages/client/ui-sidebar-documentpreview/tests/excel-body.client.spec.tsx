@@ -133,6 +133,20 @@ it.each(['xlsx', 'xls', 'csv', 'tsv'])('loads the spreadsheet chunk for %s', asy
   expect(mocked.parse.mock.calls[0]![1]).toBe(format)
 })
 
+it('re-parses with updated live config from the slot hook', async () => {
+  mocked.parse.mockResolvedValue(value)
+  const hookFor = (limits: typeof EXCEL_DEFAULTS): NonNullable<ExcelBodyProps['useExcelConfig']> =>
+    selector => selector(limits)
+  const live = { ...EXCEL_DEFAULTS, maxCells: 123 }
+  const view = render(<ExcelBody {...loadedProps} useExcelConfig={hookFor(live)} />)
+  await waitFor(() => { expect(mocked.parse).toHaveBeenCalledTimes(1) })
+  expect(mocked.parse.mock.calls[0]![2]).toEqual(live)
+  const next = { ...EXCEL_DEFAULTS, maxCells: 1 }
+  view.rerender(<ExcelBody {...loadedProps} useExcelConfig={hookFor(next)} />)
+  await waitFor(() => { expect(mocked.parse).toHaveBeenCalledTimes(2) })
+  expect(mocked.parse.mock.calls[1]![2]).toEqual(next)
+})
+
 it('uses generic guidance for non-Error failures and ignores rejection after unmount', async () => {
   mocked.parse.mockRejectedValueOnce('parser failure')
   const view = render(<ExcelBody {...loadedProps} />)

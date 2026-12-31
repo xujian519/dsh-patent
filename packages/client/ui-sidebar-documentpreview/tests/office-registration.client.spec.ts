@@ -7,7 +7,7 @@ import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-office-kit/remote'
 import { makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { DocumentPreviewRegistry } from '../src/client/contract/registry.ts'
-import { apply } from '../src/client/office/index.ts'
+import { apply, type OfficeLimitsSource } from '../src/client/office/index.ts'
 import { officeFace } from '../src/client/office/face.ts'
 import { apply as registerExcel } from '../src/client/excel/index.ts'
 import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
@@ -59,7 +59,7 @@ it('retains Office view state across remounts and releases it on tab close or pl
   } finally { closed.abort(); retained.abort(); await h.close() }
 })
 
-async function harness(config: Partial<OfficeLimits> = {}, missing?: 'remote' | 'render' | 'files') {
+async function harness(config: Partial<OfficeLimits> | OfficeLimitsSource = {}, missing?: 'remote' | 'render' | 'files') {
   const ctx = new Context()
   const registry = new DocumentPreviewRegistry()
   const removeLocale = vi.fn()
@@ -80,7 +80,10 @@ async function harness(config: Partial<OfficeLimits> = {}, missing?: 'remote' | 
     if (missing !== 'render') ctx.provide('remote:officeKit', { render, generation: rendererGeneration } as never)
   }
   const fiber = ctx.use({ apply: (scope: Context) => {
-    apply(scope, { ...OFFICE_DEFAULTS, ...config })
+    const source: OfficeLimitsSource = typeof config === 'function' || 'get' in config
+      ? config
+      : { ...OFFICE_DEFAULTS, ...config }
+    apply(scope, source)
   } })
   await fiber.await()
   const entry = recorded.find(entry => entry.component === OfficeBody)!.options
@@ -94,6 +97,22 @@ async function harness(config: Partial<OfficeLimits> = {}, missing?: 'remote' | 
     close: () => fiber.dispose(),
   }
 }
+
+it('reads live Office limits from function and synced reference sources', async () => {
+  const fn = await harness(() => ({ ...OFFICE_DEFAULTS }))
+  try {
+    const result = await fn.read()
+    expect(result.ok).toBe(true)
+  } finally { await fn.close() }
+  let current: OfficeLimits | undefined = { ...OFFICE_DEFAULTS }
+  const ref = { get: () => current, subscribe: () => () => {} }
+  const h = await harness(ref)
+  try {
+    expect((await h.read()).ok).toBe(true)
+    current = undefined
+    expect((await h.read()).ok).toBe(true)
+  } finally { await h.close() }
+})
 
 it.each(['remote', 'render', 'files'] as const)('keeps Word and PowerPoint registration and guidance when %s is absent', async (missing) => {
   const h = await harness(undefined, missing)

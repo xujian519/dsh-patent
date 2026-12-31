@@ -17,11 +17,15 @@ describe('placeholderBracePattern', () => {
     expect('{{a b}} and {{c}}'.match(placeholderBracePattern())).toEqual(['{{a b}}', '{{c}}'])
   })
 
-  it('rejects the forms neither side treats as a placeholder', () => {
+  it('matches long, multiline, and brace-containing residual forms without a length cutoff', () => {
     expect('{{}}'.match(placeholderBracePattern())).toBeNull()
-    expect('{{a\nb}}'.match(placeholderBracePattern())).toBeNull()
-    expect(`{{${'x'.repeat(81)}}}`.match(placeholderBracePattern())).toBeNull()
     expect('{{x'.match(placeholderBracePattern())).toBeNull()
+    expect(`{{${'x'.repeat(81)}}}`.match(placeholderBracePattern())).toEqual([`{{${'x'.repeat(81)}}}`])
+    expect(`{{${'x'.repeat(4096)}}}`.match(placeholderBracePattern())?.[0]).toHaveLength(4100)
+    expect('{{a\nb}}'.match(placeholderBracePattern())).toEqual(['{{a\nb}}'])
+    expect('{{a}b}}'.match(placeholderBracePattern())).toEqual(['{{a}b}}'])
+    // Unclosed runs stay linear enough to scan in a bounded test time.
+    expect('{{'.repeat(5_000).match(placeholderBracePattern())).toBeNull()
   })
 
   it('hands each caller its own expression', () => {

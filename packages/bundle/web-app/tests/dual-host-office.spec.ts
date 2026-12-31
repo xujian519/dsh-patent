@@ -288,7 +288,7 @@ describe('Single-Session dual-host Office conversion, caching, chunking, and cle
           args: { workspaceFileScopeId: file.sessionId, location: locationOf(file), priority },
         }, signal))
       },
-      8, 64 * 1024 * 1024, 8, 32,
+      { maxCachedEntries: 8, maxCachedBytes: 64 * 1024 * 1024, maxPending: 8, maxReaders: 32 },
       async (signal): Promise<RemoteResult<OfficeKitGeneration>> => {
         return toRemoteResult<OfficeKitGeneration>(await boot.rpc.call('/api', 'officeKit/generation', { args: {} }, signal))
       },

@@ -8,7 +8,7 @@
  * format removes a render target the asset asked for. The upstream composition
  * and history fields (`extends`, `shared_vars`, `changelog`) are not carried:
  * nothing composes or projects templates, so an asset carrying them parses with
- * those keys ignored.
+ * those keys ignored while any other unknown field fails the load.
  * @module @deepseek-ai/dsh-doc-template/frontmatter
  */
 
@@ -26,6 +26,37 @@ import {
 } from './types.ts'
 import { createVarSchema } from './vars.ts'
 import { isRecord } from '@deepseek-ai/dsh-value'
+
+/** Front-matter fields the template contract declares or deliberately ignores. */
+const TEMPLATE_FIELDS = [
+  'name', 'title', 'category', 'description', 'domain', 'version', 'language', 'style', 'use_when',
+  'formats', 'vars',
+  'extends', 'shared_vars', 'changelog',
+] as const
+
+/** Fields one variable definition may declare. */
+const VAR_FIELDS = ['name', 'type', 'required', 'default', 'description'] as const
+
+/**
+ * Reject fields outside one closed front-matter schema.
+ * @param record - the mapping at that level.
+ * @param allowed - the declared field names.
+ * @param label - field path for the error message.
+ * @param filePath - template path for error messages.
+ * @throws DocTemplateError when the mapping carries an unknown field.
+ */
+function rejectUnknownTemplateFields(
+  record: Record<string, unknown>,
+  allowed: readonly string[],
+  label: string,
+  filePath: string,
+): void {
+  for (const key of Object.keys(record)) {
+    if (!allowed.includes(key)) {
+      throw new DocTemplateError('asset-invalid', `${filePath}: ${label} 含未知字段 ${key}。`)
+    }
+  }
+}
 
 /** Fence opening a front-matter block. */
 const FRONTMATTER_FENCE = '---\n'
@@ -156,9 +187,14 @@ function parseVars(value: unknown, filePath: string): readonly VarDefinition[] {
   return value.map((entry, index) => {
     const entryLabel = `${label}[${String(index)}]`
     if (!isRecord(entry)) throw new DocTemplateError('asset-invalid', `${entryLabel} 必须是对象。`)
+    rejectUnknownTemplateFields(entry, VAR_FIELDS, `vars[${String(index)}]`, filePath)
     const declaredDefault = entry['default']
+    const name = requireText(entry['name'], `${entryLabel}.name`)
+    if (/[{}]|[\r\n\u2028\u2029]/u.test(name)) {
+      throw new DocTemplateError('asset-invalid', `${entryLabel}.name 不能包含花括号或换行。`)
+    }
     return {
-      name: requireText(entry['name'], `${entryLabel}.name`),
+      name,
       type: parseVarType(entry['type'], `${entryLabel}.type`),
       required: readFlag(entry['required'], `${entryLabel}.required`),
       ...declaredDefault === undefined || declaredDefault === null
@@ -184,6 +220,7 @@ export function parseTemplate(source: string, filePath: string): DocTemplate {
   }
   const raw: unknown = parseYaml(header)
   if (!isRecord(raw)) throw new DocTemplateError('asset-invalid', `${filePath}: front-matter 必须是 YAML 对象。`)
+  rejectUnknownTemplateFields(raw, TEMPLATE_FIELDS, 'front-matter', filePath)
   return {
     name: requireText(raw['name'], `${filePath}: name`),
     title: readText(raw['title'], `${filePath}: title`),

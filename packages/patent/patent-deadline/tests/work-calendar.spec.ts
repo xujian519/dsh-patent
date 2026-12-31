@@ -159,3 +159,32 @@ years:
     expect(() => loadWorkCalendar('/nonexistent/calendar-dir')).toThrow(WorkCalendarError)
   })
 })
+
+describe('work calendar strict keys', () => {
+  it('rejects misspelled and unknown keys with their path instead of inverting holidays', () => {
+    expect(() => parseWorkCalendar(`
+years:
+  - year: 2026
+    source: test
+    holiday: ["2026-10-01"]
+    workday: ["2026-10-10"]
+`)).toThrow(/years\[0\]\.holiday/)
+    expect(() => parseWorkCalendar(`
+years:
+  - year: 2026
+    source: test
+    holidays: ["2026-10-01"]
+    extra: true
+`)).toThrow(/years\[0\]\.extra/)
+    expect(() => parseWorkCalendar('years:\n  - year: 2026\n    source: test\nholiday: []')).toThrow(/未知字段 holiday/)
+    expect(() => parseWorkCalendar('year: 2026')).toThrow(/未知字段 year/)
+  })
+
+  it('rejects explicit null and scalar date lists but keeps omitted and empty lists valid', () => {
+    expect(() => parseWorkCalendar('years: [{ year: 2026, source: "s", holidays: null }]')).toThrow(/不能为 null/)
+    expect(() => parseWorkCalendar('years: [{ year: 2026, source: "s", workdays: null }]')).toThrow(/不能为 null/)
+    expect(() => parseWorkCalendar('years: [{ year: 2026, source: "s", workdays: "2026-10-10" }]')).toThrow(/日期数组/)
+    const calendar = parseWorkCalendar('years: [{ year: 2026, source: "s" }, { year: 2027, source: "s", holidays: [], workdays: [] }]')
+    expect(calendar.coveredYears).toEqual([2026, 2027])
+  })
+})

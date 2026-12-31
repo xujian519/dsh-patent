@@ -4,7 +4,7 @@
  * canonical result, the durable presentation metadata, and the pending-call
  * card.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -370,20 +370,40 @@ describe('document_deliver tool', () => {
       { files: [{ path: 'deck.html', format: 'html' }], gate: { p0: P0_IDS } },
       { signal, agent: { session: { header: { cwd: temp } } } } as unknown as ToolRunContext,
     ) as DocumentDeliverResult
-    expect(result).toEqual({
-      registered: [{ path: 'deck.html', format: 'html' }],
-      gate: {
-        p0: P0_IDS,
-        p1: [],
-        style: 'assistant-neutral',
-        checks: [{
-          path: 'deck.html',
-          identity: await realpath(join(temp, 'deck.html')),
-          format: 'html',
-          status: 'checked',
-          findings: [],
-        }],
-      },
+    expect(result.registered).toEqual([{ path: 'deck.html', format: 'html' }])
+    expect(result.gate).toMatchObject({ p0: P0_IDS, p1: [], style: 'assistant-neutral' })
+    expect(result.gate.checks[0]).toMatchObject({
+      path: 'deck.html',
+      identity: await realpath(join(temp, 'deck.html')),
+      format: 'html',
+      status: 'checked',
+      findings: [],
+    })
+    expect(typeof result.gate.checks[0]?.version).toBe('string')
+  })
+
+  it('resolves paths against the live working directory rather than the session header', async () => {
+    const ctx = await mounted()
+    temp = await mkdtemp(join(tmpdir(), 'dsh-deliver-'))
+    const header = join(temp, 'header')
+    const live = join(temp, 'live')
+    await mkdir(header)
+    await mkdir(live)
+    await writeFile(join(live, 'deck.html'), '<h1>x</h1>\n<p>正文。</p>\n')
+    const ensure = vi.fn(async () => live)
+    ctx.provide('workingDirectory', { ensure } as never)
+    const tool = createDocumentDeliverTool(ctx, deps())
+    const agent = { session: { header: { cwd: header } } }
+    const result = await tool.execute(
+      { files: [{ path: 'deck.html', format: 'html' }], gate: { p0: P0_IDS } },
+      { signal, agent } as ToolRunContext,
+    ) as DocumentDeliverResult
+    expect(ensure).toHaveBeenCalledWith(agent, signal)
+    expect(result.registered).toEqual([{ path: 'deck.html', format: 'html' }])
+    expect(result.gate.checks[0]).toMatchObject({
+      path: 'deck.html',
+      identity: await realpath(join(live, 'deck.html')),
+      status: 'checked',
     })
   })
 
@@ -560,9 +580,10 @@ describe('document_deliver deterministic checks', () => {
     const path = join(temp, 'report.docx')
     await writeFile(path, renderDocx('# 报告\n\n正文内容。\n'))
     const clean = await register(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
-    expect(clean.value.gate.checks[0]).toEqual({
+    expect(clean.value.gate.checks[0]).toMatchObject({
       path, identity: await realpath(path), format: 'docx', status: 'checked', findings: [],
     })
+    expect(typeof clean.value.gate.checks[0]?.version).toBe('string')
 
     await writeFile(path, renderDocx('# 报告\n'))
     const emptyHeading = await register(ctx, { files: [{ path, format: 'docx' }], gate: { p0: ['命名规范'] } })
@@ -782,6 +803,30 @@ describe('document_deliver deterministic checks', () => {
     expect(result.value.gate.checks[0]?.findings).toEqual([])
     expect(result.value.gate.checks[0]?.ack).toBe('页眉部件由第三方工具写入，正文完整')
     expect(result.content).toContain(`${path} 无法核验（DOCX 结构报告 malformed-xml`)
+  })
+
+  it('omits version metadata when the file disappears between registration and checking', async () => {
+    const ctx = await mounted()
+    temp = await mkdtemp(join(tmpdir(), 'dsh-deliver-'))
+    const markdown = join(temp, 'report.md')
+    const docx = join(temp, 'report.docx')
+    await writeFile(markdown, '# 报告\n\n正文。\n')
+    await writeFile(docx, renderDocx('# 报告\n\n正文内容。\n'))
+    const stat = ctx.fs.stat.bind(ctx.fs)
+    let calls = 0
+    vi.spyOn(ctx.fs, 'stat').mockImplementation(async (...args) => {
+      calls += 1
+      return calls <= 2 ? stat(...args) : undefined
+    })
+    const result = await register(ctx, {
+      files: [{ path: markdown, format: 'markdown' }, { path: docx, format: 'docx' }],
+      gate: { p0: P0_IDS },
+    })
+    expect(result.value.gate.checks).toHaveLength(2)
+    for (const check of result.value.gate.checks) {
+      expect(check.status).toBe('checked')
+      expect(check.version).toBeUndefined()
+    }
   })
 
   it('records the same reports as durable presentation metadata', () => {
@@ -1159,7 +1204,7 @@ describe('deliverable identity', () => {
         p1: [],
         style: 'assistant-neutral',
         checks: [
-          { path: 'a.md', identity: '/work/a.md', format: 'markdown', status: 'checked', findings: [] },
+          { path: 'a.md', identity: '/work/a.md', version: 'v1', format: 'markdown', status: 'checked', findings: [] },
           { path: 'b.md', format: 'markdown', status: 'checked', findings: [] },
         ],
       },
@@ -1167,7 +1212,7 @@ describe('deliverable identity', () => {
     expect(tool.output.presentationMeta?.({}, value as never)).toEqual({
       style: 'assistant-neutral',
       checks: [
-        { path: 'a.md', identity: '/work/a.md', format: 'markdown', status: 'checked', findings: [] },
+        { path: 'a.md', identity: '/work/a.md', version: 'v1', format: 'markdown', status: 'checked', findings: [] },
         { path: 'b.md', format: 'markdown', status: 'checked', findings: [] },
       ],
     })

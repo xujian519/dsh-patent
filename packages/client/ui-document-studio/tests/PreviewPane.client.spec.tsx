@@ -70,6 +70,7 @@ function props(overrides: Partial<PreviewPaneProps> = {}): Omit<PreviewPaneProps
     canOpenInSidebar: true,
     openInSidebar: vi.fn(() => true),
     insertDraft: vi.fn(() => true),
+    sanitizeHtml: vi.fn((content: string) => content),
     t,
     ...overrides,
   }
@@ -123,6 +124,20 @@ describe('PreviewPane', () => {
     rerender(<Harness {...base} resource={GONE} />)
     expect(await screen.findByText(t('studio.preview.deleted'))).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'A' })).toBeTruthy()
+  })
+
+  it('sanitizes a delivered HTML document before giving it to the sandboxed frame', async () => {
+    const sanitizeHtml = vi.fn((content: string) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'">${content}`)
+    const base = props({
+      path: 'out/report.html',
+      sanitizeHtml,
+      readFileTextComplete: vi.fn((): Promise<CompleteReadText> =>
+        Promise.resolve({ content: '<img src="https://example.com/x.png">', truncated: false })),
+    })
+    render(<Harness {...base} resource={live('v1')} />)
+    const frame = await screen.findByTitle('report.html')
+    expect(sanitizeHtml).toHaveBeenCalledWith('<img src="https://example.com/x.png">')
+    expect(frame.getAttribute('srcDoc')).toContain("default-src 'none'")
   })
 
   it('renders a file it could not stat instead of leaving the pane loading', async () => {

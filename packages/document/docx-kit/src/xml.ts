@@ -28,6 +28,21 @@ const HEX_ENTITY = /^&#x([0-9a-fA-F]+);$/u
 /** Highest Unicode code point a numeric reference may name. */
 const MAX_CODE_POINT = 0x10ffff
 
+/** Numeric character references in XML text or attribute values. */
+const ANY_NUMERIC_ENTITY = /&#(x[0-9a-fA-F]+|\d+);/gu
+
+/**
+ * Whether one code point is an XML 1.0 character.
+ * @param codePoint - the candidate code point.
+ * @returns true for tab, line feed, carriage return, and the allowed scalar ranges.
+ */
+function isXmlCodePoint(codePoint: number): boolean {
+  return codePoint === 0x9 || codePoint === 0xa || codePoint === 0xd
+    || (codePoint >= 0x20 && codePoint <= 0xd7ff)
+    || (codePoint >= 0xe000 && codePoint <= 0xfffd)
+    || (codePoint >= 0x10000 && codePoint <= MAX_CODE_POINT)
+}
+
 /**
  * Characters XML 1.0 forbids in text and in quoted attribute values.
  * Tab, line feed, and carriage return stay; the rest of the C0 controls, and
@@ -90,7 +105,21 @@ function decodeNumericEntity(entity: string): string {
   const digits = hex === null ? decimal?.[1] : hex[1]
   if (digits === undefined) return entity
   const codePoint = Number.parseInt(digits, hex === null ? 10 : 16)
-  return codePoint <= MAX_CODE_POINT ? String.fromCodePoint(codePoint) : entity
+  return isXmlCodePoint(codePoint) ? String.fromCodePoint(codePoint) : entity
+}
+
+/**
+ * Whether a raw XML text segment carries a numeric reference naming an illegal XML 1.0 character.
+ * @param raw - raw character data or attribute value before entity decoding.
+ * @returns true when at least one numeric reference is invalid.
+ */
+function containsInvalidNumericEntity(raw: string): boolean {
+  for (const match of raw.matchAll(ANY_NUMERIC_ENTITY)) {
+    const digits = match[1] as string
+    const codePoint = digits.startsWith('x') ? Number.parseInt(digits.slice(1), 16) : Number.parseInt(digits, 10)
+    if (!isXmlCodePoint(codePoint)) return true
+  }
+  return false
 }
 
 /**
@@ -129,7 +158,7 @@ interface XmlStartTag {
   /** Element name, namespace prefix included. */
   readonly kind: 'start'
   readonly name: string
-  /** Quoted attributes; an unquoted or unterminated value ends attribute parsing for the tag. */
+  /** Quoted attributes; malformed attribute syntax fails the enclosing scan instead of ending parsing early. */
   readonly attributes: ReadonlyMap<string, string>
   /** Whether the tag closed itself with `/>`. */
   readonly selfClosing: boolean
@@ -173,32 +202,56 @@ function pushTextNode(tokens: XmlToken[], raw: string): void {
 /**
  * Read the quoted attributes of one start tag.
  * @param body - the tag between its angle brackets, without a trailing `/`.
- * @returns the attributes; an unquoted or unterminated value ends the scan.
+ * @returns the attributes, or `undefined` when the attribute syntax is not well formed.
  */
-function parseAttributes(body: string): ReadonlyMap<string, string> {
+function parseAttributes(body: string): ReadonlyMap<string, string> | undefined {
   const attributes = new Map<string, string>()
   let cursor = 0
   while (cursor < body.length) {
     while (cursor < body.length && XML_SPACE.test(body.charAt(cursor))) cursor += 1
+    if (cursor >= body.length) break
     const nameStart = cursor
     while (cursor < body.length && !XML_NAME_END.test(body.charAt(cursor))) cursor += 1
-    if (cursor === nameStart) {
-      cursor += 1
-      continue
-    }
+    if (cursor === nameStart) return undefined
     const name = body.slice(nameStart, cursor)
     while (cursor < body.length && XML_SPACE.test(body.charAt(cursor))) cursor += 1
-    if (body.charAt(cursor) !== '=') continue
+    if (body.charAt(cursor) !== '=') return undefined
     cursor += 1
     while (cursor < body.length && XML_SPACE.test(body.charAt(cursor))) cursor += 1
     const quote = body.charAt(cursor)
-    if (quote !== '"' && quote !== "'") break
+    if (quote !== '"' && quote !== "'") return undefined
     const end = body.indexOf(quote, cursor + 1)
-    if (end < 0) break
-    attributes.set(name, decodeXmlText(body.slice(cursor + 1, end)))
+    /* v8 ignore next -- findTagEnd closes the tag only after every quote before it is paired. */
+    if (end < 0) return undefined
+    const raw = body.slice(cursor + 1, end)
+    if (containsInvalidNumericEntity(raw) || attributes.has(name)) return undefined
+    attributes.set(name, decodeXmlText(raw))
     cursor = end + 1
+    if (cursor < body.length && !XML_SPACE.test(body.charAt(cursor))) return undefined
   }
   return attributes
+}
+
+/**
+ * Locate the `>` ending one tag without counting `>` inside quoted attribute values.
+ * @param source - the XML text.
+ * @param start - offset of the opening `<`.
+ * @returns the closing offset, or `-1` when the tag never closes outside quotes.
+ */
+function findTagEnd(source: string, start: number): number {
+  const pattern = /["'>]/gu
+  pattern.lastIndex = start + 1
+  let quote: string | undefined
+  for (let match = pattern.exec(source); match !== null; match = pattern.exec(source)) {
+    const char = match[0]
+    if (quote !== undefined) {
+      if (char === quote) quote = undefined
+      continue
+    }
+    if (char === '>') return match.index
+    quote = char
+  }
+  return -1
 }
 
 /**
@@ -214,10 +267,20 @@ export function scanXml(source: string): XmlScan {
   while (cursor < source.length) {
     const tag = source.indexOf('<', cursor)
     if (tag < 0) {
-      pushTextNode(tokens, source.slice(cursor))
+      const trailing = source.slice(cursor)
+      if (containsInvalidNumericEntity(trailing)) {
+        wellFormed = false
+        break
+      }
+      pushTextNode(tokens, trailing)
       break
     }
-    pushTextNode(tokens, source.slice(cursor, tag))
+    const beforeTag = source.slice(cursor, tag)
+    if (containsInvalidNumericEntity(beforeTag)) {
+      wellFormed = false
+      break
+    }
+    pushTextNode(tokens, beforeTag)
     if (source.startsWith('<!--', tag)) {
       const end = source.indexOf('-->', tag + 4)
       if (end < 0) {
@@ -255,7 +318,7 @@ export function scanXml(source: string): XmlScan {
       cursor = end + 1
       continue
     }
-    const close = source.indexOf('>', tag + 1)
+    const close = findTagEnd(source, tag)
     if (close < 0) {
       wellFormed = false
       break
@@ -280,6 +343,10 @@ export function scanXml(source: string): XmlScan {
       break
     }
     const attributes = parseAttributes(nameEnd < 0 ? '' : inner.slice(nameEnd))
+    if (attributes === undefined) {
+      wellFormed = false
+      break
+    }
     tokens.push({ kind: 'start', name, attributes, selfClosing })
     if (!selfClosing) open.push(name)
     cursor = close + 1

@@ -52,11 +52,13 @@ function isMissingPath(error: unknown): boolean {
 
 /**
  * Keeps each saved output in its own private directory under a per-owner directory. Files leave when their retention
- * expires, when newer files need the byte budget, when their owner is released, and when the store is disposed. A file
- * counts toward the byte budget until its deletion succeeds; a failed deletion is reported and retried by later
- * eviction, release, and disposal. Only files this store saved are deleted, apart from a startup sweep of expired
- * leftovers of earlier processes. The sweep considers only real directories, never links or junctions, whose names this
- * store generates: `session-` and 24 lowercase hexadecimal digits under the root, and a lowercase UUID v4 below that.
+ * expires, when newer files need the byte budget, when their owner is released, and when the store is disposed. Release
+ * marks the owner immediately and refuses later saves for it, waits for saves already accepted for that owner, and does
+ * not block other owners. A file counts toward the byte budget until its deletion succeeds; a failed deletion is
+ * reported and retried by later eviction, release, and disposal. Only files this store saved are deleted, apart from a
+ * startup sweep of expired leftovers of earlier processes. The sweep considers only real directories, never links or
+ * junctions, whose names this store generates: `session-` and 24 lowercase hexadecimal digits under the root, and a
+ * lowercase UUID v4 below that.
  */
 export class OutputStore {
   private readonly entries = new Map<string, Entry>()
@@ -64,6 +66,8 @@ export class OutputStore {
   private disposed = false
   private readonly sweep: Promise<void>
   private saving: Promise<unknown> = Promise.resolve()
+  private readonly released = new Set<string>()
+  private readonly pendingByOwner = new Map<string, Set<Promise<unknown>>>()
   /** Deletions and releases in progress, awaited by disposal. */
   private readonly pending = new Set<Promise<unknown>>()
 
@@ -85,8 +89,22 @@ export class OutputStore {
    * disposal or when retained files whose deletion failed leave too little of the budget.
    */
   save(owner: string, name: string, data: Uint8Array): Promise<string> {
+    if (this.released.has(owner)) {
+      return Promise.reject(new OfficeKitError('unavailable', 'The document converter is unavailable.'))
+    }
     const saved = this.saving.then(() => this.saveNow(owner, name, data))
     this.saving = saved.catch((_failedSave: unknown) => undefined)
+    let pending = this.pendingByOwner.get(owner)
+    if (pending === undefined) {
+      pending = new Set()
+      this.pendingByOwner.set(owner, pending)
+    }
+    pending.add(saved)
+    const cleanup = (): void => {
+      pending.delete(saved)
+      if (pending.size === 0 && this.pendingByOwner.get(owner) === pending) this.pendingByOwner.delete(owner)
+    }
+    saved.then(cleanup, cleanup)
     return saved
   }
 
@@ -125,7 +143,12 @@ export class OutputStore {
    * @returns completion after deletion settles; failed deletions are reported and retained for retry.
    */
   release(owner: string): Promise<void> {
-    return this.track(this.releaseNow(owner))
+    const operation = (async () => {
+      this.released.add(owner)
+      await Promise.allSettled([...(this.pendingByOwner.get(owner) ?? [])])
+      await this.releaseNow(owner)
+    })()
+    return this.track(operation)
   }
 
   private async releaseNow(owner: string): Promise<void> {

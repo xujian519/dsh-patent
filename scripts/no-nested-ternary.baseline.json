@@ -809,8 +809,7 @@
     "a2ec1ac23af97a74726dd260eb03973c7d6bbde1bd05a7e30dbd7dbc791f58ce": 1
   },
   "packages/client/ui-document-studio/src/client/StudioView.tsx": {
-    "1f7fd0dd253fdea0f23d49ca7a54aa3d3875c2608b65e29d4f9c22f3979d9f67": 1,
-    "9893448d75d38fde8f847d34a659bc50d1312aac3cbd8bb9646373cc9dcd4700": 1
+    "1f7fd0dd253fdea0f23d49ca7a54aa3d3875c2608b65e29d4f9c22f3979d9f67": 1
   },
   "packages/client/ui-document-studio/tests/StudioView.client.spec.tsx": {
     "b557000a345f467e06af572cb34407d12edf97fd4202a97d0559cd75a11a24e9": 1

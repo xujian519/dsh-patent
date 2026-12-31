@@ -46,6 +46,7 @@ interface ProducedFile {
     reason?: string
     findings: Array<{ check: string; level: string; detail: string; line?: number }>
     identity?: string
+    version?: string
   }
   checksWithdrawn?: true
   briefRef?: string
@@ -150,6 +151,12 @@ function studioProps(
 }
 
 afterEach(cleanup)
+
+function checkedFile(version = 'v1') {
+  return [{
+    seq: 1, path: 'out/r.html', checks: { status: 'checked', version, findings: [] },
+  }]
+}
 
 /**
  * The section reference control, once the picked document has settled.
@@ -335,12 +342,13 @@ describe('StudioView', () => {
       <StudioView {...studioProps([
         {
           seq: 1, path: 'out/clean.html', format: 'html',
-          checks: { status: 'checked', findings: [] },
+          checks: { status: 'checked', version: 'v1:out/clean.html', findings: [] },
         },
         {
           seq: 2, path: 'out/warned.md', format: 'markdown',
           checks: {
             status: 'checked',
+            version: 'v1:out/warned.md',
             findings: [{ check: 'empty_section', level: 'warn', detail: '第 5 行的标题 "空节" 下没有任何内容', line: 5 }],
           },
         },
@@ -371,21 +379,95 @@ describe('StudioView', () => {
     const statVersions = vi.fn()
       .mockResolvedValueOnce({ 'out/report.html': 'v1' })
       .mockResolvedValueOnce({ 'out/report.html': 'v2' })
-    const props = studioProps([
-      {
-        seq: 1, path: 'out/report.html', format: 'html', gate: { p0: ['命名规范'], p1: [] },
-        checks: { status: 'checked', findings: [] },
-      },
-    ], { statVersions })
-    const { rerender } = render(<StudioView {...props} />)
+    const produced = () => [{
+      seq: 1, path: 'out/report.html', format: 'html', gate: { p0: ['命名规范'], p1: [] },
+      checks: { status: 'checked', version: 'v1', findings: [] },
+    }]
+    const { rerender } = render(<StudioView {...studioProps(produced(), { statVersions })} />)
     expect(await screen.findByText(t('studio.file.checkedPassed'))).toBeTruthy()
     // A new produced list (the log moved) re-checks the token.
-    rerender(<StudioView {...studioProps([{
-      seq: 1, path: 'out/report.html', format: 'html', gate: { p0: ['命名规范'], p1: [] },
-      checks: { status: 'checked', findings: [] },
-    }], { statVersions })} />)
+    rerender(<StudioView {...studioProps(produced(), { statVersions })} />)
     expect(await screen.findByText(t('studio.file.changed'))).toBeTruthy()
     expect(screen.queryByText(t('studio.file.checkedPassed'))).toBeNull()
+  })
+
+  it('marks a reopened verdict stale when bytes changed outside the console', async () => {
+    const statVersions = vi.fn(() => Promise.resolve({ 'out/report.html': 'v2' }))
+    render(
+      <StudioView {...studioProps([{
+        seq: 1, path: 'out/report.html', format: 'html', gate: { p0: ['命名规范'], p1: [] },
+        checks: { status: 'checked', version: 'v1', findings: [] },
+      }], { statVersions })} />,
+    )
+    expect(await screen.findByText(t('studio.file.changed'))).toBeTruthy()
+    expect(screen.queryByText(t('studio.file.checkedPassed'))).toBeNull()
+  })
+
+  it('restores the verdict when the bytes return to the checked version', async () => {
+    const statVersions = vi.fn()
+      .mockResolvedValueOnce({ 'out/report.html': 'v2' })
+      .mockResolvedValueOnce({ 'out/report.html': 'v1' })
+    const produced = () => [{
+      seq: 1, path: 'out/report.html', format: 'html',
+      checks: { status: 'checked', version: 'v1', findings: [] },
+    }]
+    const { rerender } = render(<StudioView {...studioProps(produced(), { statVersions })} />)
+    expect(await screen.findByText(t('studio.file.changed'))).toBeTruthy()
+    rerender(<StudioView {...studioProps(produced(), { statVersions })} />)
+    expect(await screen.findByText(t('studio.file.checkedPassed'))).toBeTruthy()
+    expect(screen.queryByText(t('studio.file.changed'))).toBeNull()
+  })
+
+  it('replaces a stale verdict with a new verdict on the same mount', async () => {
+    const insertDraft = vi.fn((_text: string) => true)
+    const statVersions = vi.fn(() => Promise.resolve({ 'out/report.md': 'v2' }))
+    const first = [{
+      seq: 1, path: 'out/report.md', format: 'markdown',
+      checks: { status: 'checked', version: 'v1', findings: [{ check: 'c', level: 'warn', detail: '旧问题' }] },
+    }]
+    const { rerender } = render(<StudioView {...studioProps(first, { statVersions, insertDraft })} />)
+    expect(await screen.findByText(t('studio.file.changed'))).toBeTruthy()
+    rerender(<StudioView {...studioProps([{
+      seq: 1, path: 'out/report.md', format: 'markdown',
+      checks: { status: 'checked', version: 'v2', findings: [{ check: 'c', level: 'warn', detail: '新问题' }] },
+    }], { statVersions, insertDraft })} />)
+    expect(await screen.findByText(t('studio.file.checkedFindings', { count: 1 }))).toBeTruthy()
+    expect(screen.queryByText(t('studio.file.changed'))).toBeNull()
+    fireEvent.click(screen.getByText(t('studio.action.revise')))
+    expect(insertDraft).toHaveBeenCalledTimes(1)
+    expect(insertDraft.mock.calls[0]?.[0]).toContain('新问题')
+    expect(insertDraft.mock.calls[0]?.[0]).not.toContain('旧问题')
+  })
+
+  it('disables revise when the checked bytes can no longer be confirmed', async () => {
+    const insertDraft = vi.fn((_text: string) => true)
+    const staleStat = vi.fn(() => Promise.resolve({ 'out/report.md': 'v2' }))
+    render(
+      <StudioView {...studioProps([{
+        seq: 1, path: 'out/report.md', format: 'markdown',
+        checks: { status: 'checked', version: 'v1', findings: [{ check: 'c', level: 'warn', detail: '旧问题' }] },
+      }], { statVersions: staleStat, insertDraft })} />,
+    )
+    expect(await screen.findByText(t('studio.file.changed'))).toBeTruthy()
+    const revise = screen.getByText(t('studio.action.revise')).closest('button') as HTMLButtonElement
+    expect(revise.disabled).toBe(true)
+    fireEvent.click(revise)
+    expect(insertDraft).not.toHaveBeenCalled()
+
+    cleanup()
+    const missingVersion = vi.fn(() => Promise.resolve({ 'out/report.md': 'v1' }))
+    render(
+      <StudioView {...studioProps([{
+        seq: 1, path: 'out/report.md', format: 'markdown',
+        checks: { status: 'checked', findings: [{ check: 'c', level: 'warn', detail: '旧问题' }] },
+      }], { statVersions: missingVersion, insertDraft })} />,
+    )
+    expect(await screen.findByText(t('studio.file.unverified'))).toBeTruthy()
+    expect(screen.queryByText(t('studio.file.checkedFindings', { count: 1 }))).toBeNull()
+    const unknownRevise = screen.getByText(t('studio.action.revise')).closest('button') as HTMLButtonElement
+    expect(unknownRevise.disabled).toBe(true)
+    fireEvent.click(unknownRevise)
+    expect(insertDraft).not.toHaveBeenCalled()
   })
 
   it('shows the changed badge for a verdict the fold already withdrew, without any stat', () => {
@@ -502,6 +584,7 @@ describe('StudioView', () => {
           seq: 1, path: 'out/warned.md', format: 'markdown', gate: { p0: ['命名规范'], p1: [] },
           checks: {
             status: 'checked',
+            version: 'v1:out/warned.md',
             findings: [{ check: 'empty_section', level: 'warn', detail: '空标题下没有任何内容', line: 5 }],
           },
         },
@@ -558,7 +641,7 @@ describe('StudioView', () => {
       <StudioView {...studioProps([
         {
           seq: 1, path: 'out/report.html', format: 'html', gate: { p0: ['x'], p1: [] },
-          checks: { status: 'checked', findings: [] },
+          checks: { status: 'checked', version: 'v1:out/report.html', findings: [] },
         },
       ], { openFile })} />,
     )
@@ -647,18 +730,19 @@ describe('StudioView', () => {
     }
   })
 
-  it('leaves the verdict unmarked when the Host cannot stat the file, and keeps it while the token holds', async () => {
+  it('marks the verdict unverified when the Host cannot stat the file, and keeps it while the token holds', async () => {
     const unstatable = vi.fn(() => Promise.resolve({}))
     render(
       <StudioView {...studioProps([{
-        seq: 1, path: 'out/r.html', checks: { status: 'checked', findings: [] },
+        seq: 1, path: 'out/r.html', checks: { status: 'checked', version: 'v1', findings: [] },
       }], { statVersions: unstatable })} />,
     )
-    expect(await screen.findByText(t('studio.file.checkedPassed'))).toBeTruthy()
+    expect(await screen.findByText(t('studio.file.unverified'))).toBeTruthy()
+    expect(screen.queryByText(t('studio.file.checkedPassed'))).toBeNull()
 
     cleanup()
     const statVersions = vi.fn(() => Promise.resolve({ 'out/r.html': 'v1' }))
-    const produced = () => [{ seq: 1, path: 'out/r.html', checks: { status: 'checked', findings: [] } }]
+    const produced = () => checkedFile()
     const { rerender } = render(<StudioView {...studioProps(produced(), { statVersions })} />)
     expect(await screen.findByText(t('studio.file.checkedPassed'))).toBeTruthy()
     rerender(<StudioView {...studioProps(produced(), { statVersions })} />)
@@ -671,12 +755,13 @@ describe('StudioView', () => {
     const statVersions = vi.fn()
       .mockResolvedValueOnce({ 'out/r.html': 'v1' })
       .mockResolvedValueOnce({ 'out/r.html': 'v2' })
-    const checked = [{ seq: 1, path: 'out/r.html', format: 'html', checks: { status: 'checked', findings: [] } }]
-    const { rerender } = render(<StudioView {...studioProps(checked, { statVersions })} />)
+    const checked = () => [{
+      seq: 1, path: 'out/r.html', format: 'html',
+      checks: { status: 'checked', version: 'v1', findings: [] },
+    }]
+    const { rerender } = render(<StudioView {...studioProps(checked(), { statVersions })} />)
     expect(await screen.findByText(t('studio.file.checkedPassed'))).toBeTruthy()
-    // Let the first stat settle so its token becomes the baseline the next one moves.
-    await new Promise((resolve) => { setTimeout(resolve, 0) })
-    rerender(<StudioView {...studioProps([{ seq: 1, path: 'out/r.html', format: 'html', checks: { status: 'checked', findings: [] } }], { statVersions })} />)
+    rerender(<StudioView {...studioProps(checked(), { statVersions })} />)
     expect(await screen.findByText(t('studio.file.changed'))).toBeTruthy()
     rerender(<StudioView {...studioProps([{ seq: 2, path: 'out/plain.md' }], { statVersions })} />)
     expect(await screen.findByText('<h1>out/plain.md</h1>')).toBeTruthy()
@@ -686,7 +771,7 @@ describe('StudioView', () => {
   it('drops a freshness stat that settles after the produced list changed, and one that fails', async () => {
     const resolvers: Array<(versions: Record<string, string>) => void> = []
     const statVersions = vi.fn(() => new Promise<Record<string, string>>((resolve) => { resolvers.push(resolve) }))
-    const checked = () => [{ seq: 1, path: 'out/r.html', checks: { status: 'checked', findings: [] } }]
+    const checked = () => checkedFile()
     const { rerender } = render(<StudioView {...studioProps(checked(), { statVersions })} />)
     rerender(<StudioView {...studioProps(checked(), { statVersions })} />)
     await vi.waitFor(() => { expect(resolvers).toHaveLength(2) })
@@ -695,19 +780,31 @@ describe('StudioView', () => {
     await new Promise((resolve) => { setTimeout(resolve, 0) })
     expect(screen.queryByText(t('studio.file.changed'))).toBeNull()
     resolvers[1]!({ 'out/r.html': 'v1' })
-    await vi.waitFor(() => { expect(statVersions).toHaveBeenCalledTimes(2) })
-    expect(screen.getByText(t('studio.file.checkedPassed'))).toBeTruthy()
+    expect(await screen.findByText(t('studio.file.checkedPassed'))).toBeTruthy()
   })
 
-  it('leaves the verdict unmarked when the freshness stat fails', async () => {
+  it('ignores a rejected freshness stat once the produced list has moved on', async () => {
+    const rejectOnDemand: Array<(error: Error) => void> = []
+    const statVersions = vi.fn(() => new Promise<Record<string, string>>((_, reject) => { rejectOnDemand.push(reject) }))
+    const checked = () => checkedFile()
+    const { rerender } = render(<StudioView {...studioProps(checked(), { statVersions })} />)
+    rerender(<StudioView {...studioProps(checked(), { statVersions })} />)
+    await vi.waitFor(() => { expect(rejectOnDemand).toHaveLength(2) })
+    rejectOnDemand[0]!(new Error('late failure'))
+    await new Promise((resolve) => { setTimeout(resolve, 0) })
+    expect(screen.queryByText(t('studio.file.unverified'))).toBeNull()
+    rejectOnDemand[1]!(new Error('stat failed'))
+    expect(await screen.findByText(t('studio.file.unverified'))).toBeTruthy()
+  })
+
+  it('marks the verdict unverified when the freshness stat fails', async () => {
     const statVersions = vi.fn(() => Promise.reject(new Error('stat unavailable')))
     render(
       <StudioView {...studioProps([{
-        seq: 1, path: 'out/r.html', checks: { status: 'checked', findings: [] },
+        seq: 1, path: 'out/r.html', checks: { status: 'checked', version: 'v1', findings: [] },
       }], { statVersions })} />,
     )
-    expect(await screen.findByText(t('studio.file.checkedPassed'))).toBeTruthy()
-    await vi.waitFor(() => { expect(statVersions).toHaveBeenCalledTimes(1) })
+    expect(await screen.findByText(t('studio.file.unverified'))).toBeTruthy()
     expect(screen.queryByText(t('studio.file.changed'))).toBeNull()
   })
 
@@ -780,7 +877,11 @@ describe('StudioView', () => {
     render(
       <StudioView {...studioProps([{
         seq: 1, path: 'out/warned.md',
-        checks: { status: 'checked', findings: [{ check: 'c', level: 'warn', detail: '无行号提示' }] },
+        checks: {
+          status: 'checked',
+          version: 'v1:out/warned.md',
+          findings: [{ check: 'c', level: 'warn', detail: '无行号提示' }],
+        },
       }], { insertDraft })} />,
     )
     fireEvent.click(screen.getByText(t('studio.action.revise')))

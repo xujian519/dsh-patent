@@ -40,6 +40,18 @@ export const DISCLAIMER_CATEGORY_KEYS: Readonly<Record<string, string>> = {
   'patent-report': 'patent_drafting',
   'oa-response': 'patent_analysis',
   disclosure: 'patent_analysis',
+  legal_opinion: 'legal_opinion',
+  'legal-opinion': 'legal_opinion',
+  case_analysis: 'case_analysis',
+  'case-analysis': 'case_analysis',
+  contract_review: 'contract_review',
+  'contract-review': 'contract_review',
+  prior_art: 'prior_art',
+  'prior-art': 'prior_art',
+  generated_content: 'generated_content',
+  'generated-content': 'generated_content',
+  chat: 'generated_content',
+  document: 'generated_content',
 }
 
 /** Suffix of the style assets this package loads. */

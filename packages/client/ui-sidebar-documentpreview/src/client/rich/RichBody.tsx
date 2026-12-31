@@ -134,7 +134,23 @@ export function serializeRichDraft(
  * @param props - document owner inputs, store projection, and controller.
  * @returns the Rich editor or a localized gate panel.
  */
-export function RichBody({
+export function RichBody(props: RichBodyProps): ReactNode {
+  const { useRichConfig } = props
+  return useRichConfig === undefined
+    ? <RichBodyContent {...props} />
+    : <LiveRichBody {...props} useRichConfig={useRichConfig} />
+}
+
+type LiveRichBodyProps = Omit<RichBodyProps, 'useRichConfig'> & {
+  readonly useRichConfig: NonNullable<RichBodyProps['useRichConfig']>
+}
+
+function LiveRichBody({ useRichConfig, ...props }: LiveRichBodyProps): ReactNode {
+  const liveLimits = useRichConfig(value => value)
+  return <RichBodyContent {...props} limits={liveLimits ?? props.limits} />
+}
+
+function RichBodyContent({
   content, resourceAddress, scrollportRef, setRefreshHeld, adoptBytes, reloadDocument,
   useTabInfo, useResource, useStore, controller, limits, t,
 }: RichBodyProps): ReactNode {
@@ -158,7 +174,7 @@ export function RichBody({
     void blob.arrayBuffer().then((buffer) => {
       if (cancelled) return
       const bytes = new Uint8Array(buffer)
-      const key = `${content.version}:${content.absolutePath}:${blob.size}:${state?.sizeOverride === true}:${state?.resetEpoch ?? 0}`
+      const key = `${content.version}:${content.absolutePath}:${blob.size}:${limits.maxBytes}:${limits.maxOverrideBytes}:${state?.sizeOverride === true}:${state?.resetEpoch ?? 0}`
       if (lastKeyRef.current === key) return
       let document: DecodedMarkdown
       try {

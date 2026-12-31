@@ -105,6 +105,7 @@ it('releases one owner and disposes the rest, refusing later saves', async () =>
   await outputs.dispose()
   expect(await exists(b)).toBe(false)
   await expect(outputs.save('a', 'late.pdf', Uint8Array.of(1))).rejects.toMatchObject({ code: 'unavailable' })
+  await expect(outputs.save('c', 'fresh-owner.pdf', Uint8Array.of(1))).rejects.toMatchObject({ code: 'unavailable' })
 })
 
 it('removes the private directory of a failed write and continues later saves', async () => {
@@ -296,4 +297,29 @@ it('fails a save whose retried write is also missing its directory, leaving no d
   const owner = join(root, 'outputs', (await readdir(join(root, 'outputs')))[0]!)
   expect(await readdir(owner)).toEqual([])
   expect(await outputs.save('a', 'b.pdf', Uint8Array.of(1))).toMatch(/b\.pdf$/u)
+})
+
+it('serializes release with in-flight saves and refuses later saves for the same owner', async () => {
+  const { outputs } = store()
+  const other = await outputs.save('b', 'other.pdf', Uint8Array.of(1))
+  const pendingSave = outputs.save('a', 'late.pdf', Uint8Array.of(2))
+  const release = outputs.release('a')
+  const path = await pendingSave
+  await release
+  expect(await exists(path)).toBe(false)
+  expect(await exists(other)).toBe(true)
+  await expect(outputs.save('a', 'after.pdf', Uint8Array.of(1))).rejects.toMatchObject({ code: 'unavailable' })
+})
+
+it('refuses a save queued after release was requested, and drops every earlier queued save', async () => {
+  const { outputs } = store()
+  const first = outputs.save('a', 'one.pdf', Uint8Array.of(1))
+  const second = outputs.save('a', 'two.pdf', Uint8Array.of(1))
+  const release = outputs.release('a')
+  const late = expect(outputs.save('a', 'late.pdf', Uint8Array.of(1))).rejects.toMatchObject({ code: 'unavailable' })
+  const [one, two] = await Promise.all([first, second])
+  await late
+  await release
+  expect(await exists(one)).toBe(false)
+  expect(await exists(two)).toBe(false)
 })

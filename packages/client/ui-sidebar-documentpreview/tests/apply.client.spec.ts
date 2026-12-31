@@ -15,6 +15,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { SidebarRightTabRegistry } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-registry.ts'
 import { TEXTPREVIEW_ID, TEXTPREVIEW_KIND } from '../src/client/definition.ts'
 import { apply, inject } from '../src/client/index.ts'
+import { apply as registerRich } from '../src/client/rich/index.ts'
 import { OfficeFontAction } from '../src/client/office/OfficeFontAction.tsx'
 import { OfficeBody } from '../src/client/office/OfficeBody.tsx'
 import { SummaryPreview, SummaryTitle } from '../src/client/SummaryPreview.tsx'
@@ -101,6 +102,20 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   return { ctx, tabs, registered, dictionaries, fiber, read, readBytes, closeHandlers, writeBytes, stat }
 }
 
+async function richOnly(config: Parameters<typeof registerRich>[1]) {
+  const ctx = new Context()
+  const register = vi.fn((_options: unknown, _component: unknown) => () => {})
+  const removeClose = vi.fn()
+  ctx.provide('documentPreviews', { register: () => () => {} } as never)
+  ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key } as never)
+  ctx.provide('slots', { inject: (_name: string, callback: () => () => void) => callback(), register } as never)
+  ctx.provide('sidebarRight', { registerCloseHandler: () => removeClose } as never)
+  ctx.provide('remote', { workspaceFiles: { writeBytes: vi.fn(), stat: vi.fn() } } as never)
+  const fiber = ctx.use({ apply: (scope) => { registerRich(scope, config) } })
+  await fiber.await()
+  return { register, close: () => fiber.dispose() }
+}
+
 describe('ui-sidebar-documentpreview apply', () => {
   it('registers the type, its dictionaries, and the body and title seats under the type\'s id, the body with a store and a face', async () => {
     const { tabs, registered, dictionaries } = await boot()
@@ -152,12 +167,14 @@ describe('ui-sidebar-documentpreview apply', () => {
     const excel = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel'
     const limits = { ...EXCEL_DEFAULTS, maxCells: 7 }
     const synced = await boot({ office: { ...OFFICE_DEFAULTS, maxReaders: 2 }, excel: limits })
-    const injected = synced.registered.find(entry => entry.key === excel)?.inject as () => unknown
-    expect(injected()).toEqual({ limits })
+    const injected = synced.registered.find(entry => entry.key === excel)?.inject as
+      (() => { limits: unknown; hooks: { excelConfig: unknown } })
+    expect(injected().limits).toEqual(limits)
+    expect(injected().hooks.excelConfig).toBeDefined()
     await synced.fiber.dispose()
     const absent = await boot({})
-    const fallback = absent.registered.find(entry => entry.key === excel)?.inject as () => unknown
-    expect(fallback()).toEqual({ limits: EXCEL_DEFAULTS })
+    const fallback = absent.registered.find(entry => entry.key === excel)?.inject as () => { limits: unknown }
+    expect(fallback().limits).toEqual(EXCEL_DEFAULTS)
   })
 
   it('hands the synced Markdown image policy to the document body, defaulting offline', async () => {
@@ -254,6 +271,73 @@ describe('ui-sidebar-documentpreview apply', () => {
     if (onPreviews === undefined) throw new Error('documentPreviews was not provided')
     expect(onPreviews.candidates('claim.docx').map(candidate => candidate.id)).toEqual([VIBEOFFICE_BODY_ID, officeId])
     expect(onPreviews.candidates('deck.pptx').map(candidate => candidate.id)).toEqual([officeId])
+  })
+
+  it('serves live Rich thresholds from a subscribed reference and falls back when absent', async () => {
+    let current: { maxBytes: number; maxOverrideBytes: number } | undefined = { maxBytes: 100, maxOverrideBytes: 200 }
+    const listeners = new Set<() => void>()
+    const ref = {
+      get: () => current,
+      getSnapshot: () => current,
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    }
+    const { register, close } = await richOnly({ richMarkdown: ref })
+    try {
+      const options = register.mock.calls[0]![0] as {
+        inject: (sessionId: SessionId, actions: unknown) => {
+          hooks: { richConfig: { getSnapshot: () => unknown; subscribe: (listener: () => void) => () => void } }
+        }
+      }
+      const hooks = options.inject(SESSION, {}).hooks.richConfig
+      expect(hooks.getSnapshot()).toEqual({ maxBytes: 100, maxOverrideBytes: 200 })
+      expect(hooks.getSnapshot()).toEqual({ maxBytes: 100, maxOverrideBytes: 200 })
+      let notified = 0
+      const stop = hooks.subscribe(() => { notified += 1 })
+      current = undefined
+      for (const listener of listeners) listener()
+      expect(notified).toBe(1)
+      expect(hooks.getSnapshot()).toBeUndefined()
+      expect(hooks.getSnapshot()).toBeUndefined()
+      current = { maxBytes: 10, maxOverrideBytes: 20 }
+      for (const listener of listeners) listener()
+      expect(hooks.getSnapshot()).toEqual({ maxBytes: 10, maxOverrideBytes: 20 })
+      stop()
+    } finally {
+      await close()
+    }
+  })
+
+  it('falls back to no notification when Rich thresholds are not configured', async () => {
+    const { registered } = await boot({
+      office: OFFICE_DEFAULTS, excel: EXCEL_DEFAULTS, markdown: MARKDOWN_PREVIEW_DEFAULTS,
+    })
+    const entry = registered.find(item => item.component === LazyRichBody)
+    if (entry === undefined) throw new Error('missing rich registration')
+    const store = entry.store as import('../src/client/rich/store.ts').RichStore
+    const instance = store.create()
+    const injected = (entry.inject as (sessionId: SessionId, actions: typeof instance.actions) => {
+      hooks: { richConfig: { getSnapshot: () => unknown; subscribe: (listener: () => void) => () => void } }
+    })(SESSION, instance.actions)
+    expect(injected.hooks.richConfig.getSnapshot()).toBeUndefined()
+    const stop = injected.hooks.richConfig.subscribe(() => {})
+    expect(stop).toBeTypeOf('function')
+    stop()
+
+    const direct = await richOnly({})
+    try {
+      const options = direct.register.mock.calls[0]![0] as {
+        inject: (sessionId: SessionId, actions: unknown) => {
+          hooks: { richConfig: { getSnapshot: () => unknown; subscribe: (listener: () => void) => () => void } }
+        }
+      }
+      const hooks = options.inject(SESSION, {}).hooks.richConfig
+      expect(hooks.getSnapshot()).toBeUndefined()
+      const stopFallback = hooks.subscribe(() => {})
+      expect(stopFallback).toBeTypeOf('function')
+      stopFallback()
+    } finally {
+      await direct.close()
+    }
   })
 
   it('injects the synced Rich thresholds and blocks closing while a draft is dirty', async () => {

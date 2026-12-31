@@ -11,6 +11,7 @@
 
 import { extname } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { FsTarget } from '@deepseek-ai/dsh-fs'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -141,13 +142,14 @@ export function p0ChecklistWarnings(p0: readonly string[]): string[] {
  * @param ctx - plugin context carrying `ctx.fs`.
  * @param exec - the current tool execution (signal, agent).
  * @param briefRef - the brief path the call declared.
+ * @param cwd - effective cwd shared by one call, or absent to resolve from the live working directory.
  * @returns one warning line, or none when the brief exists.
  */
 export async function briefReferenceWarnings(
-  ctx: Context, exec: ToolRunContext, briefRef: string,
+  ctx: Context, exec: ToolRunContext, briefRef: string, cwd?: string,
 ): Promise<string[]> {
   try {
-    const target = await resolveTarget(ctx, exec, briefRef)
+    const target = await resolveTarget(ctx, exec, briefRef, cwd)
     const info = await ctx.fs.stat(target, exec.signal)
     if (info !== undefined) return []
   } catch (error) {
@@ -236,15 +238,16 @@ function sameDeliverable(
  * @param ctx - plugin context carrying `ctx.fs`.
  * @param exec - the current tool execution (signal, agent).
  * @param spec - the validated registration, carrying any declared reasons.
+ * @param cwd - effective cwd shared by one call, or absent to resolve from the live working directory.
  * @returns the canonical identity per declared ack path, for the paths that resolved.
  */
 export async function resolveAckIdentities(
-  ctx: Context, exec: ToolRunContext, spec: DocumentDeliverSpec,
+  ctx: Context, exec: ToolRunContext, spec: DocumentDeliverSpec, cwd?: string,
 ): Promise<ReadonlyMap<string, string>> {
   const identities = new Map<string, string>()
   for (const ack of spec.unreadableAck ?? []) {
     try {
-      identities.set(ack.path, ctx.fs.processPath(await resolveTarget(ctx, exec, ack.path)))
+      identities.set(ack.path, ctx.fs.processPath(await resolveTarget(ctx, exec, ack.path, cwd)))
     } catch {
       exec.signal.throwIfAborted()
       // An ack path under a non-directory cannot resolve to any file, so no
@@ -331,14 +334,30 @@ export function resolveUnreadableReports(
  * @param ctx - plugin context carrying `ctx.fs`.
  * @param exec - the current tool execution (signal, agent).
  * @param path - the path as the call declared it.
+ * @param cwd - effective cwd shared by one call, or absent to resolve from the live working directory.
  * @returns the resolved target.
  */
 export async function resolveTarget(
-  ctx: Context, exec: ToolRunContext, path: string,
+  ctx: Context, exec: ToolRunContext, path: string, cwd?: string,
 ): Promise<FsTarget> {
-  const cwd = exec.agent?.session.header.cwd
+  const resolvedCwd = cwd ?? await resolveCallCwd(ctx, exec)
   return ctx.fs.resolve(path, {
-    ...cwd !== undefined ? { cwd } : {},
+    ...resolvedCwd !== undefined ? { cwd: resolvedCwd } : {},
     signal: exec.signal,
   })
+}
+
+/**
+ * Read the current working directory every path in one tool call resolves against.
+ * Uses the live working-directory service when mounted and falls back to the
+ * Session header only for compositions without that service.
+ * @param ctx - plugin context carrying the optional `workingDirectory` service.
+ * @param exec - the current tool execution (signal, agent).
+ * @returns the effective cwd, or `undefined` when the call has no Agent.
+ */
+export async function resolveCallCwd(ctx: Context, exec: ToolRunContext): Promise<string | undefined> {
+  const agent = exec.agent
+  if (agent === undefined) return undefined
+  const service = ctx.get('workingDirectory')
+  return service === undefined ? agent.session.header.cwd : await service.ensure(agent, exec.signal)
 }

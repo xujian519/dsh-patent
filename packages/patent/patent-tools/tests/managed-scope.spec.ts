@@ -693,6 +693,7 @@ describe('managed tool scope host wiring', () => {
       'assemble_patent_figures',
       'add_patent_figure_references',
       'preview_patent_figure',
+      'render_cad_base_drawing',
       'analyze_patent_figure',
       'response_diff',
       'review_patent_application',

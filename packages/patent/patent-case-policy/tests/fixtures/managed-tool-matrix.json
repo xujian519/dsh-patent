@@ -685,6 +685,17 @@
       "denyReason": "写本地 CAD 组件映射，未接入受管案件作用域"
     },
     {
+      "name": "render_cad_base_drawing",
+      "owner": "patent-tools",
+      "exposedInMainProfile": true,
+      "category": "explicit-deny",
+      "caseAccess": "write",
+      "resourceDomain": null,
+      "baseRevisionMode": "none",
+      "requestParser": false,
+      "denyReason": "写底图出图输出并调用外部 OpenCADStudio 进程，未接入受管案件作用域"
+    },
+    {
       "name": "render_patent_document",
       "owner": "patent-document",
       "exposedInMainProfile": true,

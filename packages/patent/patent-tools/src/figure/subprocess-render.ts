@@ -29,10 +29,10 @@ import type {
 export type SubprocessSpawner = Pick<SubprocessRuntime, 'spawn'>
 
 /** 单流内存输出上限。 */
-const MAX_OUTPUT_BYTES = 100_000
+export const MAX_OUTPUT_BYTES = 100_000
 
 /** SIGTERM → SIGKILL 宽限（探测与渲染共用；与 patent-data subprocess-runner 一致）。 */
-const SPAWN_GRACE_MS = 3_000
+export const SPAWN_GRACE_MS = 3_000
 
 /** 可执行文件探测参数：三个渲染器只在候选表、PATH 文件名与环境变量名上不同。 */
 type ExecutableLookup = {

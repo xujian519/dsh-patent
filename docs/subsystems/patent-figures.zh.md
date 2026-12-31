@@ -31,6 +31,10 @@
 
 `preview_patent_figure` 在不引入浏览器依赖的前提下闭合 SVG 预览闭环：读取已生成或已交付的 SVG，按其它 SVG 输入同一安全校验检查后，解析根元素画布宽高并折算为毫米后换算 `dpi = width × 25.4 / widthMm`（`width` 默认 1200 像素；派生栅格高于 8192 px 或总像素超过 3200 万时拒绝，导出的 PNG 超过 32 MiB 时按超限失败），经宿主 Inkscape 导出端口（`--export-area-page`）写到目标同目录的临时 PNG，再原子 rename 为 `<stem>.preview.png` 或工作区内的显式 `png_path`，源 SVG 始终不被写入。顶层像素尺寸与字节数描述实际导出的 PNG 文件；当前会话模型声明 `image` 输入模态时，PNG 经附件服务入库并与文本一起作为图片内容块返回，其附件原样使用服务返回的规范化引用。文本模型、缺少模型路由或附件服务不可用时保留 PNG，在结果中写明原因与 `analyze_patent_figure`/有图像模态模型的查看指引而不失败；缺少 Inkscape 或 subprocess 报 `setup_required` 并给出预览专用安装引导，取消映射为 `tool_aborted`，失败或取消只删除尚未 rename 的临时 PNG，已有目标保持原样。
 
+## CAD 底图出图
+
+`render_cad_base_drawing` 经宿主 subprocess 服务与本机 `OpenCADStudio`（`Config.openCadStudioExecutable`、`DSH_OPEN_CAD_STUDIO` 或平台候选与 `PATH`）把客户 DWG/DXF 底图渲染为说明书附图页面（SVG 或 PDF）；工具受 `Config.cadBaseDrawingEnabled`（默认 false）门控，未启用、缺 subprocess 服务或缺可执行文件时以 `setup_required` 失败。默认 A4 横向，绘图范围每边外扩 5% 作为页边距，居中适配，`monochrome.ctb` 与 SVG 文字转曲；`cadBaseDrawingPaper`、`cadBaseDrawingPlotStyle` 与 `cadBaseDrawingWindowPaddingRatio` 覆盖纸张、打印样式与外扩比例（比例须大于 0）。出图先写到同目录暂存文件，会话关闭后校验（SVG 检查转曲、无栅格图、黑白绘制颜色、墨迹不越页且有正留白；PDF 仅查 `%PDF-` 文件头），通过后再原子替换到限制在工作区内的目标路径，失败时保留原目标不动；符号链接目标会被拒绝。服务端打不开的文件回退到无有损的临时 `--export` DXF，并在 `used_dxf_fallback` 与警告中说明；OpenCADStudio 未做 HOME/XDG 隔离。
+
 ## 库入口
 
 本包发布四个入口。根入口承载 Cordis 插件、模型可见的工具工厂与工作流原子。新代码用 `./figure/engine` 生成附图：图型与体例、PDIR、求解、渲染器、制品、标注、计划与拼版；用 `./figure/checks` 复核附图：渲染量测、跨图一致性与覆盖、证据、分析比对、验收记录与复核。合并的 `./figure` 子路径为存量消费方保留原附图面。两个面把该面的运行时导出分成互不重叠且无遗漏的两半；新增文件若从合并 barrel 导入，`figure-public-subpaths.spec.ts` 失败。

@@ -19,6 +19,7 @@ import { resolveManagedToolScope } from '../managed-scope.ts'
 import { parseVerifyFigureRequest } from '../managed-declarations.ts'
 import type { FigureTargetOffice, TargetOffice } from '../figure/office-profile.ts'
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS } from '../figure/freecad-renderer.ts'
+import { DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS } from '../figure/cad-base-drawing-adapter-runtime.ts'
 import type { FigureDeploymentCapability } from '../figure/capability-preflight.ts'
 import type { Config } from '../config.ts'
 import { PatentToolWiring } from './types.ts'
@@ -26,17 +27,19 @@ import { PatentToolWiring } from './types.ts'
 /**
  * 解析附图渲染预算：Config 覆盖优先，缺省取渲染器模块导出的默认值（默认值的唯一真源）。
  * @param config - 插件配置。
- * @returns dot 与 freecadcmd 的单次渲染超时（毫秒）。
+ * @returns dot、freecadcmd、Inkscape 与 OpenCADStudio 的单次渲染超时（毫秒）。
  */
 export function resolveRenderBudgets(config: Config): {
   graphvizRenderTimeoutMs: number
   freecadRenderTimeoutMs: number
   inkscapeRenderTimeoutMs: number
+  openCadStudioRenderTimeoutMs: number
 } {
   return {
     graphvizRenderTimeoutMs: config.graphvizRenderTimeoutMs ?? DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS,
     freecadRenderTimeoutMs: config.freecadRenderTimeoutMs ?? DEFAULT_FREECAD_RENDER_TIMEOUT_MS,
     inkscapeRenderTimeoutMs: config.inkscapeRenderTimeoutMs ?? DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS,
+    openCadStudioRenderTimeoutMs: config.openCadStudioRenderTimeoutMs ?? DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS,
   }
 }
 

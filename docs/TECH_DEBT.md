@@ -358,11 +358,11 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 <!-- tech-debt-counters:start -->
 | 计数 | 值 |
 | --- | --- |
-| `structure.long-functions` | 266 |
+| `structure.long-functions` | 267 |
 | `structure.large-files` | 143 |
 | `structure.patent-large-files` | 32 |
-| `lint.v8-ignore` | 1686 |
-| `lint.patent-v8-ignore` | 608 |
+| `lint.v8-ignore` | 1698 |
+| `lint.patent-v8-ignore` | 620 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 273 |
 | `packages.patent-directories` | 23 |

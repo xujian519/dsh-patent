@@ -30,6 +30,8 @@ import type { PatentWorkflowRunDeps } from '../src/tool/patent-workflow-run.ts'
 import type { FlexiblePlanToolDeps } from '../src/tool/patent-flexible-plan.ts'
 import type { VerifyPatentFigureDeps } from '../src/tool/verify-patent-figure.ts'
 import type { PreviewPatentFigureDeps } from '../src/tool/preview-patent-figure.ts'
+import type { RenderCadBaseDrawingDeps } from '../src/tool/render-cad-base-drawing.ts'
+import { DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS } from '../src/figure/cad-base-drawing-adapter-runtime.ts'
 import type { BuildPdirFigureArtifactDeps } from '../src/tool/build-pdir-figure-artifact.ts'
 import type { RecordFigureReviewDeps } from '../src/tool/record-figure-review.ts'
 // Type-only: makes ctx.provide('approval', …) resolve.
@@ -78,6 +80,7 @@ const mock = vi.hoisted(() => ({
   flexiblePlan: [] as FlexiblePlanToolDeps[],
   verifyFigure: [] as VerifyPatentFigureDeps[],
   preview: [] as PreviewPatentFigureDeps[],
+  renderCad: [] as RenderCadBaseDrawingDeps[],
   buildArtifact: [] as BuildPdirFigureArtifactDeps[],
   recordReview: [] as RecordFigureReviewDeps[],
   noteDirs: [] as string[],
@@ -322,6 +325,17 @@ vi.mock('../src/tool/preview-patent-figure.ts', async (importOriginal) => {
   }
 })
 
+vi.mock('../src/tool/render-cad-base-drawing.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/render-cad-base-drawing.ts')>()
+  return {
+    ...actual,
+    createRenderCadBaseDrawingTool: (deps: RenderCadBaseDrawingDeps) => {
+      mock.renderCad.push(deps)
+      return actual.createRenderCadBaseDrawingTool(deps)
+    },
+  }
+})
+
 vi.mock('../src/tool/build-pdir-figure-artifact.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/tool/build-pdir-figure-artifact.ts')>()
   return {
@@ -532,6 +546,13 @@ describe('registerPatentTools 缺省配置', () => {
     expect(mock.preview.at(-1)?.exportFigure).toBeUndefined()
     expect(mock.preview.at(-1)?.workspaceRoot).toBe(workspace())
     expect(mock.preview.at(-1)?.resolveImageInputModalities).toBeUndefined()
+    const renderCad = mock.renderCad.at(-1)
+    expect(renderCad?.enabled).toBeUndefined()
+    expect(renderCad?.executable).toBeUndefined()
+    expect(renderCad?.renderTimeoutMs).toBe(DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS)
+    expect(renderCad?.plotConfig).toEqual({})
+    expect(renderCad?.workspaceRoot).toBe(workspace())
+    expect(renderCad?.subprocess?.()).toBeUndefined()
     expect(assembly?.defaultOutputDir).toBeUndefined()
     expect(assembly?.minCharHeightMm).toBeUndefined()
     // 所级体例未设置纸面净距下限时，闭包按目标法域读取真实目录并返回 undefined。
@@ -558,7 +579,7 @@ describe('registerPatentTools 缺省配置', () => {
   it('注册的模型可见工具集合等于包清单，且不含 render_patent_document', async () => {
     const ctx = await mount({})
     // 与服务接线无关的分支（知识库缺席、渲染端口缺省）都必须仍注册同名工具：
-    // 无知识服务时精确集合为 44 个（patent_case_anchors 随 patentKnowledge 挂载才加入）。
+    // 无知识服务时精确集合为 45 个（patent_case_anchors 随 patentKnowledge 挂载才加入）。
     const expected = [
       'add_patent_figure_references', 'analyze_patent_figure', 'assemble_patent_figures', 'build_pdir_figure_artifact',
       'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build', 'claim_lint',
@@ -568,11 +589,12 @@ describe('registerPatentTools 缺省配置', () => {
       'patent_analysis_report', 'patent_case_search', 'patent_corpus_status', 'patent_eval',
       'patent_kg_query', 'patent_legal_status', 'patent_metadata', 'patent_pdf_download',
       'patent_plan_task', 'patent_search', 'patent_wiki_search', 'patent_worker_validate',
-      'patent_workflow_run', 'preview_patent_figure', 'recognize_chemical_structure', 'record_figure_review', 'response_diff',
+      'patent_workflow_run', 'preview_patent_figure', 'recognize_chemical_structure', 'record_figure_review',
+      'render_cad_base_drawing', 'response_diff',
       'review_patent_application', 'rule_check', 'search_patent_figure', 'triz_contradiction_analysis',
       'validate_specification', 'verify_patent_figure', 'workbench_link_patent_case',
     ]
-    expect(expected).toHaveLength(44)
+    expect(expected).toHaveLength(45)
     expect(ctx.tools.getAll().map(schema => schema.name).sort()).toEqual([...expected].sort())
     expect(ctx.tools.get('render_patent_document')).toBeUndefined()
   })
@@ -665,6 +687,12 @@ describe('registerPatentTools 显式部署配置', () => {
       figureTextToPath: true,
       inkscapeExecutable: fakeExecutable('inkscape'),
       freecadExecutable: fakeExecutable('freecadcmd'),
+      cadBaseDrawingEnabled: true,
+      openCadStudioExecutable: fakeExecutable('OpenCADStudio'),
+      openCadStudioRenderTimeoutMs: 4_567,
+      cadBaseDrawingPaper: 'ISO_A3_(297.00_x_420.00_MM)',
+      cadBaseDrawingPlotStyle: 'ocad.ctb',
+      cadBaseDrawingWindowPaddingRatio: 0.1,
       figureRequireCuttingMarks: true,
       figureFailOnRenderFindings: true,
       figureFontMm: 4.23,
@@ -797,6 +825,16 @@ describe('registerPatentTools 显式部署配置', () => {
     expect(assembly?.exportFigure).toBeDefined()
     expect(assembly?.defaultOutputDir).toBe(join(workspace(), 'figures'))
     expect(mock.preview.at(-1)?.exportFigure).toBeDefined()
+    const renderCad = mock.renderCad.at(-1)
+    expect(renderCad?.enabled).toBe(true)
+    expect(renderCad?.executable).toBe(join(workspace(), 'OpenCADStudio'))
+    expect(renderCad?.renderTimeoutMs).toBe(4_567)
+    expect(renderCad?.plotConfig).toEqual({
+      paper: 'ISO_A3_(297.00_x_420.00_MM)',
+      plotStyle: 'ocad.ctb',
+      windowPaddingRatio: 0.1,
+    })
+    expect(renderCad?.subprocess?.()).toBeDefined()
 
     const source = join(workspace(), 'fig.svg')
     writeFileSync(source, '<svg xmlns="http://www.w3.org/2000/svg"><text>图</text></svg>')
@@ -970,7 +1008,7 @@ describe('registerPatentTools 知识服务接线', () => {
     expect(hits?.every(hit => hit.topic === '创造性')).toBe(true)
     await expect.poll(() => ctx.tools.get('patent_case_anchors')).toBeDefined()
     const names = ctx.tools.getAll().map(schema => schema.name).sort()
-    expect(names).toHaveLength(45)
+    expect(names).toHaveLength(46)
     expect(names).toContain('patent_case_anchors')
     await ctx.fiber.dispose()
   })

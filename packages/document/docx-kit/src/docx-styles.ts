@@ -166,6 +166,19 @@ function inheritVanish(entries: readonly StyleEntry[]): boolean | undefined {
 }
 
 /**
+ * Resolve the vanish value one style chain declares.
+ * @param styles - parsed styles, when the package has a styles part.
+ * @param styleId - the referenced style id.
+ * @returns the resolved visibility, or `undefined` when the chain declares no vanish.
+ */
+function styleVanish(styles: DocxStyles | undefined, styleId: string): RunVisibilityResult | undefined {
+  const chain = styleChain(styles, styleId)
+  if (chain.problem !== undefined) return { hidden: true, problem: chain.problem }
+  const inherited = inheritVanish(chain.entries)
+  return inherited === undefined ? undefined : { hidden: inherited, problem: undefined }
+}
+
+/**
  * Resolve whether a run is hidden in the final visible view.
  * @param styles - parsed styles, when the package has a styles part.
  * @param paragraphStyleId - the paragraph's style id, when named.
@@ -184,17 +197,13 @@ export function resolveRunVisibility(
     const runStyleNode = firstWordChild(properties, 'rStyle')
     const runStyleId = runStyleNode === undefined ? undefined : wordAttribute(runStyleNode, 'val')
     if (runStyleId !== undefined) {
-      const chain = styleChain(styles, runStyleId)
-      if (chain.problem !== undefined) return { hidden: true, problem: chain.problem }
-      const inherited = inheritVanish(chain.entries)
-      if (inherited !== undefined) return { hidden: inherited, problem: undefined }
+      const resolved = styleVanish(styles, runStyleId)
+      if (resolved !== undefined) return resolved
     }
   }
   if (paragraphStyleId !== undefined) {
-    const chain = styleChain(styles, paragraphStyleId)
-    if (chain.problem !== undefined) return { hidden: true, problem: chain.problem }
-    const inherited = inheritVanish(chain.entries)
-    if (inherited !== undefined) return { hidden: inherited, problem: undefined }
+    const resolved = styleVanish(styles, paragraphStyleId)
+    if (resolved !== undefined) return resolved
   }
   return { hidden: styles?.defaultVanish ?? false, problem: undefined }
 }

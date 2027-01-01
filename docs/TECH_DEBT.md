@@ -436,7 +436,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 - **2027-01-01 P2-PAT 证据判定与模型输出批次计入结构债**:`patent-core/src/index.ts` 因公开导出 `normalizeCaseType` 与 `CaseType` 类型（`CASE_TYPES` 保留在证据子模块内）由 1170 增至 **1172** 行，按上表重定接受上限；`patent-tools/src/tool/patent-pdf-download.ts` 因渲染逐篇取数时间与精确重试诊断由 825 增至 **829** 行，按上表重定接受上限；其余改动文件与新增测试均低于 800 行，新增 1 个文件 `groundedness.spec.ts`；未新增 `v8 ignore`，其余结构与抑制计数不变。
 
-- **2027-01-01 P2-PAT 权项解析与比较批次计入结构债**:`patent-core/src/index.ts` 因再导出 `CHARACTERIZING_MARKER_RE`、`matchClaimHeading`、`parseClaimHeadingNumber` 与 `parseClaimReferenceRange` 由 1172 增至 **1180** 行并按上表重定接受上限；其余改动文件与新增测试均低于 800 行，未新增 `v8 ignore`，其余结构与抑制计数不变。
+- **2027-01-01 P2-PAT 权项解析与比较批次计入结构债**:`patent-core/src/index.ts` 因再导出 `CHARACTERIZING_MARKER_RE`、`matchClaimHeading`、`parseClaimHeadingNumber` 与 `parseClaimReferenceRange` 由 1172 增至 **1180** 行并按上表重定接受上限；其余改动文件与新增测试均低于 800 行，`v8 ignore` 总数不变（在 `claim-lint/parse.ts` 复用一条并移除 `claim-inputs.ts` 一条），其余结构与抑制计数不变。
 
 - **2027-01-01 P2-PAT 安全与门禁批次计入结构债**:`patent-core/src/index.ts` 因再导出 `resolveApprovalSignerSettings` 由 1169 增至 **1170** 行，按上表重定接受上限；新增 `patent-workbench/src/approval-settings.ts` 等改动文件与新增测试均低于 800 行，未新增 `v8 ignore`，其余结构与抑制计数不变。
 

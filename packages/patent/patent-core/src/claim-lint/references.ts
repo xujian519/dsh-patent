@@ -45,7 +45,7 @@ const DIGIT = '[0-9０-９]'
 
 /** 编号表达式：多个编号以并列或区间分隔符相连。 */
 const REFERENCE_NUMBERS =
-  `${DIGIT}+(?:\\s*(?:或|和|及|至|到|、|,|，|～|~|-|－|—)\\s*${DIGIT}+)*`
+  `${DIGIT}+(?:\\s*(?:或|和|及|至|到|、|,|，|～|~|-|－|—|–)\\s*${DIGIT}+)*`
 
 /** 编号后的择一限定（「中任一项」「之一」「中任一权利要求」「各」）。 */
 const REFERENCE_QUALIFIER =
@@ -56,7 +56,7 @@ const REFERENCE_QUALIFIER =
  * `按` 不在此列：`按权利要求 1 所述进行装配` 是对方法的转述，不是引用关系。
  */
 const PREFIXED_REFERENCE_RE = new RegExp(
-  `(?:根据|如|按照|依)\\s*权利要求\\s*(${REFERENCE_NUMBERS})${REFERENCE_QUALIFIER}\\s*所述`,
+  `(?:根据|依据|如|按照|依|同)\\s*权利要求\\s*(${REFERENCE_NUMBERS})${REFERENCE_QUALIFIER}\\s*所述`,
 )
 
 /** 不带前缀的引用语。捕获组 1 为编号表达式。 */
@@ -66,7 +66,7 @@ const BARE_REFERENCE_RE = new RegExp(
 
 /** 概括引用：`前述权利要求中任一项`、`上述权利要求之一`、`权利要求中任意一项`。 */
 const CATCH_ALL_REFERENCE_RE =
-  /(?:根据|如|按照|依)?\s*(?:(?:前述|上述|在前|前面|以上)(?:的)?)?权利要求\s*(?:中\s*)?(?:任(?:意|何)?一(?:项|权利要求)|之一)\s*所述/
+  /(?:根据|依据|如|按照|依|同)?\s*(?:(?:前述|上述|在前|前面|以上)(?:的)?)?权利要求\s*(?:中\s*)?(?:任(?:意|何)?一(?:项|权利要求)|之一)\s*所述/
 
 /** 特征部分起点标记：`其特征在于` / `其特征是`；在此之前是引言部分。 */
 export const CHARACTERIZING_MARKER_RE = /其特征在[于於]|其特征是/
@@ -78,7 +78,7 @@ const SENTENCE_END_RE = /[。；]/
 const DISJUNCTION_RE = /\s*(?:或|和|及|、|,|，)\s*/
 
 /** 区间写法：`1-3`、`1至3`、`1～3`。 */
-const RANGE_RE = /^(\d+)\s*(?:至|到|[-－—~～])\s*(\d+)$/
+const RANGE_RE = /^(\d+)\s*(?:至|到|[-－—–~～])\s*(\d+)$/
 
 /** 单个引用编号区间片段的解析结果。 */
 export type ClaimReferenceRange =

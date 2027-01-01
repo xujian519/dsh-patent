@@ -147,6 +147,24 @@ describe('analyzeDocumentText', () => {
     }
   })
 
+  it('F-PAT-167 复核：独立权项正文中的交叉引用不改变权项类型', () => {
+    const content = [
+      '权利要求书',
+      '1. 一种装置。',
+      '2. 一种制造权利要求1所述装置的方法，包括步骤。',
+      '3. 依据权利要求1所述的装置。',
+      '4. 同权利要求1所述的装置。',
+      '5. 根据权利要求1–2所述的装置。',
+    ].join('\n')
+    const analysis = analyzeDocumentText(content)
+    expect(analysis.claims.map(claim => claim.type)).toEqual([
+      'independent', 'independent', 'dependent', 'dependent', 'dependent',
+    ])
+    expect(analysis.claims[1]?.references).toEqual([1])
+    expect(analysis.claims[4]?.references).toEqual([1, 2])
+    expect(analysis.referenceIssues).toEqual([])
+  })
+
   it('F-PAT-167：合法的自引用之外引用与范围不产生引用问题', () => {
     const content = [
       '权利要求书',

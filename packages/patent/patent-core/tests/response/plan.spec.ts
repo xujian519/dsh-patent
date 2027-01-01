@@ -276,6 +276,18 @@ describe('detectIndependentClaims', () => {
       expect.objectContaining({ claim: 2, kind: 'dependent', action: 'adjust-reference' }),
     ])
   })
+
+  it('F-PAT-405 复核：依据、同与 en dash 引用判为从属', () => {
+    const text = [
+      '1. 一种装置。',
+      '2. 依据权利要求1所述的装置。',
+      '3. 依据前述权利要求中任一项所述的装置。',
+      '4. 同权利要求1所述的装置。',
+      '5. 根据权利要求1–2所述的装置。',
+      '6. 一种方法。',
+    ].join('\n')
+    expect(detectIndependentClaims(text)).toEqual([1, 6])
+  })
 })
 
 describe('formatResponsePlan', () => {

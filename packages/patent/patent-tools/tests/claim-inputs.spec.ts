@@ -21,7 +21,7 @@ const SPECIFICATION = [
 ].join('\n')
 
 describe('splitClaims', () => {
-  it('按递增编号切分，并保留多行正文', () => {
+  it('按递增编号切分，折行按共享解析器拼接', () => {
     const segments = splitClaims([
       '1. 一种检测装置，其特征在于，包括所述壳体。',
       '2. 根据权利要求1所述的检测装置，其特征在于，',
@@ -29,8 +29,24 @@ describe('splitClaims', () => {
     ].join('\n'))
     expect(segments.map(segment => segment.number)).toEqual([1, 2])
     expect(segments[0]?.text).toBe('一种检测装置，其特征在于，包括所述壳体。')
-    expect(segments[1]?.text).toContain('所述弹簧为螺旋弹簧。')
+    expect(segments[1]?.text).toBe('根据权利要求1所述的检测装置，其特征在于，所述弹簧为螺旋弹簧。')
     expect(hasClaimNumbering(CLAIMS)).toBe(true)
+  })
+
+  it('兼容 权利要求N： 与冒号编号标题', () => {
+    const claims = [
+      '权利要求1：一种装置，其特征在于，包括壳体。',
+      '权利要求2：根据权利要求1所述的装置，其特征在于，包括滤芯。',
+    ].join('\n')
+    expect(splitClaims(claims)).toEqual([
+      { number: 1, text: '一种装置，其特征在于，包括壳体。' },
+      { number: 2, text: '根据权利要求1所述的装置，其特征在于，包括滤芯。' },
+    ])
+    expect(hasClaimNumbering(claims)).toBe(true)
+    expect(deriveClaimUnits(claims).map(unit => unit.kind)).toEqual(['independent', 'dependent'])
+    expect(deriveClaimUnits(claims)[1]?.preamble).toBe('根据权利要求1所述的装置')
+    const colon = ['1：一种装置。', '2：根据权利要求1所述的装置。'].join('\n')
+    expect(splitClaims(colon).map(segment => segment.number)).toEqual([1, 2])
   })
 
   it('小数与右括号子项都留在当前权项', () => {

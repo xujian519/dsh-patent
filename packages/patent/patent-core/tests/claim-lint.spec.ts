@@ -210,6 +210,18 @@ describe('parseClaimDocument', () => {
     expect(document.claims.map(claim => claim.references)).toEqual([[], [], [1, 2], [1, 2, 3]])
     expect(document.claims.slice(2).map(claim => claim.independent)).toEqual([false, false])
   })
+
+  it('共享前缀覆盖依据、同与 en dash，与既有权项输入语义一致', () => {
+    const document = parseClaimDocument([
+      '1. 一种装置。',
+      '2. 依据权利要求1所述的装置。',
+      '3. 依据前述权利要求中任一项所述的装置。',
+      '4. 同权利要求1所述的装置。',
+      '5. 根据权利要求1–2所述的装置。',
+    ].join('\n'))
+    expect(document.claims.map(claim => claim.references)).toEqual([[], [1], [1, 2], [1], [1, 2]])
+    expect(document.claims.slice(1).map(claim => claim.independent)).toEqual([false, false, false, false])
+  })
 })
 
 describe('referencedTerms', () => {

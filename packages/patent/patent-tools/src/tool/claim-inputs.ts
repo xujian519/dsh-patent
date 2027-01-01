@@ -14,11 +14,11 @@ import { CHARACTERIZING_MARKER_RE, parseClaimDocument, sectionBodies } from '@de
 import type { ClaimUnitInput, CoverageEntryInput } from './spec-types.ts'
 import { extractClaimFeatures } from './spec-claim-coverage.ts'
 
-/** 一个权项段：编号与正文。 */
+/** 一个权项段：编号与正文（折行按共享解析器直接拼接）。 */
 export type ClaimSegment = {
   /** 权项编号。 */
   number: number
-  /** 权项正文（不含编号标记）。 */
+  /** 权项正文（不含编号标记，折行已拼接）。 */
   text: string
 }
 
@@ -51,8 +51,27 @@ function fallbackIndependent(text: string): boolean {
  * @param claims - 权利要求书全文。
  * @returns 权项段与是否识别到编号。
  */
+/** 兼容旧输入格式的权项标题：`权利要求1：`、`1：` 等行首编号。 */
+const LEGACY_CLAIM_HEADING = /^\s*(?:权利要求\s*)?([0-9０-９]+)\s*[.、．：:](?![0-9０-９])\s*/u
+
+/**
+ * 把旧式权项标题规范为共享解析器接受的 `N. 正文` 行，保留正文内容。
+ * @param claims - 权利要求书全文。
+ * @returns 规范标题后的文本。
+ */
+function normalizeClaimHeadings(claims: string): string {
+  return claims
+    .split(/\r?\n/u)
+    .map((line) => {
+      const match = LEGACY_CLAIM_HEADING.exec(line)
+      if (match === null) return line
+      return `${match[1] as string}. ${line.slice(match[0].length)}`
+    })
+    .join('\n')
+}
+
 function segmentClaims(claims: string): ClaimSplit {
-  const parsed = parseClaimDocument(claims).claims
+  const parsed = parseClaimDocument(normalizeClaimHeadings(claims)).claims
   if (parsed.length > 0) {
     return {
       claims: parsed.map(claim => ({ number: claim.number, text: claim.text, independent: claim.independent })),

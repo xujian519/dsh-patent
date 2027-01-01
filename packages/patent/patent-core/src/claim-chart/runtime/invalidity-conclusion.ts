@@ -243,8 +243,13 @@ export function renderInvalidityConclusion(
   chart: { claimNos: readonly number[]; claims: readonly { claimNo: number; refersTo: readonly number[] }[] },
 ): string {
   const lines = ['## 单篇全覆盖与区别特征（程序按行级映射判定，未经模型判断）', '']
+  const listedClaimNos = [...new Set([
+    ...chart.claimNos,
+    ...conclusion.novelty.flatMap(entry => entry.claims.map(claim => claim.claimNo)),
+    ...conclusion.distinguishing.map(entry => entry.claimNo),
+  ])].sort((left, right) => left - right)
   lines.push(
-    `主对比文件: ${conclusion.primaryTargetId ?? '（无对比文件目标）'}；参与判定的对比文件 ${conclusion.novelty.length} 篇；权利要求 ${chart.claimNos.join('、') || '（无）'}。`,
+    `主对比文件: ${conclusion.primaryTargetId ?? '（无对比文件目标）'}；参与判定的对比文件 ${conclusion.novelty.length} 篇；权利要求 ${listedClaimNos.join('、') || '（无）'}。`,
     '',
   )
 

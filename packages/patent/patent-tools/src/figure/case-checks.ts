@@ -62,7 +62,7 @@ const RELATION_VERBS: readonly { readonly verb: string; readonly kind: RelationK
 
 /** 否定词；长词在前，避免「并不/不能/没有」被拆成单字。 */
 const RELATION_NEGATOR =
-  '(?:并非|并未|并不|没有|未能|不能|不得|不可|无法|不会|不是|避免|防止|禁止|不|未|没|无|非(?!常))'
+  '(?:并非|并未|并不|没有|未能|未曾|不曾|无需|无须|不允许|不准|不必|不再|不能|不得|不可|无法|不会|不是|避免|防止|禁止|不|未|没|无|非(?!常))'
 
 /** 否定词与关系动词之间允许的副词。 */
 const RELATION_NEGATION_MODIFIER = '(?:直接(?:地)?|相互|彼此|实际|真正)?'

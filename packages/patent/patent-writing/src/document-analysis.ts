@@ -99,11 +99,11 @@ function parseSafeClaimNumber(text: string): number | undefined {
   return Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
 
-const REFERENCE_EXPRESSION = /权利要求\s*([0-9０-９]+(?:\s*(?:至|到|-|~|～|或者|或|、|和|及)\s*[0-9０-９]+)*)/gu
+const REFERENCE_EXPRESSION = /权利要求\s*([0-9０-９]+(?:\s*(?:至|到|-|－|—|–|~|～|或者|或|、|和|及)\s*[0-9０-９]+)*)/gu
 const LIST_SEPARATOR = /\s*(?:或者|或|、|和|及)\s*/gu
 const MAX_REFERENCE_RANGE_SPAN = 100
 const DEPENDENT_LANGUAGE =
-  /(?:根据|如|按照|依据|同)\s*(?:(?:前述|上述|在前|前面|以上)(?:的)?\s*)?权利要求|权利要求\s*(?:中\s*)?(?:任(?:意|何)?一项|之一)/u
+  /^\s*(?:(?:根据|依据|如|按照|依|同)\s*(?:(?:前述|上述|在前|前面|以上)(?:的)?\s*)?权利要求|权利要求\s*(?:[0-9０-９]|(?:中\s*)?(?:任(?:意|何)?一(?:项|权利要求)|之一)))/u
 
 /** One parsed reference target with the source fragment that produced it. */
 type ReferenceTarget = {
@@ -124,10 +124,11 @@ function sortedNumbers(values: Iterable<number>): number[] {
   return [...values].sort((left, right) => left - right)
 }
 
-function scanClaimReferences(text: string): ReferenceScan {
+function scanClaimReferences(text: string, bodyStart: number): ReferenceScan {
   const references = new Set<number>()
   const issues: Array<Omit<DocumentReferenceIssue, 'claimNumber'>> = []
   const targets: ReferenceTarget[] = []
+  const body = text.slice(bodyStart)
   for (const match of text.matchAll(REFERENCE_EXPRESSION)) {
     const expression = match[1] as string
     const expressionOffset = match.index + match[0].length - expression.length
@@ -200,11 +201,11 @@ function scanClaimReferences(text: string): ReferenceScan {
       add(value)
     }
   }
-  const dependent = DEPENDENT_LANGUAGE.exec(text)
+  const dependent = DEPENDENT_LANGUAGE.exec(body)
   if (dependent !== null && references.size === 0 && issues.length === 0) {
     issues.push({
       kind: 'unresolved-reference',
-      offset: dependent.index,
+      offset: bodyStart + dependent.index,
       raw: dependent[0],
       references: [],
       message: `Dependent claim reference "${dependent[0]}" contains no resolvable claim numbers`,
@@ -235,21 +236,21 @@ function claimsOf(content: string, sections: readonly DocumentSection[], lines: 
   }
   for (const section of claimSections) {
     const sectionLines = lines.filter(line => line.start >= section.start && line.start < section.end)
-    let open: { number: number; start: number } | undefined
+    let open: { number: number; start: number; bodyStart: number } | undefined
     const close = (end: number): void => {
       if (open === undefined) return
       const claimNumber = open.number
       const rawText = content.slice(open.start, end)
       const text = rawText.trim()
       const baseOffset = open.start + rawText.length - rawText.trimStart().length
-      const scan = scanClaimReferences(text)
+      const scan = scanClaimReferences(text, open.bodyStart - baseOffset)
       built.push({
         claim: {
           number: claimNumber,
           start: open.start,
           end,
           text,
-          type: scan.references.length > 0 || scan.dependent ? 'dependent' : 'independent',
+          type: scan.dependent ? 'dependent' : 'independent',
           references: scan.references,
         },
         issues: scan.issues.map(issue => ({
@@ -267,7 +268,7 @@ function claimsOf(content: string, sections: readonly DocumentSection[], lines: 
       close(line.start)
       const number = parseClaimHeadingNumber(heading.digits)
       if (number === undefined) continue
-      open = { number, start: line.start }
+      open = { number, start: line.start, bodyStart: line.start + heading.bodyStart }
     }
     close(section.end)
   }

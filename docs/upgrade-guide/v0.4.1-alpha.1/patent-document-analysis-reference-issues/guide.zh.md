@@ -9,7 +9,7 @@ description: "analyzeDocumentText 现在返回 referenceIssues，畸形引用仍
 
 ## 变更
 
-`DocumentAnalysis` 新增必填的 `referenceIssues` 数组，`PatentWritingService.analyzeDocument` 同样随结果返回。每条诊断携带 `kind`（`reversed-range`、`range-too-wide` 或 `unresolved-reference`）、`claimNumber`、UTF-16 `offset`、`raw`、已解析的 `references` 与 `message`。声明了从属引用语的权利要求现在即使编号倒序、超宽、无法解析、自引用、引用不存在或在后权项，也保持 `type: 'dependent'`；倒序或超过 100 项的范围把端点保留在 `references` 中。顶层权项标题复用共享的 `matchClaimHeading` 规则：小数子项（`2.1`、`２．１`、`2.1.1`）与列举标记（`1）`）留在父权项内，全角标题数字与半角等价，超过 10000 的编号不建立权项身份。
+`DocumentAnalysis` 新增必填的 `referenceIssues` 数组，`PatentWritingService.analyzeDocument` 同样随结果返回。每条诊断携带 `kind`（`reversed-range`、`range-too-wide` 或 `unresolved-reference`）、`claimNumber`、UTF-16 `offset`、`raw`、已解析的 `references` 与 `message`。声明了从属引用语的权利要求现在即使编号倒序、超宽、无法解析、自引用、引用不存在或在后权项，也保持 `type: 'dependent'`；倒序或超过 100 项的范围把端点保留在 `references` 中。独立权项只在正文中引用其他权项时仍为 `independent`，引用编号保留在 `references` 中。顶层权项标题复用共享的 `matchClaimHeading` 规则：小数子项（`2.1`、`２．１`、`2.1.1`）与列举标记（`1）`）留在父权项内，全角标题数字与半角等价，超过 10000 的编号不建立权项身份。
 
 ## 迁移
 

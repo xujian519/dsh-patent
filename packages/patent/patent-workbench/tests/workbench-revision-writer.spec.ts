@@ -568,6 +568,22 @@ describe('WorkbenchRevisionWriter', () => {
         caseRoot: root,
         restrictedEdit: true,
       })).rejects.toThrow(/approvalIssuer/u)
+      await expect(ctx.use(PatentWorkbenchService, {
+        caseRoot: root,
+        restrictedEdit: true,
+        approvalIssuer: ' ',
+        approvalKey: 'key',
+      })).rejects.toThrow(/approvalIssuer|approvalKey/u)
+      await expect(ctx.use(PatentWorkbenchService, {
+        caseRoot: root,
+        approvalIssuer: 'issuer',
+        approvalKey: '\t',
+      })).rejects.toThrow(/approvalIssuer|approvalKey/u)
+      const reader = makeReader(root)
+      expect(() => makeWriter(root, reader, { approvalIssuer: ' ', approvalKey: 'key' }))
+        .toThrow(/approvalIssuer|approvalKey/u)
+      expect(() => makeWriter(root, reader, { approvalIssuer: 'issuer', approvalKey: ' ' }))
+        .toThrow(/approvalIssuer|approvalKey/u)
     } finally {
       await ctx.fiber.dispose()
     }

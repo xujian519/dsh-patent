@@ -206,13 +206,11 @@ export function loadRulePack(options: { manifestPath?: string; rulesDir?: string
   const loadLayer = (layerName: string, dirOrPath: string, refType: 'builtin' | 'path'): void => {
     const dir = refType === 'builtin' ? resolvePackDir(dirOrPath, options.rulesDir) : resolve(manifestDir, dirOrPath)
     if (dir === null) {
-      if (layerName === 'base') {
-        throw /* plain-error: missing pack base fails load. */ new Error(
-          `规则包 base 未找到（引用: ${dirOrPath}）；base 缺失时不能注册零规则门禁`,
-        )
-      }
-      warnings.push(`规则包 ${layerName} 未找到（引用: ${dirOrPath}），跳过`)
-      return
+      // 仅内置名经 resolvePackDir 可能返回 null；路径型引用由 resolve 直接定位。
+      const expected = `；候选目录: ${candidatePackDirs(dirOrPath, options.rulesDir).join('、')}`
+      throw /* plain-error: explicit manifest layer missing fails load. */ new Error(
+        `规则包 ${layerName} 未找到（引用: ${dirOrPath}${expected}）；显式声明的规则层必须以可解析资产加载`,
+      )
     }
     if (existsSync(join(dir, PACK_MANIFEST_FILE))) {
       checkPackManifest(dir, layerName, warnings)
@@ -223,12 +221,9 @@ export function loadRulePack(options: { manifestPath?: string; rulesDir?: string
     warnings.push(...layerWarnings.map(w => w.message))
     if (layerSources.length === 0 && layerName !== 'overrides') {
       const message = `规则包 ${layerName} 无可加载规则文件（${dir}）`
-      if (layerName === 'base') {
-        throw /* plain-error: empty pack base fails load. */ new Error(
-          `${message}；base 缺失时不能注册零规则门禁`,
-        )
-      }
-      warnings.push(message)
+      throw /* plain-error: explicit manifest layer with zero rule files fails load. */ new Error(
+        `${message}；显式声明的规则层不能为空`,
+      )
     }
     sources.push(...layerSources)
     // 跨层覆盖在下面逐层记录；同一层内两个文件定义同一 id 时同样会后加载覆盖先前的，

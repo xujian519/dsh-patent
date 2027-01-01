@@ -7,6 +7,7 @@ import type { Digest, ProjectId, ResourceId, RevisionId } from '@deepseek-ai/dsh
 import {
   APPLICATION_CASE_CAPABILITIES,
   APPLICATION_PROJECT_RECORD_TYPE,
+  resolveApprovalSignerSettings,
   type ApprovalReceiptVerifier,
 } from '@deepseek-ai/dsh-patent-core'
 import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
@@ -26,6 +27,7 @@ import {
   createScopedApprovalReceiptVerifier,
   type ScopedArtifactStore,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { PatentToolError } from './error.ts'
 
 /** Domain type of the current workbench projection used as the candidate base. */
 export const MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE = 'patent.figure.workbench'
@@ -282,11 +284,16 @@ export function createManagedApprovalVerifier(
   scope: Pick<CaseToolScope, 'artifacts'>,
   config: ManagedApprovalVerifierConfig,
 ): ApprovalReceiptVerifier {
-  const issuer = config.issuer?.trim() ?? ''
-  const signingKey = config.signingKey
-  const trustedIssuers = issuer !== '' && signingKey !== undefined && signingKey !== '' ? [issuer] : []
+  const resolved = resolveApprovalSignerSettings({ issuer: config.issuer, signingKey: config.signingKey })
+  if (resolved.kind === 'invalid') {
+    throw new PatentToolError(
+      'setup_required',
+      `受管审批校验配置无效（审批签发方 / 签名密钥）：${resolved.reason}`,
+    )
+  }
+  const signer = resolved.kind === 'configured' ? resolved.signer : undefined
   return createScopedApprovalReceiptVerifier(scope.artifacts, {
-    trustedIssuers,
-    ...(signingKey === undefined || signingKey === '' ? {} : { signatureKey: signingKey }),
+    trustedIssuers: signer === undefined ? [] : [signer.issuer],
+    ...(signer === undefined ? {} : { signatureKey: signer.signingKey }),
   })
 }

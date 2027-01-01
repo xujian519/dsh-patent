@@ -166,8 +166,8 @@ Schemastery 配置，所有字段可选。
 | `figureMinSheetFillRatio` | number | 无（关闭） | 内容包围盒占**该图自身画布**面积的下限（0–1）。低于下限时渲染复核报一条**提示级** `sheet-underfill`，绝不阻断交付——图稀疏不等于画错。分母恒为这张图自己的画布：落版页与从授权 PDF 裁出的附图页画布不同，跨图比这个比值没有意义。紧致片段的画布本就贴着内容（比值接近 1），故默认关闭；落版到 A4 的部署可从 `0.3` 起观察分布。 |
 | `inkscapeExecutable` | string | 自动探测 | 文字转路径所用的 `inkscape` 可执行路径覆盖；探测顺序：覆盖值 → `DSH_INKSCAPE` → 平台候选路径 → `PATH`。 |
 | `inkscapeRenderTimeoutMs` | number | `30000` | 单次文字转路径的超时（毫秒）。 |
-| `figureApprovalIssuer` | string | — | 写入 `figure_review` receipt 的签发方身份。审批校验只接受配置的签发方；未配置时 `record_figure_review` 报 `setup_required`。它是身份，不是密钥。 |
-| `figureApprovalKey` | string | — | 审批 receipt 的部署签名密钥。设置后 `record_figure_review` 用 HMAC-SHA256 给 canonical receipt 签名，校验方拒绝缺失或签名不符的信封。必须放在模型不可读的配置里。 |
+| `figureApprovalIssuer` | string | — | 写入 `figure_review` receipt 的签发方身份。必须与 `figureApprovalKey` 同时配置：单向或仅含空白的配置会使插件加载与 `record_figure_review` 报 `setup_required`，签发方写入前会做 trim。审批校验只接受配置的签发方；它是身份，不是密钥。 |
+| `figureApprovalKey` | string | — | 审批 receipt 的部署签名密钥。与 `figureApprovalIssuer` 同时配置后，`record_figure_review` 用 HMAC-SHA256 给 canonical receipt 签名，校验方拒绝缺失或签名不符的信封。空白或纯空白密钥会被拒绝；非空密钥原样保留（trim 会改变 HMAC）。必须放在模型不可读的配置里。 |
 | `figureWaiverApprovalIssuer` | string | — | 专用于 `cad-admission-waiver` receipt 的签发方。必须与 `figureWaiverApprovalKey` 一起配置，且不得等于 `figureApprovalIssuer`；否则无法签发或信任豁免回执。 |
 | `figureWaiverApprovalKey` | string | — | `cad-admission-waiver` receipt 的独立 HMAC 签名密钥。校验方只在该 scope 使用它，使豁免授权与普通语义、证据和交付审批分离。 |
 | `provideFigureCapabilities` | boolean | `false` | 在本插件的服务领域内发布 `patentFigureCapabilities`：本包的 `FigureVerification`（同时校验 artifact 的语义 receipt），以及 `dsh-patent-workflow` 的验收/制品读取、审批校验与交付记录器。`build_patent_filing` 消费方必须共享该领域；缺少服务时，带证据的成文在 `figureEvidenceGate: error` 下报 `setup_required`。 |
@@ -252,7 +252,7 @@ Schemastery 配置，所有字段可选。
 - **上游重试、取消与 PDF 校验** — `patent_search`、`patent_metadata` 与 `patent_legal_status` 在每个 await 通道边界（包括 CNIPR 结果）之后统一以 `tool_aborted` 结束取消，只对显式可重试的上游拒绝执行退避，并把第一通道拒绝包装为带 `attempts`、两个 `channelsConsulted` 结局与原始 `cause` 的 `PatentToolError`。`patent_pdf_download` 按待处理专利校验 runner 每行（未知号使整次调用失败；缺失或重复行转为逐篇失败），浏览器的 `ok` 结果只有在输出目录内约定的普通 `<outputDir>/<patent>.pdf` 具备有效 PDF 大小与魔数时才接受，续传记录写入失败进入 `warnings`，并把 `timeoutMs` 作为单腿墙钟预算覆盖链接解析、重试尝试、响应体读取与退避，超时错误会写明实际分配的每次尝试时限。
 - **检索质量不由 `patent_eval` 评分** — 它的 `retrieval` 模式只数检索式里的词条（三词条及以上记 1.0，一至两个记 0.5），维度名是 `关键词条数`，全程不读结果列表，因此该分数描述的是检索式的形态，而不是检索把正确文献排到了第几条。结果排序改由 `rankOfFirstRelevant`、`meanReciprocalRank` 与 `ndcgAtK`（`src/eval/ir-metrics.ts`）度量，对照的语料、相关性判读与 BM25 基线记录都在 `tests/fixtures/retrieval-corpus/`。语料与基线都是仓内自撰的小规模资产：这些数值用来定位当前基线与拦住指标代码的回归，不代表普遍意义上的检索质量——没有使用第三方数据集，这里也没有任何东西是按大规模人工相关性判读标定的。
 - **移除语义召回** — `patent_case_search` 仅保留 FTS/LIKE；基于 embedding 的语义召回未移植（dsh 暂无向量基建）。
-- **证据规则资产** — `evaluate_evidence` 经 `@deepseek-ai/dsh-patent-rule` 的资产定位解析 `evidence-rules.yaml`；缺失时引擎降级为默认权重。显式 `filingDate`/`priorityDate` 必须解析为完整日历日，否则工具以 `invalid_tool_input` 拒绝。
+- **证据规则资产** — `evaluate_evidence` 经 `@deepseek-ai/dsh-patent-rule` 的资产定位解析 `evidence-rules.yaml`。配置了 `ruleDirs` 时，不可读、损坏或零规则的资产以 `setup_required` 失败；省略 `ruleDirs` 运行显式空规则模式，输出 `rulesEvaluated: false` 并附警告。结果与渲染文本携带 `rulesEvaluated`、`rulesDegraded`、可选 `ruleSource` 与 `ruleWarnings`，部分规则加载警告对模型可见。显式 `filingDate`/`priorityDate` 必须解析为完整日历日，否则工具以 `invalid_tool_input` 拒绝。
 - **TRIZ 分析属发明人侧且有意的窄** — `triz_contradiction_analysis` 一次只读一篇交底书：不构建问题依赖图、不度量幻觉率、不做跨文档合并。它给出的技术矛盾与物理矛盾是工程参数之间的设计层取舍，因此绝不进入审查意见答复或无效论证——三步法第二步的技术问题表述仍归 `checkAtomic` 与创造性子图。证据无法在交底书原文定位的矛盾被丢弃并计数，而不是照报；矩阵中没有推荐原理的格报成空缺，而不是从相邻格补一个。方案方向由矩阵落格后的第二次模型调用生成；生成失败时矛盾与缺口仍返回，`direction_generation.status` 为 `failed`，候选为空。
 - **TRIZ 候选不进锚定表** — `candidate_units` 为每条有可用支撑的方案方向记一个 `pending-inventor-confirmation` 候选 PFIE 单元：技术矛盾依矩阵推荐原理，物理矛盾依该方向选定的分离原理。`candidate_skips` 计数没有可用支撑的方向：矩阵格无推荐原理，或物理矛盾方向未选定合法分离原理。候选的 `feature` 与 `insight` 是手段假设、没有摘录锚点，因此没有 handler 读该字段，也不会写进 `pfe_triples`；方案方向只在发明人确认后，经 `claim-strategy` 已有的已确认特征输入进入撰写。
 
@@ -261,7 +261,8 @@ Schemastery 配置，所有字段可选。
 - **违规定位只覆盖字面命中** — `rule_check` 与 `validate_specification` 对**计入本次违规的最早一处命中**回报 `line` 与 `matchedSentence`，使告警可以在原处判读，不必通读全文。开启否定语境或引文豁免的词表检查（`negationContext`、`quoteImmune`）取的是豁免之后剩下最早的那一处，不是该词在文本中的最早出现。缺项类与比例类检查（章节缺失、覆盖率、数值范围端点）、`quote_repetition`（证据带重复次数，不是原文中的连续片段），以及读取独立入参字段的检查（发明名称、摘要、权利要求）不带这两项：那里指向说明书的行号没有对应位置。
 
 - **带 block 级违规的 `rule_check` 不是交付证据** — 任一违规的 `action` 为 `block` 时，结果带 `blocked: true`；patent-rule 的交付台账会忽略声明该标志的前置结果。自检发现硬拦截后必须修订并重跑；只有 `review` 命中的自检仍算数，因为交付时的输出门禁会对渲染件请求审批。`blocked` 覆盖自检自身的结论；被检文本与交付件的一致性由预置的 `matchesDraftTexts` 摘要绑定另行核对。
-- **空白文本是输入错误** — `rule_check` 对空串或纯空白的 `text` 以 `invalid_tool_input` 拒绝，零字节调用不会留下成功的前置记录。`patent` 预置还要求结果的 `evaluated` 列表非空，才允许交付渲染或成文，从而保留本次运行实际读过的文本身份。`caseId` 传了空白值时同样以 `invalid_tool_input` 拒绝；省略记为会话级运行。
+- **空白文本是输入错误** — `rule_check` 对空串或纯空白的 `text` 以 `invalid_tool_input` 拒绝，零字节调用不会留下成功的前置记录。`patent` 预置还要求结果的 `evaluated` 列表非空，才允许交付渲染或成文，从而保留本次运行实际读过的文本身份。`caseId` 传了空白值时同样以 `invalid_tool_input` 拒绝；省略记为会话级运行。显式选择的 `rule_check` scope 在所需规则资产或领域包缺失、为空时以 `setup_required` 失败。
+- **分析报告拒绝空白权项** — `patent_analysis_report` 对空 `claims` 数组或任一空串/纯空白项以 `invalid_tool_input` 拒绝并点名下标；纯函数 `buildAnalysisReport` 也在特征抽取与评分中跳过空白项，空白文本不会获得满分清晰度或已识别特征洞察。
 - **同义词资产降级会写进结果** — 随包 `synonyms.yaml` 缺失或无法解析时，同义词匹配退化为纯关键词匹配；结果携带 `assetWarnings` 说明降级原因，渲染报告追加一行 `资产警告`。对比两次运行的调用方据此看出违规条数为何不同。
 
 - **通知书解析不出驳回理由时双输入规则记为未评估** — `rule_check` 用通知书解析器读取 `notice`；识别不到驳回理由时，PR-OA-008/009 列入 `dualInputSkipped`，`dualInputNoticeIssue` 写明解析失败。空解析不会被读成「每条理由都已覆盖」。受管门禁登记只在被跳过的规则适用于 `patent-drafting` 域（或带 `dualInputNoticeIssue` 却未列出跳过规则 id）时记为 `not_assessed` 并附 `dual-input-unassessed` 条件；声明域在成文域之外的跳过（如答复双输入规则）不会使覆盖成文域的 scope 失去 `passed`。

@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -12,6 +12,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { RuleSet } from '@deepseek-ai/dsh-patent-core'
 import { EvidenceEngine, type EvidenceExternalInputs } from '@deepseek-ai/dsh-patent-core'
 import { createRuleCheckTool, ruleWarningMessages, type RuleCheckOutput } from '../src/tool/rule-check.ts'
+import { assetRulesRoot } from '@deepseek-ai/dsh-patent-rule'
 import { createEvaluateEvidenceTool } from '../src/tool/evaluate-evidence.ts'
 import { createClaimChartBuildTool } from '../src/tool/claim-chart-build.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -42,6 +43,33 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 }
 
 describe('rule_check', () => {
+  it('fails explicit electrical, domain, and full scopes when selected assets are missing (F-PAT-204)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-rule-check-assets-'))
+    try {
+      cpSync(assetRulesRoot(), root, { recursive: true })
+      const ctx = await ctxWith(createRuleCheckTool({ rulesDir: root }))
+      const pack = await execute(ctx, 'rule_check', { text: 'x', scope: 'pack' }, 'r-pack')
+      expect(pack.isError).toBe(false)
+      rmSync(join(root, 'patent', 'electrical-section-h.yaml'))
+      const electrical = await execute(ctx, 'rule_check', { text: 'x', scope: 'patent-electrical' }, 'r-missing-elec')
+      expect(electrical.isError).toBe(true)
+      expect(text(electrical)).toContain('电学增强规则资产')
+
+      rmSync(join(root, 'domains', 'mechanical'), { recursive: true, force: true })
+      mkdirSync(join(root, 'domains', 'mechanical'), { recursive: true })
+      const domain = await execute(ctx, 'rule_check', { text: 'x', scope: 'patent-mechanical' }, 'r-missing-domain')
+      expect(domain.isError).toBe(true)
+      expect(text(domain)).toContain('mechanical')
+
+      rmSync(join(root, 'patent', 'current-law.yaml'))
+      const full = await execute(ctx, 'rule_check', { text: 'x', scope: 'patent-full' }, 'r-missing-full')
+      expect(full.isError).toBe(true)
+      expect(text(full)).toContain('current-law.yaml')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('fails loud on an unknown scope (empty rule set)', async () => {
     const tool = createRuleCheckTool({ loader: () => ({ rules: [] }) })
     const ctx = await ctxWith(tool)

@@ -27,6 +27,7 @@ import type { RulePackLoadResult } from '@deepseek-ai/dsh-patent-rule'
 import { parseOfficeAction } from '@deepseek-ai/dsh-patent-core'
 import type { RuleAction, RuleSet, RuleSetValidationIssue, RuleSeverity, RuleViolation } from '@deepseek-ai/dsh-patent-core'
 import type { SynonymMap, SynonymsLoadResult } from '@deepseek-ai/dsh-patent-rule'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import { patentRuleScopeSpec } from '../rule-scope.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
@@ -103,6 +104,8 @@ export type RuleCheckDeps = {
   synonymsAsset?: () => SynonymsLoadResult
   /** Layered rule-pack loader (default: bundled loadRulePack). */
   pack?: () => RulePackLoadResult
+  /** 可选规则资产根目录覆盖（布局同内置 assets/rules）；测试与部署覆盖使用。 */
+  rulesDir?: string
 }
 
 /** rule_check supported scopes (shared by the description and the runtime error). */
@@ -251,7 +254,11 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
     // 默认资产加载器的降级警告随结果返回；丢弃它们会让模型以为规则集完整。
     let warnings: readonly string[] = []
     if (isPack) {
-      pack = deps.pack ? deps.pack() : loadRulePack()
+      if (deps.pack) {
+        pack = deps.pack()
+      } else {
+        pack = loadRulePack(deps.rulesDir === undefined ? {} : { rulesDir: deps.rulesDir })
+      }
       ruleSet = pack.ruleSet
     } else if (deps.loader) {
       const loaded = deps.loader(scope)
@@ -262,28 +269,35 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
         ruleSet = loaded
       }
     } else if (scopeSpec?.kind === 'compliance') {
-      const loaded = loadPatentComplianceRuleSet()
+      const loaded = loadPatentComplianceRuleSet(deps.rulesDir)
       ruleSet = loaded.ruleSet
       warnings = loaded.warnings
     } else if (scopeSpec?.kind === 'full') {
       // 全量资产 scope 共用一条加载路径：patent-full 只取全量资产，领域 scope 再叠加
       // 该领域规则包（电学单文件或其他领域目录）；域包不在 loadPatentFullRuleSet 里。
-      const full = loadPatentFullRuleSet()
+      const full = loadPatentFullRuleSet(deps.rulesDir)
       if (scopeSpec.pack === null) {
         ruleSet = full.ruleSet
         warnings = full.warnings
       } else if (scopeSpec.pack.kind === 'electrical') {
-        const electrical = loadElectricalRuleSet()
+        const electrical = loadElectricalRuleSet(deps.rulesDir)
         ruleSet = mergeRuleSets([full.ruleSet, electrical.ruleSet])
         warnings = [...full.warnings, ...electrical.warnings]
       } else {
-        const domainDir = join(assetRulesRoot(), 'domains', scopeSpec.pack.directory)
+        const domainDir = join(assetRulesRoot(deps.rulesDir), 'domains', scopeSpec.pack.directory)
         const domain = loadRuleSetDir(domainDir)
+        if (domain.ruleSets.length === 0) {
+          throw new PatentToolError(
+            'setup_required',
+            `rule_check(${scope}): 领域规则包无可加载规则文件（${domainDir}）；显式选择的领域 scope 不能缺少领域规则。`,
+            { tool: 'rule_check', scope },
+          )
+        }
         ruleSet = mergeRuleSets([full.ruleSet, ...domain.ruleSets])
         warnings = [...full.warnings, ...ruleWarningMessages(domain.warnings)]
       }
     } else if (scopeSpec?.kind === 'case') {
-      const loaded = loadPatentFullRuleSet()
+      const loaded = loadPatentFullRuleSet(deps.rulesDir)
       ruleSet = loaded.ruleSet
       warnings = loaded.warnings
     } else {
@@ -303,7 +317,7 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
   } else if (deps.synonyms !== undefined) {
     synonymsCache = deps.synonyms()
   } else {
-    const asset = loadSynonymsAsset()
+    const asset = loadSynonymsAsset(deps.rulesDir)
     synonymsCache = asset.synonyms
     assetWarnings = asset.warnings
   }
@@ -352,7 +366,19 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
         )
       }
       const scope = args.scope ?? 'patent'
-      const { ruleSet, pack, warnings: loadWarnings } = resolve(scope)
+      let resolved: ReturnType<typeof resolve>
+      try {
+        resolved = resolve(scope)
+      } catch (error) {
+        if (error instanceof PatentToolError) throw error
+        throw new PatentToolError(
+          'setup_required',
+          `rule_check(${scope}): 规则资产不可用：${errorMessage(error)}`,
+          { tool: 'rule_check', scope },
+          { cause: error },
+        )
+      }
+      const { ruleSet, pack, warnings: loadWarnings } = resolved
       if (ruleSet.rules.length === 0) {
         throw new PatentToolError('invalid_tool_input', `rule_check(${scope}): 未加载任何规则（scope 未知或规则集为空）。可用 scope: ${AVAILABLE_SCOPES}`, { tool: 'rule_check', scope })
       }

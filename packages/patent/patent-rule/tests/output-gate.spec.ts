@@ -58,7 +58,16 @@ describe('RuleOutputGate', () => {
     const clean = '本发明提供一种基于深度学习的图像分类方法，有效提高了分类准确率。'
     const result = gate.process(clean)
     expect(result.needsApproval).toBe(false)
+    expect(result.assetWarnings).toBeUndefined()
     expect(result.text).toBe(clean)
+  })
+
+  it('exposes optional-layer asset warnings on gate results (F-PAT-204)', () => {
+    const gate = new RuleOutputGate(selectGateRules(loadPatentFullRuleSet().ruleSet), {
+      assetWarnings: ['未找到激活覆盖资产（activation-overrides.yaml）'],
+    })
+    const result = gate.process('本发明提供一种基于深度学习的图像分类方法。')
+    expect(result.assetWarnings).toEqual(['未找到激活覆盖资产（activation-overrides.yaml）'])
   })
 
   it('empty rule set → constructor rejects instead of silently passing all output', () => {

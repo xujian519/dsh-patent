@@ -1416,19 +1416,12 @@ describe('figure capability wiring', () => {
       approvalService: false,
     })
 
-    await mount({ provideFigureCapabilities: true, figureApprovalIssuer: 'dsh-patent' })
-    expect(mock.buildArtifact.at(-1)?.deployment?.()).toEqual({
-      approvalVerifier: true,
-      filingProviders: true,
-      signingIssuer: true,
-      signingKey: false,
-      approvalService: false,
-    })
-
-    await mount({ figureApprovalKey: 'key-only-secret' })
-    const keyOnly = mock.buildArtifact.at(-1)?.deployment?.()
-    expect(keyOnly).toMatchObject({ signingIssuer: false, signingKey: true })
-    expect(JSON.stringify(keyOnly)).not.toContain('key-only-secret')
+    await expect(mount({ provideFigureCapabilities: true, figureApprovalIssuer: 'dsh-patent' }))
+      .rejects.toThrow(/Config\.figureApprovalKey/)
+    await expect(mount({ figureApprovalKey: 'key-only-secret' }))
+      .rejects.toThrow(/Config\.figureApprovalIssuer/)
+    await expect(mount({ figureApprovalIssuer: ' ', figureApprovalKey: ' ' }))
+      .rejects.toThrow(/Config\.figureApprovalIssuer|Config\.figureApprovalKey/)
 
     const partial = await mount({})
     const capabilitiesKey: string = 'patentFigureCapabilities'

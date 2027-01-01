@@ -118,6 +118,9 @@ export function runQualityGate(
       const rules = [...gateResult.reviewHits, ...gateResult.blockHits].join('、')
       failures.push(`规则需要人工确认:${rules}`)
     }
+    if (gateResult.assetWarnings !== undefined && gateResult.assetWarnings.length > 0) {
+      failures.push(`规则资产降级:${gateResult.assetWarnings.join('；')}`)
+    }
   }
   const lines = failures.map(f => `- ${f}`)
   if (evaluation.score < passThreshold) {

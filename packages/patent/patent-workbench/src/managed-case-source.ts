@@ -42,6 +42,7 @@ import {
 import type { CaseManifest, VerifiedSource, WorkbenchRevisionContext } from './case-reader.ts'
 import { WorkbenchCaseReader as LegacyCaseReader } from './case-reader.ts'
 import { WorkbenchReadError } from './errors.ts'
+import { resolveWorkbenchApprovalSettings } from './approval-settings.ts'
 import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
 import { selectManagedProjectionResource } from './managed-projection.ts'
 import { committedCaseRecords } from './managed-commit-index.ts'
@@ -268,12 +269,14 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
    * @param options - Call-scoped case service proxy, workspace root, and read-only capabilities.
    */
   constructor(options: ManagedWorkbenchCaseReaderOptions) {
-    const approvalIssuer = options.approvalIssuer?.trim() ?? ''
-    const approvalKey = options.approvalKey ?? ''
-    const signature = approvalKey === '' ? undefined : { signatureKey: approvalKey }
-    const approvalOptions = approvalIssuer === ''
+    const approval = resolveWorkbenchApprovalSettings(
+      options.approvalIssuer,
+      options.approvalKey,
+      '受管读取器',
+    )
+    const approvalOptions = approval === undefined
       ? undefined
-      : { trustedIssuers: [approvalIssuer], ...signature }
+      : { trustedIssuers: [approval.issuer], signatureKey: approval.signingKey }
     super(undefined, {
       restrictedEdit: options.restrictedEdit === true,
       capabilities: options.capabilities ?? {},

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/patent-approval-signer-pair/guide.md
+/:
+  en: 838dca9e064bb44e
+  zh: 78796f93d1e71d3e
+/approval-signer-settings-must-be-configured-as-a-non-blank-pair:
+  en: 2eef092393f31283
+  zh: 69b8b15a4cca823e
+/approval-signer-settings-must-be-configured-as-a-non-blank-pair/change:
+  en: e540d81ba21e3066
+  zh: c7aa6ff58fdacbd1
+/approval-signer-settings-must-be-configured-as-a-non-blank-pair/migration:
+  en: 22ed893af401a8e3
+  zh: a95c273276ffc469

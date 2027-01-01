@@ -39,6 +39,7 @@ import {
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { caseSemanticDigest } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import { WorkbenchReadError } from './errors.ts'
+import { resolveWorkbenchApprovalSettings } from './approval-settings.ts'
 import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
 import type { ManagedWorkbenchCaseReader, ManagedWorkbenchRevisionState } from './managed-case-source.ts'
 import {
@@ -122,8 +123,13 @@ export class ManagedWorkbenchRevisionWriter implements WorkbenchRevisionCommands
     this.projectId = options.reader.projectId
     this.producer = options.producer
     this.restrictedEdit = options.restrictedEdit === true
-    this.approvalIssuer = options.approvalIssuer?.trim() ?? ''
-    this.approvalKey = options.approvalKey ?? ''
+    const approval = resolveWorkbenchApprovalSettings(
+      options.approvalIssuer,
+      options.approvalKey,
+      '受管修订写入器',
+    )
+    this.approvalIssuer = approval?.issuer ?? ''
+    this.approvalKey = approval?.signingKey ?? ''
     this.now = options.now
   }
 

@@ -4,9 +4,11 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { resolveApprovalSignerSettings } from '@deepseek-ai/dsh-patent-core'
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import type { ManagedFilingInputCheckResult, PatentFilingManagedHost } from '@deepseek-ai/dsh-patent-capabilities'
 import type { Config } from './config.ts'
+import { PatentToolError } from './error.ts'
 import { createScopedFigureCapabilityProviders } from './figure/capabilities.ts'
 import type { FigureCapabilityProviderOptions } from './figure/capabilities.ts'
 import { assertManagedFilingInputChecks, checkManagedFilingReturnGate } from './managed-gate.ts'
@@ -20,21 +22,39 @@ import { saveManagedFilingDraft } from './managed-filing-draft.ts'
  * @returns Provider options shared by legacy and scoped figure capabilities.
  */
 export function figureCapabilityProviderOptions(config: Config): FigureCapabilityProviderOptions {
-  const signedIssuer = config.figureApprovalKey !== undefined && config.figureApprovalIssuer !== undefined
-    ? [config.figureApprovalIssuer]
-    : []
-  const waiverIssuer = config.figureWaiverApprovalKey !== undefined
-    && config.figureWaiverApprovalIssuer !== undefined
-    && config.figureWaiverApprovalIssuer !== config.figureApprovalIssuer
-    ? [config.figureWaiverApprovalIssuer]
-    : []
+  const normal = resolveApprovalSignerSettings({
+    issuer: config.figureApprovalIssuer,
+    signingKey: config.figureApprovalKey,
+  })
+  if (normal.kind === 'invalid') {
+    throw new PatentToolError(
+      'setup_required',
+      `附图审批签发配置无效（Config.figureApprovalIssuer / Config.figureApprovalKey）：${normal.reason}`,
+    )
+  }
+  const waiver = resolveApprovalSignerSettings({
+    issuer: config.figureWaiverApprovalIssuer,
+    signingKey: config.figureWaiverApprovalKey,
+  })
+  if (waiver.kind === 'invalid') {
+    throw new PatentToolError(
+      'setup_required',
+      `CAD 准入豁免签发配置无效（Config.figureWaiverApprovalIssuer / Config.figureWaiverApprovalKey）：${waiver.reason}`,
+    )
+  }
+  const normalSigner = normal.kind === 'configured' ? normal.signer : undefined
+  const waiverSigner = waiver.kind === 'configured' ? waiver.signer : undefined
+  const signedIssuer = normalSigner === undefined ? [] : [normalSigner.issuer]
+  const waiverIssuer = waiverSigner === undefined || waiverSigner.issuer === normalSigner?.issuer
+    ? []
+    : [waiverSigner.issuer]
   return {
     trustedIssuers: signedIssuer,
     trustedIssuersByScope: { 'cad-admission-waiver': waiverIssuer },
-    ...(config.figureApprovalKey === undefined ? {} : { signatureKey: config.figureApprovalKey }),
-    ...(config.figureWaiverApprovalKey === undefined
+    ...(normalSigner === undefined ? {} : { signatureKey: normalSigner.signingKey }),
+    ...(waiverSigner === undefined
       ? {}
-      : { signatureKeysByScope: { 'cad-admission-waiver': config.figureWaiverApprovalKey } }),
+      : { signatureKeysByScope: { 'cad-admission-waiver': waiverSigner.signingKey } }),
     ...(config.figureMinFontMm === undefined ? {} : { minFontMm: config.figureMinFontMm }),
   }
 }

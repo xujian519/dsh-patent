@@ -58,4 +58,19 @@ describe('runQualityGate', () => {
     expect(placeholder.satisfied).toBe(false)
     expect(placeholder.failures[0]).toContain('契约缺字段:公开日')
   })
+
+  it('bounces when the rule gate reports degraded rule assets (F-PAT-204)', () => {
+    const ctx = new Context()
+    ctx.provide('patentRuleGate', {
+      process: () => ({
+        needsApproval: false,
+        reviewHits: [],
+        blockHits: [],
+        assetWarnings: ['规则资产降级：缺少可选规则层'],
+      }),
+    })
+    const verdict = runQualityGate(ctx, 'patent-search-commander', COMPLETE, 0.7)
+    expect(verdict.satisfied).toBe(false)
+    expect(verdict.failures.join('；')).toContain('规则资产降级')
+  })
 })

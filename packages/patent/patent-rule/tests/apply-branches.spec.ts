@@ -1,5 +1,5 @@
 /** Rule-loading branches of the plugin entry: no manifest, extra domains, and a manifest override. */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +13,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as PatentRule from '../src/index.ts'
+import { patentAssetDir } from '../src/asset-location.ts'
 
 const tempDirs: string[] = []
 function tempDir(): string {
@@ -53,11 +54,36 @@ async function mountWithWarnLog(config: Partial<PatentRule.Config>): Promise<str
 }
 
 describe('patent-rule apply rule loading', () => {
-  it('loads the default pack plus extra domains and skips a missing domain directory', async () => {
-    const ctx = await mount({
-      additionalRuleDomains: [MECHANICAL_DOMAIN, join(tempDir(), 'missing')],
-    })
+  it('loads the default pack plus explicit extra domains', async () => {
+    const ctx = await mount({ additionalRuleDomains: [MECHANICAL_DOMAIN] })
     expect(ctx.get('patentRuleGate')).toBeDefined()
+  })
+
+  it('fails load when an explicit additional domain directory is missing or empty (F-PAT-204)', async () => {
+    const missing = join(tempDir(), 'missing')
+    await expect(mount({ additionalRuleDomains: [MECHANICAL_DOMAIN, missing] }))
+      .rejects.toThrow(/附加规则域/)
+    await expect(mount({ additionalRuleDomains: [MECHANICAL_DOMAIN, missing] }))
+      .rejects.toThrow(/missing/)
+    const absoluteMissing = join(tempDir(), 'absolute-missing')
+    await expect(mount({ additionalRuleDomains: [absoluteMissing] }))
+      .rejects.toThrow(absoluteMissing)
+    await expect(mount({ additionalRuleDomains: ['missing-builtin-domain'] }))
+      .rejects.toThrow(/预期目录: .*missing-builtin-domain/u)
+    const empty = tempDir()
+    await expect(mount({ additionalRuleDomains: [empty] }))
+      .rejects.toThrow(/无可加载规则文件/)
+  })
+
+  it('exposes optional-layer degradation warnings on the published rule gate (F-PAT-204)', async () => {
+    const root = tempDir()
+    cpSync(patentAssetDir(), join(root, 'patent'), { recursive: true })
+    rmSync(join(root, 'patent', 'activation-overrides.yaml'))
+    const ctx = await mount({ rulesDir: root })
+    const gate = ctx.get('patentRuleGate')
+    expect(gate).toBeDefined()
+    const result = gate?.process('本发明提供一种数据处理方法。')
+    expect(result?.assetWarnings?.join('；')).toContain('未找到激活覆盖资产')
   })
 
   it('fails load when an explicit additional domain contains a broken rule file', async () => {

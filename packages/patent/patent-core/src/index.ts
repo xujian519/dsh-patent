@@ -1003,6 +1003,7 @@ export {
   assertApprovalReceiptEnvelope,
   /** @public JSON parse entry for the imported ApprovalReceiptEnvelope; expires 2027-06-30 */
   parseApprovalReceiptEnvelopeJson,
+  resolveApprovalSignerSettings,
   signApprovalReceipt,
   /** @public signature helper named in the v0.2.3-alpha.4 patent-approval-receipt-key guide; expires 2027-06-30 */
   verifyApprovalReceiptSignature,

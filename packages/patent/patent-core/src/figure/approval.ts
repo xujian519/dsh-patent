@@ -173,7 +173,7 @@ function validateApprovalReceipt(value: unknown): void {
   }
   for (const field of ['reviewer', 'issuer'] as const) {
     const text = record[field]
-    if (typeof text !== 'string' || text.length === 0) {
+    if (typeof text !== 'string' || text.trim().length === 0) {
       throw new ApprovalReceiptError('shape-invalid', `审批 receipt 缺少 ${field}`)
     }
   }
@@ -207,11 +207,49 @@ function validateApprovalReceipt(value: unknown): void {
  * @throws ApprovalReceiptError 密钥为空。
  */
 function assertSignatureKey(key: string): void {
-  if (key.length > 0) return
+  if (key.trim().length > 0) return
   throw new ApprovalReceiptError(
     'signature-invalid',
-    '部署签名密钥不能为空；请配置非空密钥后再签发或校验审批 receipt',
+    '部署签名密钥不能为空或仅含空白；请配置非空密钥后再签发或校验审批 receipt',
   )
+}
+
+/** 已确认可用的审批签发配置；issuer 已规范化，signingKey 保留原始空白用于 HMAC。 */
+export type ResolvedApprovalSigner = {
+  readonly issuer: string
+  readonly signingKey: string
+}
+
+/** 审批签发配置解析结果。 */
+export type ApprovalSignerResolution =
+  | { readonly kind: 'disabled' }
+  | { readonly kind: 'configured'; readonly signer: ResolvedApprovalSigner }
+  | { readonly kind: 'invalid'; readonly reason: string }
+
+/**
+ * 解析部署审批签发配置：issuer 与 signingKey 必须同时配置且各自非空白。
+ * issuer 去掉首尾空白；signingKey 只验证非空白、不 trim，以免改变合法密钥的 HMAC。
+ * @param input - 原始配置的签发方与签名密钥。
+ * @param options - `allowEmptyStringPair` 为 true 时，两个显式空字符串视为禁用。
+ * @returns 禁用、已配置或无效原因。
+ */
+export function resolveApprovalSignerSettings(
+  input: { readonly issuer?: string | undefined; readonly signingKey?: string | undefined },
+  options: { readonly allowEmptyStringPair?: boolean } = {},
+): ApprovalSignerResolution {
+  const issuer = input.issuer
+  const signingKey = input.signingKey
+  if (issuer === undefined && signingKey === undefined) return { kind: 'disabled' }
+  if (options.allowEmptyStringPair === true && issuer === '' && signingKey === '') {
+    return { kind: 'disabled' }
+  }
+  if (issuer === undefined || issuer.trim().length === 0) {
+    return { kind: 'invalid', reason: '审批签发方未配置或仅含空白' }
+  }
+  if (signingKey === undefined || signingKey.trim().length === 0) {
+    return { kind: 'invalid', reason: '审批签名密钥未配置或仅含空白' }
+  }
+  return { kind: 'configured', signer: { issuer: issuer.trim(), signingKey } }
 }
 
 /**

@@ -331,7 +331,6 @@ async function boot(options: BootOptions = {}): Promise<Context> {
       '  config:',
       '    workflowStageBudget: 32',
       '    provideFigureCapabilities: true',
-      '    figureApprovalIssuer: dsh-patent',
       `    workbenchCaseRoot: ${root}`,
       `    figureIndexFile: ${join(root, 'figure-index.json')}`,
       `    figureNumeralsFile: ${join(root, 'figure-numerals.json')}`,

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { legalLawBaselineDir, loadLegalLawBaselines } from '@deepseek-ai/dsh-legal-law'
 import { lawBaselineDir } from '@deepseek-ai/dsh-patent-law'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
+import { patentAssetDir } from '../src/asset-location.ts'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import {
@@ -28,7 +29,7 @@ const signal = new AbortController().signal
 function rulesDir(): string {
   const root = mkdtempSync(join(tmpdir(), 'patent-rule-citation-'))
   const patentDir = join(root, 'patent')
-  mkdirSync(patentDir)
+  cpSync(patentAssetDir(), patentDir, { recursive: true })
   writeFileSync(join(patentDir, 'compliance.yaml'), [
     'rules:',
     '  - id: CITE-FIXTURE',

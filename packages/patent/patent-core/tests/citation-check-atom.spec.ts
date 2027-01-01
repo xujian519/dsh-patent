@@ -69,6 +69,18 @@ describe('citation-check atom', () => {
     expect(out.citation_check_grounded).toBe(true)
   })
 
+  it('专利号短前缀不被真实公开号误判为接地 (F-PAT-422)', async () => {
+    const out = await handler.execute({
+      state: {
+        novelty_conclusion: '参考 CN123456 与 CN123456789A',
+        prior_art: [{ patent: 'CN123456789A' }],
+      },
+    })
+    expect(out.citation_check_grounded).toBe(false)
+    expect(out.citation_check_status).toBe('failed')
+    expect(out.citation_check_failures).toEqual(['CN123456'])
+  })
+
   it('prior-art-filter 保留的原始 D 标号优先于数组位次', async () => {
     const shifted = await handler.execute({
       state: {

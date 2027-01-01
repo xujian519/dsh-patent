@@ -42,6 +42,7 @@
  * @module @deepseek-ai/dsh-patent-rule
  */
 
+import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -55,7 +56,7 @@ import type {
   RuleOutputGateResult,
   RuleSetValidationIssue,
 } from '@deepseek-ai/dsh-patent-core'
-import { patentAssetDir } from './asset-location.ts'
+import { candidatePackDirs, patentAssetDir } from './asset-location.ts'
 import {
   citationGateBlocking,
   citationGateUnresolved,
@@ -545,17 +546,22 @@ export function apply(ctx: Context, config: Config): void {
     for (const domain of config.additionalRuleDomains) {
       const domainDir = resolvePackDir(domain, config.rulesDir)
       if (domainDir === null) {
-        warnings.push(`附加规则域 "${domain}" 未找到，跳过`)
-        continue
+        const expected = isAbsolute(domain) ? domain : candidatePackDirs(domain, config.rulesDir).join('、')
+        throw /* plain-error: explicit additionalRuleDomains entry missing fails mount. */ new Error(
+          `附加规则域 "${domain}" 未找到（预期目录: ${expected}）；显式配置的附加领域必须可加载`,
+        )
       }
       const { ruleSets: domainSets, warnings: domainWarnings } = loadRuleSetDir(domainDir)
       warnings.push(...domainWarnings.map(w => w.message))
-      if (domainSets.length > 0) {
-        // 同名 id 的域规则会覆盖基础规则集且不改变判定结果，静默覆盖等于部署配错而无人知。
-        const mergeIssues: RuleSetValidationIssue[] = []
-        ruleSet = mergeRuleSets([ruleSet, ...domainSets], mergeIssues)
-        warnings.push(...mergeIssues.map(issue => issue.message))
+      if (domainSets.length === 0) {
+        throw /* plain-error: explicit additional domain with no rule files fails mount. */ new Error(
+          `附加规则域 "${domain}" 无可加载规则文件（${domainDir}）；显式配置的附加领域不能为空`,
+        )
       }
+      // 同名 id 的域规则会覆盖基础规则集且不改变判定结果，静默覆盖等于部署配错而无人知。
+      const mergeIssues: RuleSetValidationIssue[] = []
+      ruleSet = mergeRuleSets([ruleSet, ...domainSets], mergeIssues)
+      warnings.push(...mergeIssues.map(issue => issue.message))
     }
   }
   const gateCheckTypes = resolveGateCheckTypes(config.gateCheckTypes)
@@ -589,7 +595,7 @@ export function apply(ctx: Context, config: Config): void {
       + '请检查规则资产或 gateCheckTypes 配置，门禁不能以零规则运行',
     )
   }
-  const gate = new RuleOutputGate(gateRules, { synonyms: synonyms.synonyms })
+  const gate = new RuleOutputGate(gateRules, { synonyms: synonyms.synonyms, assetWarnings: warnings })
   // Expose the same gate to team-consumers (e.g. patent-teams) so a task
   // completion can be rule-gated consistently with the tools/post-execute path.
   ctx.provide('patentRuleGate', gate)

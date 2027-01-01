@@ -852,7 +852,10 @@ describe('workbench reader optional-source edge cases', () => {
     for (const config of [
       { caseRoot: root, approvalIssuer: 'issuer', approvalKey: '' },
       { caseRoot: root, approvalIssuer: '', approvalKey: 'key' },
+      { caseRoot: root, approvalIssuer: ' ', approvalKey: 'key' },
+      { caseRoot: root, approvalIssuer: 'issuer', approvalKey: '\t' },
       { caseRoot: root, restrictedEdit: true, approvalIssuer: '', approvalKey: '' },
+      { caseRoot: root, restrictedEdit: true, approvalIssuer: ' ', approvalKey: ' ' },
     ]) {
       const failing = new Context()
       try {

@@ -13,6 +13,7 @@
  * 本层服务的全部是免费、公开、无 API key 的数据源；需要鉴权的源应在连接器
  * 内显式叠加，不写在这里。
  */
+import { createHash } from 'node:crypto'
 import { networkFetch, type NetworkRetryOptions } from '@deepseek-ai/dsh-patent-core'
 
 /** per-host 礼貌限速（最小间隔与最大并发）。 */
@@ -111,6 +112,17 @@ export interface LiteratureBudgetOptions {
   retry?: NetworkRetryOptions | undefined
 }
 
+/** 计算完整响应变体缓存键：域分隔摘要覆盖有效请求头与 URL，不保留明文凭据。 */
+function cacheKeyOf(url: string, headers: Record<string, string>): string {
+  const canonicalHeaders = Object.entries(headers)
+    .map(([name, value]) => `${name.trim().toLowerCase()}:${value.trim()}`)
+    .sort()
+    .join('\n')
+  return createHash('sha256')
+    .update(`dsh-tool-literature:GET-cache:v1\0${canonicalHeaders}\0${url}`)
+    .digest('hex')
+}
+
 /** 一条 GET 缓存条目。 */
 interface CacheEntry {
   expires: number
@@ -193,24 +205,28 @@ export class LiteratureHttpClient {
    */
   async request(url: string, opts: LiteratureFetchOptions = {}): Promise<LiteratureResponse> {
     const ttl = opts.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
-    // 缓存键并入 Accept（getText 与 getJSON 对同一 URL 的结果不可互换），
-    // 避免内容协商结果互相污染。
-    const cacheKey = ttl > 0 ? `GET ${opts.accept ?? '*/*'} ${url}` : undefined
-    if (cacheKey) {
-      const hit = this.cache.get(cacheKey)
-      if (hit && hit.expires > Date.now()) {
-        // 刷新 LRU 顺序（重新插入到尾部）
-        this.cache.delete(cacheKey)
-        this.cache.set(cacheKey, hit)
-        return { ok: true, status: 200, body: hit.body }
-      }
-      if (hit) this.cache.delete(cacheKey)
-    }
-
     const headers: Record<string, string> = {
       'User-Agent': USER_AGENT,
       Accept: opts.accept ?? '*/*',
       ...(opts.headers ?? {}),
+    }
+    // 缓存键并入完整请求头摘要：Authorization、x-api-key、Accept-Language、Range
+    // 等都会改变响应变体，不能跨调用方复用；摘要避免把明文凭据存入缓存键。
+    const cacheKey = ttl > 0 ? `GET ${cacheKeyOf(url, headers)}` : undefined
+    if (cacheKey) {
+      const hit = this.cache.get(cacheKey)
+      if (hit && hit.expires > Date.now()) {
+        if (!(opts.looksValid?.(hit.body) ?? true)) {
+          this.cache.delete(cacheKey)
+        } else {
+          // 刷新 LRU 顺序（重新插入到尾部）
+          this.cache.delete(cacheKey)
+          this.cache.set(cacheKey, hit)
+          return { ok: true, status: 200, body: hit.body }
+        }
+      } else if (hit) {
+        this.cache.delete(cacheKey)
+      }
     }
 
     const done = await this.throttle(url, opts.rateLimit, opts.signal)

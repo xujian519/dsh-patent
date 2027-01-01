@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -13,6 +13,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ToolExecutionInput } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
+import { patentAssetDir } from '../src/asset-location.ts'
 import { contentHash, draftTextsChars, draftTextsDigest, filingTextsFromDraft, validateSpecDraft, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -1235,7 +1236,7 @@ describe('tools/guard 交付前置门禁', () => {
   it('被输出门禁拦住的前置调用不算跑过', async () => {
     const root = mkdtempSync(join(tmpdir(), 'patent-rule-delivery-'))
     const patentDir = join(root, 'patent')
-    mkdirSync(patentDir)
+    cpSync(patentAssetDir(), patentDir, { recursive: true })
     writeFileSync(
       join(patentDir, 'compliance.yaml'),
       [

@@ -9,11 +9,28 @@
  * @module @deepseek-ai/dsh-patent-core/citation-ids
  */
 
-/** 专利号正则（国家代码 2 位 + 1-14 位数字 + 可选类型后缀）。
- * 已知误匹配面（对齐 Sati 决策"仅提取专利号"）：ZL 前缀的中国实用新型
- * （"ZL201311234567.X" 会截掉 ".X" 后缀）、自由文本中的 "IP2022" 类 token；
- * 引用侧与文档侧共用同一提取器，接地判定仍自洽，仅可能产生个别误报"未接地"。 */
-export const PATENT_NUMBER_RE = /[A-Z]{2}\d{1,14}[A-Z]?\d*/g
+/** 专利号正则（国家代码 2 位 + 至少 6 位数字 + 可选类型后缀）。
+ * 短于 6 位数字的 token（如 CN1、CN12345、MP4）不是完整公开号，不作为引用标识提取；
+ * 边界断言避免从更长字母数字串中截出专利号。已声明误匹配面（对齐 Sati 决策"仅提取专利号"）：
+ * ZL 前缀的中国实用新型（"ZL201311234567.X" 会截掉 ".X" 后缀）。 */
+export const PATENT_NUMBER_RE = /(?<![A-Z0-9])[A-Z]{2}\d{6,14}[A-Z]?\d*(?![A-Z0-9])/g
+
+/** 解析专利号的完整身份：国家代码 + 至少 6 位数字主体；忽略公开/授权类型后缀。 */
+type PatentIdentity = { readonly country: string; readonly body: string }
+
+const PATENT_IDENTITY_RE = /^([A-Z]{2})(\d{6,14})(?:[A-Z]\d*)?$/
+
+/**
+ * 解析单个专利号身份；结构不完整时返回 undefined。
+ * @param id - 待解析的专利号。
+ * @returns 国家代码与数字主体；不合法时为 undefined。
+ */
+export function parsePatentIdentity(id: string): PatentIdentity | undefined {
+  const match = PATENT_IDENTITY_RE.exec(id)
+  if (match === null) return undefined
+  // 正则的两个捕获组均为必选；match 非空即两组均有值。
+  return { country: match[1] as string, body: match[2] as string }
+}
 
 /** 文档标识正则（对比文件2 / 证据1 / D3；D 标识前后须为非字母数字字符，兼容 JSON 键内提取）。 */
 const DOC_LABEL_RES = [/(?:对比文件|证据)\s*(\d+)/g, /(?:^|[^\p{L}\p{N}])D(\d+)(?=$|[^\p{L}\p{N}])/gu]

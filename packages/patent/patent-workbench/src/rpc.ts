@@ -13,6 +13,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
+import { resolveApprovalSignerSettings } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
@@ -162,17 +163,24 @@ export class PatentWorkbenchService extends TypertRemoteService {
       this.modeConfig = { mode: 'legacy' }
     }
     const restrictedEdit = config.restrictedEdit === true
-    const approvalIssuer = config.approvalIssuer?.trim() ?? ''
-    const approvalKey = config.approvalKey ?? ''
-    if ((approvalIssuer === '') !== (approvalKey === '')) {
-      throw new HarnessError('patent-workbench 的 approvalIssuer 与 approvalKey 必须同时配置', 'INVALID_CONFIG')
+    const approval = resolveApprovalSignerSettings(
+      { issuer: config.approvalIssuer, signingKey: config.approvalKey },
+      { allowEmptyStringPair: true },
+    )
+    if (approval.kind === 'invalid') {
+      throw new HarnessError(
+        `patent-workbench 的 approvalIssuer 与 approvalKey 配置无效：${approval.reason}`,
+        'INVALID_CONFIG',
+      )
     }
-    if (restrictedEdit && (approvalIssuer === '' || approvalKey === '')) {
+    if (restrictedEdit && approval.kind !== 'configured') {
       throw new HarnessError('patent-workbench 启用 restrictedEdit 时必须配置 approvalIssuer 与 approvalKey', 'INVALID_CONFIG')
     }
-    const approvals = approvalIssuer === '' || approvalKey === ''
-      ? undefined
-      : createApprovalReceiptVerifier({ trustedIssuers: [approvalIssuer], signatureKey: approvalKey })
+    const approvalIssuer = approval.kind === 'configured' ? approval.signer.issuer : ''
+    const approvalKey = approval.kind === 'configured' ? approval.signer.signingKey : ''
+    const approvals = approval.kind === 'configured'
+      ? createApprovalReceiptVerifier({ trustedIssuers: [approvalIssuer], signatureKey: approvalKey })
+      : undefined
     this.capabilityOptions = {
       coverageMatrix: config.coverageMatrix === true,
       mechanicalStructure: config.mechanicalStructure === true,

@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseOfficeAction, type ConstitutionalRule, type PipelineState, type RuleViolation } from '@deepseek-ai/dsh-patent-core'
+import { patentAssetDir } from '@deepseek-ai/dsh-patent-rule'
 import {
   loadResponseCheckRules,
   ResponseCheckHandler,
@@ -409,9 +410,9 @@ describe('loadResponseCheckRules', () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-response-rules-'))
     try {
       const patentDir = join(root, 'patent')
-      mkdirSync(patentDir)
+      cpSync(patentAssetDir(), patentDir, { recursive: true })
       writeFileSync(
-        join(patentDir, 'compliance.yaml'),
+        join(patentDir, 'oa-response-form.yaml'),
         'rules:\n  - id: C1\n    name: 其它规则\n    severity: minor\n    action: warn\n    check: { type: keyword_blocklist, keywords: ["x"] }\n',
         'utf8',
       )

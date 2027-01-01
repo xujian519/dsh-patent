@@ -11,6 +11,7 @@ import type { CaseToolProducer, CaseToolScope } from '@deepseek-ai/dsh-patent-ca
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-core'
+import { resolveApprovalSignerSettings } from '@deepseek-ai/dsh-patent-core'
 import { PATENT_FIGURE_CAPABILITIES_SERVICE } from '@deepseek-ai/dsh-patent-capabilities'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from '../figure/graphviz-renderer.ts'
 import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS } from '../figure/inkscape-renderer.ts'
@@ -102,8 +103,18 @@ export function resolveParsedFigureScope(
  * @returns 每次调用返回当前部署能力快照的函数。
  */
 export function figureDeploymentCapability(wiring: PatentToolWiring): () => FigureDeploymentCapability {
-  const signingIssuer = (wiring.config.figureApprovalIssuer ?? '').trim() !== ''
-  const signingKey = (wiring.config.figureApprovalKey ?? '') !== ''
+  const signing = resolveApprovalSignerSettings({
+    issuer: wiring.config.figureApprovalIssuer,
+    signingKey: wiring.config.figureApprovalKey,
+  })
+  if (signing.kind === 'invalid') {
+    throw new PatentToolError(
+      'setup_required',
+      `附图审批签发配置无效（Config.figureApprovalIssuer / Config.figureApprovalKey）：${signing.reason}`,
+    )
+  }
+  const signingIssuer = signing.kind === 'configured'
+  const signingKey = signing.kind === 'configured'
   return () => {
     const providers = wiring.ctx.get(PATENT_FIGURE_CAPABILITIES_SERVICE)
     return {

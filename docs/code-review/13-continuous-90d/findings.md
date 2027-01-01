@@ -378,6 +378,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates-b2`（PR #1354）；新增统一的 `resolveApprovalSignerSettings`：空白/单向 `figureApprovalIssuer`/`figureApprovalKey`（含 waiver 与工作台读取/RPC）在签发或验签前失败，`reviewer`/`issuer` 纯空白被拒，密钥只校验非空白且保留原值，可信签发方不再能脱离密钥启用；同步更新 README 与 `patent-approval-signer-pair` 升级指南。
+
 ## F-PAT-166 共享兼容案件的操作编号未包含案件身份，相同 requestId 会在设备操作日志中跨案冲突
 
 - 位置：`packages/patent/patent-workbench/src/managed-revision-support.ts:136`–`:140` 的 `operationIdFor`，以及 `src/managed-revision-writer.ts:185`–`:188`、`:307`–`:310` 与 `:688` 左右的共享兼容路径调用；设备日志是 `packages/patent/patent-case/src/local-operations.ts` 的 `LocalOperationJournal.begin`。
@@ -1068,6 +1070,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates-b2`（PR #1354）；规则资产加载改为失败关闭：显式规则层（含非 base 的 manifest 域与 `additionalRuleDomains`）、必需内置文件及电学规则缺失/为空时抛错而非降级；可选层降级警告经 `RuleOutputGateResult.assetWarnings` 透传到 `patentRuleGate` 与任务门禁，`rule_check` 对缺失 scope 资产返回 `setup_required`；同步更新 README 与 `patent-rule-assets-fail-closed` 升级指南。
 
 ## F-PAT-205 激活评审覆盖的 `overrides` 容器类型错误时被静默当成空表
 
@@ -4230,6 +4234,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates-b2`（PR #1354）；新增 `parsePatentIdentity`，引用抽取要求两位国家代码加至少 6 位连续数字与 token 边界，`citation-check` 的 D 标号改为精确匹配、专利号按国家代码与完整数字主体比较（容忍公开/授权后缀差异），短前缀、截断号与不同国家代码不再接地；同步更新 README 与 `patent-citation-number-identity` 升级指南。
+
 ## F-PAT-423 normalizeClaimSubject 用普通对象查别名，__proto__/constructor 穿过保护客体校验并在策略 JSON 中变成空对象
 
 - 位置：`packages/patent/patent-core/src/claim-draft/index.ts` 的 `normalizeClaimSubject` 直接执行 `SUBJECT_ALIASES[value.trim().toLowerCase()]`；`packages/patent/patent-core/src/atoms/handlers/builtin/claim-strategy-build.ts` 的 `parseSubjectGroup` 把非 undefined 返回值当作合法 `ClaimSubject`，不再核对运行时类型或自有键。
@@ -5167,6 +5173,8 @@
 - 预估工作量：XS。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates-b2`（PR #1354）；`patent_analysis_report` 以 `invalid_tool_input` 拒绝空数组及任意空白权项并点名下标；`buildAnalysisReport` 的清晰度/完整性评分与特征抽取过滤空白项并保留原权项编号，空白输入得 0 分、无特征、无正面洞察；同步更新 README 与 `patent-analysis-report-blank-claims` 升级指南。
 
 ## F-PAT-494 草稿复核账本不校验轮次顺序和唯一性，倒序/重复轮次会翻转“末轮仍存在”结论
 
@@ -7967,6 +7975,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates-b2`（PR #1354）；`evaluate_evidence` 不再丢弃规则加载器的 `source`/`warnings`：配置了 `ruleDirs` 但资产缺失、不可读或零规则时以 `setup_required` 失败；输出与渲染文本新增 `rulesEvaluated`、`rulesDegraded`、可选 `ruleSource` 与 `ruleWarnings`，部分加载警告可见；同步更新 README 与 `patent-evaluate-evidence-rule-status` 升级指南。
 
 ## F-PAT-683 law-core 文本重合按 UTF-16 码元生成二元组，补充平面文字产生伪 gram 并误给仅共享一字的命题非零支撑分
 
@@ -10818,6 +10828,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-gates-b2`（PR #1354）；`LiteratureHttpClient` 的 GET 缓存键改为包含大小写/顺序归一后的请求头 SHA-256 摘要（不落明文凭据或 URL），不同认证/语言/Range 头不再复用响应；缓存命中后仍复检 `looksValid`，失效条目回源；同步更新 README。
 
 ## F-PAT-737 公开 networkFetch 不校验重试次数与退避范围，可持续重试或把非法/超大等待压成约 1ms
 

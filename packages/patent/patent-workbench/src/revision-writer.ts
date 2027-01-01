@@ -15,6 +15,7 @@ import {
   artifactRef,
   canonicalJson,
   KeyedSerialQueue,
+  resolveApprovalSignerSettings,
   sha256Hex,
   signApprovalReceipt,
   receiptRef,
@@ -49,6 +50,7 @@ import {
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { WorkbenchCaseReader } from './case-reader.ts'
 import { WorkbenchReadError, workbenchErrorOf } from './errors.ts'
+import { resolveWorkbenchApprovalSettings } from './approval-settings.ts'
 import type { WorkbenchRevisionCommands } from './case-source.ts'
 import type { RevisionApprovalRequest } from './types.ts'
 import { buildShadowFigureArtifact, planFigureAnnotationPatch } from './revision-plan.ts'
@@ -147,10 +149,14 @@ function assertRequestId(requestId: string): void {
  * @returns Trimmed issuer and signing key.
  */
 export function requireApprovalSettings(issuer: string, key: string): { readonly issuer: string; readonly key: string } {
-  if (issuer === '' || key === '') {
-    throw new WorkbenchReadError('APPROVAL_REQUIRED', '未配置审批签发方或签名密钥；无法重新审批修订版本')
+  const resolved = resolveApprovalSignerSettings(
+    { issuer, signingKey: key },
+    { allowEmptyStringPair: true },
+  )
+  if (resolved.kind !== 'configured') {
+    throw new WorkbenchReadError('APPROVAL_REQUIRED', '未配置审批签发方或有效签名密钥；无法重新审批修订版本')
   }
-  return { issuer, key }
+  return { issuer: resolved.signer.issuer, key: resolved.signer.signingKey }
 }
 
 /**
@@ -364,8 +370,13 @@ export class WorkbenchRevisionWriter implements WorkbenchRevisionCommands {
     const trimmed = caseRoot?.trim()
     this.root = trimmed === undefined || trimmed === '' ? undefined : resolve(trimmed)
     this.restrictedEdit = options.restrictedEdit === true
-    this.approvalIssuer = options.approvalIssuer?.trim() ?? ''
-    this.approvalKey = options.approvalKey ?? ''
+    const approval = resolveWorkbenchApprovalSettings(
+      options.approvalIssuer,
+      options.approvalKey,
+      '修订写入器',
+    )
+    this.approvalIssuer = approval?.issuer ?? ''
+    this.approvalKey = approval?.signingKey ?? ''
     this.now = options.now
     this.store = this.root === undefined ? undefined : createArtifactStore(this.root)
   }

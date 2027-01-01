@@ -660,7 +660,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.repository_owner == 'xujian519'
     runs-on: ubuntu-latest
     name: node 24 / benchmarks
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Use runner-owned temporary storage
         run: |

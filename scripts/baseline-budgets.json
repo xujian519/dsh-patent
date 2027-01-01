@@ -21,7 +21,7 @@
     "scripts/duplication-baseline.json": {
       "metric": "array-lengths",
       "ceiling": {
-        "pairs": 246,
+        "pairs": 250,
         "crossDomainPairs": 14
       }
     },
@@ -60,7 +60,7 @@
       "metric": "skip-budget",
       "ceiling": {
         "darwin": 261,
-        "linux": 309
+        "linux": 315
       }
     },
     "scripts/typed-errors.baseline.json": {

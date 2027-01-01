@@ -9,8 +9,8 @@
   en: e5554ba3906eb18a
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: 4ea896bf40ad7642
-  zh: 441a8cd565f4fb57
+  en: f9c844ba6b8f01cd
+  zh: bcfb43f79ad04a49
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -458,12 +458,18 @@
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/draft-claims:
   en: 0fcc80c7ee440ec3
   zh: 0fcc80c7ee440ec3
+/tool-schema-catalog/deepseek-ai-dsh-patent-tools/draft-patent-figure:
+  en: fb0330bc06b6444e
+  zh: fb0330bc06b6444e
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/draft-specification:
   en: f1b6da31cce0a270
   zh: 941914099cb02529
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/evaluate-evidence:
   en: be703a5e63e53a4b
   zh: a30cf4126c7dbbd6
+/tool-schema-catalog/deepseek-ai-dsh-patent-tools/finalize-patent-figure:
+  en: 5d757060e2774a56
+  zh: 5d757060e2774a56
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/flexible-plan:
   en: 3561c4877af75575
   zh: 70234d9318e4d639

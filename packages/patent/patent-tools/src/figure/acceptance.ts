@@ -72,6 +72,11 @@ type FigureAcceptanceBuildBase = {
   readonly applicationType?: PatentType
   /** 单图内容、来源与用途标识。 */
   readonly content?: FigureContentIdentity
+  /**
+   * 证据等级覆盖：草稿定稿交付页以 legacy v1 制品承载时显式标 `draft`；
+   * 缺省按 artifact 版本推导（v2 → pdir，v1 → basic）。
+   */
+  readonly evidenceGrade?: 'draft'
 }
 
 /** 验收记录中不属于五项重算检查的形式结论。 */
@@ -133,7 +138,13 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
   const parentRecord = parent === undefined
     ? undefined
     : findParentFigureRecord(parent, input.artifact.figureNumber)
-  const evidenceGrade: FigureEvidenceGrade = input.artifact.version === 2 ? 'pdir' : 'basic'
+  if (input.evidenceGrade === 'draft' && input.artifact.version === 2) {
+    throw new FigureAcceptanceRecordError(
+      'shape-invalid',
+      'draft 证据等级只用于 legacy v1 草稿交付页制品；v2 PDIR 制品固定为 pdir',
+    )
+  }
+  const evidenceGrade: FigureEvidenceGrade = input.evidenceGrade ?? (input.artifact.version === 2 ? 'pdir' : 'basic')
   const applicationType = input.applicationType
     ?? (input.artifact.version === 2 ? input.artifact.pdir.document.applicationType : undefined)
   const recordBase = {
@@ -157,6 +168,14 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
     recordDigest: record.recordDigest,
   })
   const figureCountNote = caseFigures.length > 1 ? `本案共 ${String(caseFigures.length)} 张图。` : ''
+  let summary: string
+  if (input.artifact.version === 2) {
+    summary = `图 ${String(input.artifact.figureNumber)} 的 PDIR 证据链；检查由 artifact 重算。${figureCountNote}`
+  } else if (evidenceGrade === 'draft') {
+    summary = `图 ${String(input.artifact.figureNumber)} 的草稿定稿交付证据链（draft）；渲染复核、交付复核与形式合规通过，完整 PDIR 检查尚未评估。${figureCountNote}`
+  } else {
+    summary = `图 ${String(input.artifact.figureNumber)} 的基础证据链（basic）；完整 PDIR 检查尚未评估。${figureCountNote}`
+  }
   const caseRecord = {
     version: 2 as const,
     scope: 'case' as const,
@@ -170,9 +189,7 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
     ...(input.claimBindings === undefined || input.claimBindings.length === 0
       ? {}
       : { claimBindings: input.claimBindings }),
-    summary: input.artifact.version === 2
-      ? `图 ${String(input.artifact.figureNumber)} 的 PDIR 证据链；检查由 artifact 重算。${figureCountNote}`
-      : `图 ${String(input.artifact.figureNumber)} 的基础证据链（basic）；完整 PDIR 检查尚未评估。${figureCountNote}`,
+    summary,
   }
   const figures = parent === undefined
     ? [record]

@@ -29,6 +29,8 @@ import type {
   FigureChecks,
 } from '../src/figure/acceptance.ts'
 import { recordDigest } from '../src/figure/digest.ts'
+import { aggregateFigureStatus, isNotMeasuredOnlyReport } from '../src/figure/status.ts'
+import type { FigureCheckReport } from '../src/figure/status.ts'
 import { FigureCapabilityError } from '../src/figure/verification.ts'
 import type {
   AcceptanceArtifactReader,
@@ -398,6 +400,10 @@ describe('figure acceptance validation', () => {
       [{ render: { minFontMm: 'x' } }, /minFontMm 必须是正有限数字/],
       [{ render: { minFontMm: Number.NaN } }, /minFontMm 必须是正有限数字/],
       [{ render: { minFontMm: 0 } }, /minFontMm 必须是正有限数字/],
+      [{ render: { labelGapMm: 'x' } }, /labelGapMm 必须是正有限数字/],
+      [{ render: { labelGapMm: 0 } }, /labelGapMm 必须是正有限数字/],
+      [{ render: { labelGapToleranceMm: 'x' } }, /labelGapToleranceMm 必须是非负有限数字/],
+      [{ render: { labelGapToleranceMm: -1 } }, /labelGapToleranceMm 必须是非负有限数字/],
       [{ delivery: 'x' }, /reviewCriteria\.delivery 必须是对象/],
       [{ delivery: { office: 'epo' } }, /delivery\.office 非法/],
       [{ delivery: { patentType: 'design' } }, /delivery\.patentType 非法/],
@@ -424,7 +430,7 @@ describe('figure acceptance validation', () => {
     const gradedRecord = { ...withoutGrade }
     const gradedBase = { ...file, figures: [gradedRecord] }
     expect(() => { assertFigureAcceptanceFile({ ...gradedBase, recordDigest: recordDigest(gradedBase) } as never) })
-      .toThrow(/evidenceGrade 必须是 pdir 或 basic/)
+      .toThrow(/evidenceGrade 必须是 pdir、basic 或 draft/)
 
     const badV1Case = { ...acceptanceFixture(), case: { ...acceptanceFixture().case, version: 2 as const } }
     expect(() => { assertFigureAcceptanceFile({ ...badV1Case, recordDigest: recordDigest(badV1Case) } as never) })
@@ -433,6 +439,31 @@ describe('figure acceptance validation', () => {
     const badV1RecordBase = { ...acceptanceFixture(), figures: [{ ...record, version: 2 as const }] }
     expect(() => { assertFigureAcceptanceFile({ ...badV1RecordBase, recordDigest: recordDigest(badV1RecordBase) } as never) })
       .toThrow(/figures\[0\]\.version 必须是 1/)
+  })
+
+  it('recognises not-measured-only reports and handles empty status outcomes', () => {
+    expect(aggregateFigureStatus([])).toBe('not_assessed')
+    const report = (findings: FigureCheckReport['findings']): FigureCheckReport => ({
+      status: 'not_assessed',
+      summary: '未量测',
+      findings,
+      assessmentIssues: [{ code: 'not-measured', check: 'not-measured', message: '未量测' }],
+    })
+    expect(isNotMeasuredOnlyReport(report([]))).toBe(true)
+    expect(isNotMeasuredOnlyReport(report([{ check: 'leader-gap', severity: 'advisory', message: '提示' }]))).toBe(true)
+    expect(isNotMeasuredOnlyReport(report([{ check: 'ink', severity: 'blocking', message: '越界' }]))).toBe(false)
+    expect(isNotMeasuredOnlyReport({
+      status: 'passed',
+      summary: '通过',
+      findings: [],
+      assessmentIssues: [],
+    })).toBe(false)
+    expect(isNotMeasuredOnlyReport({
+      status: 'not_assessed',
+      summary: '其他缺口',
+      findings: [],
+      assessmentIssues: [{ code: 'not-assessed', check: 'x', message: '缺口' }],
+    })).toBe(false)
   })
 
   it('rejects invalid application type and figure content fields', () => {

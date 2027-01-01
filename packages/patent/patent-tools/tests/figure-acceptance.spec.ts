@@ -7,6 +7,7 @@ import { assertFigureAcceptanceChain, recordDigest } from '@deepseek-ai/dsh-pate
 import {
   appendArtifactChain,
   assertLegacyArtifact,
+  buildDrawingArtifactV2,
   buildLegacyDrawingArtifact,
   environmentDigest,
   fontDigestState,
@@ -890,6 +891,48 @@ describe('figure acceptance file', () => {
       generatedBy,
       parent: orphan,
     })).toThrow(/case.figures 与 figures 数量不一致/)
+  })
+
+  it('rejects a draft evidence grade on a v2 PDIR artifact', () => {
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    const legacy = buildFigureAcceptanceFile({ artifact: artifact(), renderReport: cleanReport, generatedBy })
+    const pdir = {
+      document: {
+        version: 1 as const,
+        caseId: 'case-1' as CaseId,
+        applicationType: 'invention' as const,
+        components: [],
+        relations: [],
+        sources: [],
+      },
+      figures: [{
+        id: 'fig-1' as FigureId,
+        number: 1,
+        typeId: 'dot.raw',
+        views: [],
+        components: [],
+        relations: [],
+        payload: { version: 1 as const, dot: 'digraph {}' },
+        annotations: [],
+        constraints: [],
+        issues: [],
+      }],
+    }
+    const v2 = buildDrawingArtifactV2({
+      pdir,
+      figureId: 'fig-1' as FigureId,
+      styleRef: { id: 'cnipa', version: 1, digest: hex('c'), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      configDigest: hex('e'),
+      ruleVersion: '1',
+      chain: { checkedSvgSha256: hex('1'), deliveredSvgSha256: hex('2') },
+    })
+    expect(() => buildFigureAcceptanceFile({
+      artifact: v2,
+      checks: legacy.figures[0]!.checks,
+      generatedBy,
+      evidenceGrade: 'draft',
+    })).toThrow(/draft 证据等级只用于 legacy v1/)
   })
 
 })

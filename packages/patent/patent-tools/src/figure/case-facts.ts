@@ -18,12 +18,13 @@ import type {
   FilingPreflightFigureContent,
   FilingPreflightMissingInput,
   FilingPreflightNumeral,
+  PatentType,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import type { FigureSourceReader } from './pdir-checks.ts'
 import type { FigureMarkEntry } from './claim-figure-coverage.ts'
 import { assessFigureContent, resolveDrawingType } from './registry.ts'
-import type { FigureEvidenceGroup } from './registry.ts'
+import type { FigureContentAssessment, FigureEvidenceGroup } from './registry.ts'
 import { relationDataStatus } from './relations.ts'
 import { readLegacyFigureInput } from './verification.ts'
 
@@ -156,6 +157,30 @@ function pdirFigureSource(artifact: DrawingArtifact, figure: PdirFigureNode): Fi
 }
 
 /**
+ * 把图面内容评估投影为成文预检使用的图面内容。
+ * @param figureNumber - 图号（1 起）。
+ * @param applicationType - 申请类型。
+ * @param assessment - `assessFigureContent` 的评估结果。
+ * @returns 预检使用的图面内容。
+ */
+function figureContentFromAssessment(
+  figureNumber: number,
+  applicationType: PatentType,
+  assessment: FigureContentAssessment,
+): FilingPreflightFigureContent {
+  return {
+    figureNumber,
+    applicationType,
+    content: assessment.identity.content,
+    source: assessment.identity.source,
+    purpose: assessment.identity.purpose,
+    structureStatus: assessment.status,
+    basis: assessment.basis,
+    reason: assessment.reason,
+  }
+}
+
+/**
  * 评估一张 PDIR 图的内容、来源、用途与结构表达。
  * @param artifact - v2 artifact。
  * @param figure - 本图的 PDIR 节点。
@@ -187,16 +212,7 @@ function figureContentOfPdir(artifact: DrawingArtifact, figure: PdirFigureNode):
     relations,
     ...(figure.content?.photoExceptionConfirmed === true ? { photoExceptionConfirmed: true } : {}),
   })
-  return {
-    figureNumber: artifact.figureNumber,
-    applicationType,
-    content: assessment.identity.content,
-    source: assessment.identity.source,
-    purpose: assessment.identity.purpose,
-    structureStatus: assessment.status,
-    basis: assessment.basis,
-    reason: assessment.reason,
-  }
+  return figureContentFromAssessment(artifact.figureNumber, applicationType, assessment)
 }
 
 /** PDIR 图节点；取自 v2 制品结构，避免重复声明图节点类型。 */
@@ -275,6 +291,48 @@ export async function readFigureCaseFacts(
     }
   }
   const input = await readLegacyFigureInput(caseDir, artifact, readSource)
+  if (input.draftFacts !== undefined) {
+    const facts = input.draftFacts
+    if (facts.figureNumber !== figureNumber) {
+      throw new FigureCapabilityError(
+        'content-mismatch',
+        `draftFacts.figureNumber ${String(facts.figureNumber)} 与 artifact 图号 ${String(figureNumber)} 不一致`,
+      )
+    }
+    const analysis: FilingPreflightFigureAnalysis = {
+      figureNumber,
+      usable: true,
+      figureType: facts.typeId,
+      components: facts.components.map(component => ({
+        refNumber: component.refNumber,
+        ...(component.name === undefined ? {} : { name: component.name }),
+      })),
+    }
+    const markEntry: FigureMarkEntry = {
+      figureNumber,
+      components: facts.components.map(component => ({ refNumber: component.refNumber, name: component.name ?? '' })),
+    }
+    const assessment = assessFigureContent({
+      figureNumber,
+      applicationType: facts.applicationType,
+      typeId: facts.typeId,
+      purpose: '',
+      source: 'line-art',
+      components: [],
+      views: [],
+      relations: [],
+      basis: ['草稿定稿交付页：结构化绘制图元'],
+    })
+    const figureContent = figureContentFromAssessment(figureNumber, facts.applicationType, assessment)
+    return {
+      figureNumber,
+      status: 'available',
+      markEntry,
+      analysis,
+      figureContent,
+      numerals: facts.numerals.map(numeral => ({ numeral })),
+    }
+  }
   const numerals: FilingPreflightNumeral[] = []
   const seen = new Set<string>()
   for (const item of input.numerals ?? []) {

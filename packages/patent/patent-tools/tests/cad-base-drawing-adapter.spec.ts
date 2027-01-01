@@ -37,6 +37,7 @@ describe('CAD base drawing adapter plot defaults', () => {
     expect(() => resolveCadBaseDrawingPlotConfig({ windowPaddingRatio: -0.01 })).toThrow(/windowPaddingRatio/)
     expect(() => resolveCadBaseDrawingPlotConfig({ windowPaddingRatio: 1.01 })).toThrow(/windowPaddingRatio/)
     expect(() => resolveCadBaseDrawingPlotConfig({ windowPaddingRatio: Number.NaN })).toThrow(/windowPaddingRatio/)
+    expect(() => resolveCadBaseDrawingPlotConfig({ orientation: 'diagonal' as never })).toThrow(/orientation/)
   })
 
   it('pads the plot window on every side by the ratio of each axis span', () => {

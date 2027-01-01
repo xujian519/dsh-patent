@@ -292,6 +292,7 @@ export function checkFigureDelivery(svg: string, options: DeliveryReviewOptions 
 
   if (widthMm !== undefined && heightMm !== undefined) {
     const frame = scan.shapes
+      .filter(shape => shape.stroked)
       .flatMap(shape => shape.subpaths.filter(subPath => subPath.closed))
       .map(subPath => polyBounds(subPath.points))
       .find(bounds =>

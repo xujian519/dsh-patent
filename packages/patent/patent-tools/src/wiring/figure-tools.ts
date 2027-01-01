@@ -31,6 +31,8 @@ import { createCheckPatentFigureConsistencyTool } from '../tool/check-patent-fig
 import { createCheckClaimFigureCoverageTool } from '../tool/check-claim-figure-coverage.ts'
 import { createComparePatentFigureAnalysisTool } from '../tool/compare-patent-figure-analysis.ts'
 import { createGeneratePatentFigureTool } from '../tool/generate-patent-figure.ts'
+import { createDraftPatentFigureTool } from '../tool/draft-patent-figure.ts'
+import { createFinalizePatentFigureTool } from '../tool/finalize-patent-figure.ts'
 import { createGenerateStructureFigureTool } from '../tool/generate-structure-figure.ts'
 import type { GenerateStructureFigureDeps } from '../tool/generate-structure-figure.ts'
 import {
@@ -90,7 +92,7 @@ function requireAttachments(wiring: PatentToolWiring, tool: string, purpose: str
  * @param tool - 工具名，写入报错详情。
  * @returns 体例解析函数。
  */
-function figureStyleResolver(wiring: PatentToolWiring, tool: 'generate_patent_figure' | 'generate_structure_figure') {
+function figureStyleResolver(wiring: PatentToolWiring, tool: 'generate_patent_figure' | 'generate_structure_figure' | 'draft_patent_figure') {
   return (request: Pick<ConfiguredFigureStyleRequest, 'office' | 'typeId'>) => resolveToolFigureStyle({
     config: wiring.config,
     workspaceRoot: wiring.workspaceRoot,
@@ -320,6 +322,38 @@ function registerFigureGenerationTools(wiring: PatentToolWiring, ports: ReturnTy
     ...defined('dpi', wiring.config.figureDpi),
     ...defined('marginCm', wiring.config.figureMargin),
     targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
+  }))
+  const draftToolBase = {
+    resolveCwd: toolCwdResolver(wiring.ctx),
+    ...defined('workRoot', wiring.caseWorkRoot),
+    allowCasePath: wiring.config.allowCasePath === true,
+    targetOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
+    ...defined('minFontMm', wiring.config.figureMinFontMm),
+    ...defined('leaderLabelGapMm', wiring.config.figureLeaderLabelGapMm),
+    ...defined('leaderLabelGapToleranceMm', wiring.config.figureLeaderLabelGapToleranceMm),
+    ...defined('minStrokeWidthThresholdMm', wiring.config.figureMinStrokeWidthMm),
+    ...defined('minCharHeightThresholdMm', wiring.config.figureMinCharHeightMm),
+  }
+  wiring.ctx.tools.register(createDraftPatentFigureTool({
+    ...draftToolBase,
+    resolveStyle: figureStyleResolver(wiring, 'draft_patent_figure'),
+    get exportFigure() { return ports.exportFigureOf() },
+    get ocs() {
+      const subprocess = ports.subprocessOf()
+      if (subprocess === undefined) return undefined
+      return {
+        subprocess,
+        ...(wiring.config.openCadStudioExecutable === undefined ? {} : { executable: wiring.config.openCadStudioExecutable }),
+        renderTimeoutMs: resolveRenderBudgets(wiring.config).openCadStudioRenderTimeoutMs,
+      }
+    },
+    ...defined('figureFontMm', wiring.config.figureFontMm),
+    ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
+    ...defined('requireCuttingMarks', wiring.config.figureRequireCuttingMarks),
+  }))
+  wiring.ctx.tools.register(createFinalizePatentFigureTool({
+    ...draftToolBase,
+    approval: () => wiring.ctx.get('approval'),
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({
     resolveCwd: toolCwdResolver(wiring.ctx),

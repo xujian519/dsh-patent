@@ -25,7 +25,9 @@ import {
   serializeLegacyArtifact,
   type LegacyArtifactBuildInput,
 } from '../src/figure/artifact.ts'
-import { buildFigureFormChecks, buildLegacyFigureChecks, notAssessedCheckReport } from '../src/figure/acceptance.ts'
+import { buildFigureFormChecks, buildFigureAcceptanceFile, buildLegacyFigureChecks, notAssessedCheckReport } from '../src/figure/acceptance.ts'
+import { draftComplianceReport } from '../src/figure/draft-evidence.ts'
+import type { DraftFigureFacts } from '../src/figure/draft-evidence.ts'
 import { checkFigureDelivery } from '../src/figure/delivery-review.ts'
 import { buildEvidenceCheck } from '../src/figure/evidence/check.ts'
 import { buildPdirFigureChecks } from '../src/figure/pdir-checks.ts'
@@ -1404,6 +1406,186 @@ describe('application type and content criteria verification', () => {
       expect(result.consistent).toBe(true)
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects draft evidence whose draftFacts disagree with the artifact or record', async () => {
+    const page = [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="160mm" viewBox="0 0 120 160">',
+      '<rect x="20" y="20" width="40" height="30" fill="none" stroke="#000000" stroke-width="0.5"/>',
+      '</svg>',
+    ].join('')
+    const baseFacts: DraftFigureFacts = {
+      version: 1,
+      figureNumber: 1,
+      typeId: 'mechanical.section',
+      applicationType: 'invention',
+      numerals: ['1'],
+      components: [{ refNumber: '1' }],
+      compliance: { figureCount: 1, hasCaption: true },
+    }
+    const variants: { facts: DraftFigureFacts; message: string }[] = [
+      { facts: { ...baseFacts, figureNumber: 2 }, message: 'draftFacts.figureNumber' },
+      { facts: { ...baseFacts, typeId: 'electrical.circuit' }, message: 'draftFacts.typeId' },
+      { facts: { ...baseFacts, applicationType: 'utility_model' }, message: 'draftFacts.applicationType' },
+    ]
+    for (const variant of variants) {
+      const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+      try {
+        const seeded = await seed(caseDir, {
+          svgText: page,
+          writtenInput: { svg: page, draftFacts: variant.facts },
+        })
+        const renderReport = checkFigureRendering(page, {})
+        const delivery = buildFigureFormChecks(checkFigureDelivery(page), true)
+        const compliance = draftComplianceReport({
+          svg: page,
+          facts: variant.facts,
+          office: 'cnipa',
+        })
+        const acceptance = buildFigureAcceptanceFile({
+          artifact: seeded.artifact,
+          renderReport,
+          formChecks: { deliveryReview: delivery.deliveryReview, compliance },
+          generatedBy: { tool: 'finalize_patent_figure', version: '1' },
+          reviewCriteria: { render: {}, delivery: { office: 'cnipa', patentType: 'invention' } },
+          evidenceGrade: 'draft',
+          applicationType: 'invention',
+        })
+        const record = acceptance.figures[0]
+        if (record === undefined) throw new Error('missing record')
+        await expect(verification().verify({ caseDir, artifact: seeded.artifact, record }))
+          .rejects.toThrow(variant.message)
+      } finally {
+        rmSync(caseDir, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('covers draft evidence branches: shape, review state, criteria, and managed reads', async () => {
+    const page = [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="160mm" viewBox="0 0 120 160">',
+      '<rect x="20" y="20" width="40" height="30" fill="none" stroke="#000000" stroke-width="0.5"/>',
+      '</svg>',
+    ].join('')
+    const facts: DraftFigureFacts = {
+      version: 1,
+      figureNumber: 1,
+      typeId: 'mechanical.section',
+      applicationType: 'invention',
+      numerals: ['1'],
+      components: [{ refNumber: '1' }],
+      compliance: { figureCount: 1, hasCaption: true },
+    }
+    const draftRecordOf = (seeded: Awaited<ReturnType<typeof seed>>, options: {
+      criteria?: FigureAcceptanceRecord['reviewCriteria']
+      deliverReview?: boolean
+      compliance?: boolean
+    } = {}) => {
+      const renderReport = checkFigureRendering(page, options.criteria?.render ?? {})
+      const delivery = buildFigureFormChecks(checkFigureDelivery(page), true)
+      const compliance = draftComplianceReport({ svg: page, facts, office: 'cnipa' })
+      const acceptance = buildFigureAcceptanceFile({
+        artifact: seeded.artifact,
+        renderReport,
+        formChecks: { deliveryReview: delivery.deliveryReview, compliance },
+        generatedBy: { tool: 'finalize_patent_figure', version: '1' },
+        ...(options.criteria === undefined ? {} : { reviewCriteria: options.criteria }),
+        evidenceGrade: 'draft',
+        applicationType: 'invention',
+      })
+      const base = acceptance.figures[0]
+      if (base === undefined) throw new Error('missing record')
+      let record: FigureAcceptanceRecord = { ...base, version: 2, evidenceGrade: 'draft', applicationType: 'invention' }
+      if (options.deliverReview === false) {
+        const { deliveryReview: _deliveryReview, ...rest } = record.checks
+        record = { ...record, checks: rest }
+      }
+      if (options.compliance === false) {
+        const { compliance: _compliance, ...rest } = record.checks
+        record = { ...record, checks: rest }
+      }
+      return record
+    }
+
+    // v2 artifact under draft grade
+    {
+      const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+      try {
+        const seeded = await seedPdir(caseDir)
+        const record: FigureAcceptanceRecord = { ...seeded.record, version: 2, evidenceGrade: 'draft' }
+        await expect(verification().verify({ caseDir, artifact: seeded.artifact, record }))
+          .rejects.toThrow('只接受 legacy v1')
+      } finally {
+        rmSync(caseDir, { recursive: true, force: true })
+      }
+    }
+    // draft input without svg or without draftFacts
+    const malformedInputs: Record<string, unknown>[] = [{ draftFacts: facts }, { svg: page }]
+    for (const input of malformedInputs) {
+      const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+      try {
+        const seeded = await seed(caseDir, { svgText: page, writtenInput: input })
+        const record: FigureAcceptanceRecord = { ...seeded.record, version: 2, evidenceGrade: 'draft' }
+        await expect(verification().verify({ caseDir, artifact: seeded.artifact, record }))
+          .rejects.toThrow(/缺少 svg|要求旧输入携带 draftFacts/)
+      } finally {
+        rmSync(caseDir, { recursive: true, force: true })
+      }
+    }
+    // consistent checks, both with fallback criteria, explicit label-gap criteria, and managed reads
+    for (const criteria of [
+      undefined,
+      { render: { labelGapMm: 1.2, labelGapToleranceMm: 0.2 }, delivery: { office: 'cnipa' as const, patentType: 'invention' as const } },
+    ]) {
+      const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+      try {
+        const seeded = await seed(caseDir, { svgText: page, writtenInput: { svg: page, draftFacts: facts } })
+        const record = draftRecordOf(seeded, criteria === undefined ? {} : { criteria })
+        expect(await verification().verify({ caseDir, artifact: seeded.artifact, record })).toMatchObject({
+          consistent: true,
+          issues: [],
+        })
+        const managed = await seed(caseDir, { svgText: page, writtenInput: { svg: page, draftFacts: facts }, storeInput: true })
+        const managedRecord = draftRecordOf(managed, criteria === undefined ? {} : { criteria })
+        const read = await createFigureVerification({
+          approvals: createApprovalReceiptVerifier({ trustedIssuers: ['host'] }),
+          readSource: async ref => (await getArtifact(caseDir, ref)).text,
+        }).verify({ caseDir, artifact: managed.artifact, record: managedRecord })
+        expect(read.consistent).toBe(true)
+        await expect(createFigureVerification({
+          approvals: createApprovalReceiptVerifier({ trustedIssuers: ['host'] }),
+          readSource: async () => undefined,
+        }).verify({ caseDir, artifact: managed.artifact, record: managedRecord })).rejects.toThrow('不可读')
+      } finally {
+        rmSync(caseDir, { recursive: true, force: true })
+      }
+    }
+    // criteria type conflict
+    {
+      const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+      try {
+        const seeded = await seed(caseDir, { svgText: page, writtenInput: { svg: page, draftFacts: facts } })
+        const record = draftRecordOf(seeded, {
+          criteria: { render: {}, delivery: { office: 'cnipa', patentType: 'utility_model' } },
+        })
+        await expect(verification().verify({ caseDir, artifact: seeded.artifact, record }))
+          .rejects.toThrow('与交付复核申请类型')
+      } finally {
+        rmSync(caseDir, { recursive: true, force: true })
+      }
+    }
+    // recorded deliveryReview and compliance missing
+    for (const options of [{ deliverReview: false }, { compliance: false }]) {
+      const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+      try {
+        const seeded = await seed(caseDir, { svgText: page, writtenInput: { svg: page, draftFacts: facts } })
+        const record = draftRecordOf(seeded, options)
+        const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
+        expect(result.consistent).toBe(false)
+      } finally {
+        rmSync(caseDir, { recursive: true, force: true })
+      }
     }
   })
 })

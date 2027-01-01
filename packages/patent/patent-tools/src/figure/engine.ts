@@ -253,6 +253,27 @@ export type {
   FigurePlanView,
 } from './plan.ts'
 export {
+  createFigureDraft,
+  FIGURE_DRAFT_VERSION,
+  FigureDraftError,
+  finalizeFigureDraft,
+  readFigureDraft,
+  reviseFigureDraft,
+} from './draft.ts'
+export type {
+  FigureDraft,
+  FigureDraftErrorCode,
+  FigureDraftFinalizeChange,
+  FigureDraftFinding,
+  FigureDraftFrozenRevision,
+  FigureDraftInit,
+  FigureDraftInput,
+  FigureDraftRender,
+  FigureDraftRevisionChange,
+  FigureDraftStatus,
+} from './draft.ts'
+export { FIGURE_DRAFTS_DIR, figureDraftPath, publishFigureDraft, readFigureDraftFile } from './draft-store.ts'
+export {
   approveSemanticPdir,
   assertSemanticApproved,
   findSemanticApprovalProblem,

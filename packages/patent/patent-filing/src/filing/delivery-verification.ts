@@ -218,7 +218,7 @@ export async function verifyFigureDelivery(
           if (aggregate === 'not_assessed' && !issues.some(issue => issue.code === 'not-assessed')) {
             issues.push({ code: 'not-assessed', message: '存在未评估的检查，不能作为正式交付依据' })
           }
-          if (grade === 'basic' && aggregate === 'failed'
+          if ((grade === 'basic' || grade === 'draft') && aggregate === 'failed'
             && !issues.some(issue => issue.code === 'check-failed')) {
             issues.push({ code: 'check-failed', message: '基础图证据检查未通过，不能作为交付依据' })
           }

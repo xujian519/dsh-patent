@@ -480,11 +480,11 @@ export function parseFigureDeliveryManifest(text: string, where: string): Figure
 function parseFigure(value: unknown, where: string, requireGrade = false): FigureDeliveryFigure {
   const record = requireRecord(value, where)
   const grade = record['evidenceGrade']
-  if (grade !== undefined && grade !== 'pdir' && grade !== 'basic') {
-    throw invalid(where, 'evidenceGrade 必须是 pdir 或 basic')
+  if (grade !== undefined && grade !== 'pdir' && grade !== 'basic' && grade !== 'draft') {
+    throw invalid(where, 'evidenceGrade 必须是 pdir、basic 或 draft')
   }
   if (requireGrade && grade === undefined) {
-    throw invalid(where, 'evidenceGrade 必须是 pdir 或 basic')
+    throw invalid(where, 'evidenceGrade 必须是 pdir、basic 或 draft')
   }
   const imageRaw = record['preparedImage']
   const preparedImage = imageRaw === undefined ? undefined : parsePreparedImage(imageRaw, where)

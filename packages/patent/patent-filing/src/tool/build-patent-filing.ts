@@ -67,7 +67,7 @@ const FIGURE_EVIDENCE_SCHEMA = {
     acceptanceRef: { type: 'string', required: true },
     figureNumber: { type: 'integer', required: true },
     artifactRef: { type: 'string', required: true },
-    evidenceGrade: { type: 'string', enum: ['pdir', 'basic'] },
+    evidenceGrade: { type: 'string', enum: ['pdir', 'basic', 'draft'] },
     consistent: { type: 'boolean', required: true },
     status: { type: 'string', required: true, enum: ['passed', 'failed', 'not_assessed', 'not_applicable'] },
     manualReview: { type: 'string', required: true, enum: ['pending', 'approved', 'rejected'] },

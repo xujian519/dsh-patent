@@ -148,8 +148,8 @@ export type FigureChecks = {
   readonly compliance?: FigureCheckReport
 }
 
-/** 图证据等级：`pdir` 为完整五项检查，`basic` 为受控基础证据链。 */
-export type FigureEvidenceGrade = 'pdir' | 'basic'
+/** 图证据等级：`pdir` 为完整五项检查，`basic` 为受控基础证据链，`draft` 为草稿定稿交付证据链（渲染复核、交付复核与形式合规）。 */
+export type FigureEvidenceGrade = 'pdir' | 'basic' | 'draft'
 
 /** 交付复核目标法域。 */
 export type FigureReviewOffice = 'cnipa' | 'pct' | 'uspto'
@@ -165,6 +165,10 @@ export type FigureReviewCriteria = {
     readonly textClearanceMm?: number
     /** 字高下限（毫米）；缺省不判该判据。 */
     readonly minFontMm?: number
+    /** 源图标号净距目标（毫米）；缺省不判该判据。 */
+    readonly labelGapMm?: number
+    /** 源图标号净距容差（毫米）；与 `labelGapMm` 同时使用。 */
+    readonly labelGapToleranceMm?: number
   }
   readonly delivery?: {
     /** 目标法域；缺省按中国口径。 */
@@ -450,10 +454,11 @@ function assertFigureAcceptanceShape(value: unknown): void {
       }
       if (version === 2
         && figureRecord['evidenceGrade'] !== 'pdir'
-        && figureRecord['evidenceGrade'] !== 'basic') {
+        && figureRecord['evidenceGrade'] !== 'basic'
+        && figureRecord['evidenceGrade'] !== 'draft') {
         throw new FigureAcceptanceRecordError(
           'shape-invalid',
-          `${where}.evidenceGrade 必须是 pdir 或 basic`,
+          `${where}.evidenceGrade 必须是 pdir、basic 或 draft`,
         )
       }
     }
@@ -519,6 +524,22 @@ function assertReviewCriteriaShape(value: unknown, where: string): void {
       throw new FigureAcceptanceRecordError(
         'shape-invalid',
         `${where}.render.minFontMm 必须是正有限数字`,
+      )
+    }
+    const labelGap = renderRecord['labelGapMm']
+    if (labelGap !== undefined
+      && (typeof labelGap !== 'number' || !Number.isFinite(labelGap) || labelGap <= 0)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `${where}.render.labelGapMm 必须是正有限数字`,
+      )
+    }
+    const labelTolerance = renderRecord['labelGapToleranceMm']
+    if (labelTolerance !== undefined
+      && (typeof labelTolerance !== 'number' || !Number.isFinite(labelTolerance) || labelTolerance < 0)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `${where}.render.labelGapToleranceMm 必须是非负有限数字`,
       )
     }
   }

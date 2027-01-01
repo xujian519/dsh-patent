@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises'
 import {
   canonicalJson,
   FigureCapabilityError,
+  isNotMeasuredOnlyReport,
   legacySemanticDigest,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
@@ -36,6 +37,9 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { buildFigureFormChecks, buildLegacyFigureChecks } from './acceptance.ts'
+import { renderCriteriaObject } from './draft.ts'
+import { draftComplianceReport, parseDraftFigureFacts } from './draft-evidence.ts'
+import type { DraftFigureFacts } from './draft-evidence.ts'
 import { checkFigureDelivery } from './delivery-review.ts'
 import type { DeliveryReviewOptions } from './delivery-review.ts'
 import { buildPdirFigureChecks, readPdirCheckedSvg, type FigureSourceReader } from './pdir-checks.ts'
@@ -63,6 +67,8 @@ export type LegacyFigureInput = {
   readonly textClearanceMm?: number
   /** 生成时使用的字高下限（毫米）。 */
   readonly minFontMm?: number
+  /** 草稿定稿交付页的图面事实；存在时该输入由 `finalize_patent_figure` 写出。 */
+  readonly draftFacts?: DraftFigureFacts
 }
 
 /** 复核提供方的部署配置；只影响渲染复核判据。 */
@@ -90,6 +96,17 @@ export function createFigureVerification(options: FigureVerificationOptions = {}
     async verify(request: FigureVerificationRequest): Promise<FigureVerificationResult> {
       const criteria = request.record.reviewCriteria
       const applicationTypeIssue = applicationTypeMismatchIssue(request.artifact, request.record)
+      if (request.record.version === 2 && request.record.evidenceGrade === 'draft') {
+        const checks = await verifyDraft(
+          request.caseDir,
+          request.artifact,
+          criteria,
+          options,
+          deliveryReviewed(request.record),
+          request.record,
+        )
+        return compareDraftChecks(request.record.checks, checks)
+      }
       if (request.record.version === 2 && request.record.evidenceGrade === 'basic') {
         const checks = await verifyBasic(
           request.caseDir,
@@ -275,6 +292,154 @@ async function verifyBasic(
 }
 
 /**
+ * 重算 draft 证据等级要求的检查：渲染复核、交付复核与形式合规。
+ *
+ * draft 等级只接受 legacy v1 制品的草稿交付页：从可重读旧输入取 SVG 重算渲染复核，
+ * 按记录保存的判据重算交付复核与形式合规。记录必须与重算逐项一致，三项都要通过。
+ * @param caseDir - 案卷根目录。
+ * @param artifact - 草稿交付页的 legacy v1 制品。
+ * @param criteria - 验收记录保存的复核判据。
+ * @param options - 部署内控判据。
+ * @param reviewed - 交付复核是否实际执行过。
+ * @param record - 验收记录（提供申请类型与内容标识以解析交付复核选项）。
+ * @returns 含 renderCheck、deliveryReview 与 compliance 的检查集合。
+ */
+async function verifyDraft(
+  caseDir: string,
+  artifact: VersionedDrawingArtifact,
+  criteria: FigureReviewCriteria | undefined,
+  options: FigureVerificationOptions,
+  reviewed: boolean,
+  record: FigureAcceptanceRecord,
+): Promise<BasicFigureChecks> {
+  if (artifact.version !== 1) {
+    throw new FigureCapabilityError('content-mismatch', 'draft 证据等级只接受 legacy v1 草稿交付页制品')
+  }
+  const input = await readLegacyFigureInput(caseDir, artifact, options.readSource)
+  assertSemanticDigest(artifact, input)
+  const renderReport = recomputeRenderCheck(artifact, input, criteria?.render)
+  if (renderReport === undefined || input.svg === undefined) {
+    throw new FigureCapabilityError('content-mismatch', 'draft 制品的旧输入缺少 svg，无法重算渲染复核')
+  }
+  const deliveryOptions = deliveryOptionsForRecord(criteria?.delivery, record)
+  const delivery = !reviewed
+    ? buildFigureFormChecks([], false)
+    : buildFigureFormChecks(checkFigureDelivery(input.svg, deliveryOptions), true)
+  if (input.draftFacts === undefined) {
+    throw new FigureCapabilityError('content-mismatch', 'draft 证据等级要求旧输入携带 draftFacts，无法重算形式合规')
+  }
+  const facts = input.draftFacts
+  if (facts.figureNumber !== artifact.figureNumber) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `draftFacts.figureNumber ${String(facts.figureNumber)} 与 artifact 图号 ${String(artifact.figureNumber)} 不一致`,
+    )
+  }
+  if (facts.typeId !== artifact.typeRef.id) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `draftFacts.typeId ${facts.typeId} 与 artifact 图型 ${artifact.typeRef.id} 不一致`,
+    )
+  }
+  const declaredType = record.applicationType
+  if (declaredType !== undefined && facts.applicationType !== declaredType) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `draftFacts.applicationType ${facts.applicationType} 与验收记录申请类型 ${declaredType} 不一致`,
+    )
+  }
+  const criteriaType = criteria?.delivery?.patentType
+  if (criteriaType !== undefined && facts.applicationType !== criteriaType) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `draftFacts.applicationType ${facts.applicationType} 与交付复核申请类型 ${criteriaType} 不一致`,
+    )
+  }
+  const compliance = draftComplianceReport({
+    svg: input.svg,
+    facts,
+    office: criteria?.delivery?.office ?? 'cnipa',
+  })
+  return {
+    ...buildLegacyFigureChecks(renderReport, artifact, undefined, delivery),
+    deliveryReview: delivery.deliveryReview,
+    compliance,
+  }
+}
+
+/**
+ * 逐项比对 basic 或 draft 等级的重算结果与验收记录。
+ *
+ * 五项检查都要求记录与重算一致以防篡改；basic 要求 renderCheck 与 deliveryReview
+ * 评估通过，其余三项允许未评估；draft 另要求 compliance 存在、一致且通过。
+ * @param recorded - 验收记录中的检查。
+ * @param recomputed - 本次重算的检查。
+ * @param grade - 证据等级。
+ * @returns 重算结果、一致性结论与差异/未评估事项。
+ */
+function compareReducedGradeChecks(
+  recorded: FigureChecks,
+  recomputed: BasicFigureChecks,
+  grade: 'basic' | 'draft',
+): FigureVerificationResult {
+  const issues = mismatchIssues(recorded, recomputed)
+  if (recorded.deliveryReview === undefined) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'deliveryReview',
+      message: `验收记录缺少 deliveryReview：${grade} 等级必须交付复核结论`,
+    })
+  } else if (canonicalJson(recorded.deliveryReview) !== canonicalJson(recomputed.deliveryReview)) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'deliveryReview',
+      message: '验收记录的 deliveryReview 与按 artifact 重算的结果不一致',
+    })
+  }
+  if (grade === 'draft' && recorded.compliance === undefined) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'compliance',
+      message: '验收记录缺少 compliance：draft 等级必须形式合规结论',
+    })
+  } else if (recorded.compliance !== undefined && canonicalJson(recorded.compliance) !== canonicalJson(recomputed.compliance)) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'compliance',
+      message: '验收记录的 compliance 与按 artifact 重算的结果不一致',
+    })
+  }
+  const required: readonly (readonly [string, FigureCheckReport])[] = [
+    ['renderCheck', recomputed.renderCheck],
+    ['deliveryReview', recomputed.deliveryReview],
+    ...(grade === 'draft' ? [['compliance', recomputed.compliance] as const] : []),
+  ]
+  for (const [name, report] of required) {
+    if (report.status === 'failed') {
+      issues.push({ code: 'check-failed', check: name, message: report.summary })
+    } else if (report.status !== 'passed') {
+      if (grade === 'draft' && name === 'renderCheck' && isNotMeasuredOnlyReport(report)) continue
+      issues.push({ code: 'not-assessed', check: name, message: report.summary })
+    }
+  }
+  return {
+    checks: recomputed,
+    consistent: issues.every(issue => issue.code !== 'content-mismatch'),
+    issues,
+  }
+}
+
+/**
+ * 逐项比对 draft 等级的重算结果与验收记录。
+ * @param recorded - 验收记录中的检查。
+ * @param recomputed - 本次重算的检查。
+ * @returns 重算结果、一致性结论与差异/未评估事项。
+ */
+function compareDraftChecks(recorded: FigureChecks, recomputed: BasicFigureChecks): FigureVerificationResult {
+  return compareReducedGradeChecks(recorded, recomputed, 'draft')
+}
+
+/**
  * 重算 legacy v1 的五项检查。
  * @param caseDir - 案件根目录。
  * @param artifact - legacy artifact。
@@ -408,11 +573,13 @@ function parseLegacyFigureInput(record: Record<string, unknown>): LegacyFigureIn
   const textClearanceMm = optionalNonNegativeNumber(record['textClearanceMm'], 'textClearanceMm')
   const minFontMm = optionalPositiveNumber(record['minFontMm'], 'minFontMm')
   const numerals = parseNumerals(record['numerals'])
+  const draftFacts = record['draftFacts'] === undefined ? undefined : parseDraftFigureFacts(record['draftFacts'])
   return {
     ...(svg === undefined ? {} : { svg }),
     ...(numerals === undefined ? {} : { numerals }),
     ...(textClearanceMm === undefined ? {} : { textClearanceMm }),
     ...(minFontMm === undefined ? {} : { minFontMm }),
+    ...(draftFacts === undefined ? {} : { draftFacts }),
   }
 }
 
@@ -513,10 +680,14 @@ function recomputeRenderCheck(
   }
   const textClearanceMm = renderCriteria === undefined ? input.textClearanceMm : renderCriteria.textClearanceMm
   const minFontMm = renderCriteria === undefined ? input.minFontMm : renderCriteria.minFontMm
-  return checkFigureRendering(input.svg, {
-    ...(textClearanceMm === undefined ? {} : { textClearanceMm }),
-    ...(minFontMm === undefined ? {} : { minFontMm }),
-  })
+  const labelGapMm = renderCriteria?.labelGapMm
+  const labelGapToleranceMm = renderCriteria?.labelGapToleranceMm
+  return checkFigureRendering(input.svg, renderCriteriaObject({
+    textClearanceMm,
+    minFontMm,
+    labelGapMm,
+    labelGapToleranceMm,
+  }))
 }
 
 /**
@@ -541,51 +712,12 @@ function mismatchIssues(recorded: FigureChecks, recomputed: FigureChecks): Figur
 
 /**
  * 逐项比对 basic 等级的重算结果与验收记录。
- *
- * 五项检查都要求记录与重算一致以防篡改；只有 renderCheck 与 deliveryReview 要求
- * 评估通过，其余三项允许保持未评估。缺 deliveryReview 直接判不一致。
  * @param recorded - 验收记录中的检查。
  * @param recomputed - 本次重算的检查。
  * @returns 重算结果、一致性结论与差异/未评估事项。
  */
 function compareBasicChecks(recorded: FigureChecks, recomputed: BasicFigureChecks): FigureVerificationResult {
-  const issues = mismatchIssues(recorded, recomputed)
-  if (recorded.deliveryReview === undefined) {
-    issues.push({
-      code: 'content-mismatch',
-      check: 'deliveryReview',
-      message: '验收记录缺少 deliveryReview：basic 等级必须交付复核结论',
-    })
-  } else if (canonicalJson(recorded.deliveryReview) !== canonicalJson(recomputed.deliveryReview)) {
-    issues.push({
-      code: 'content-mismatch',
-      check: 'deliveryReview',
-      message: '验收记录的 deliveryReview 与按 artifact 重算的结果不一致',
-    })
-  }
-  if (recorded.compliance !== undefined && canonicalJson(recorded.compliance) !== canonicalJson(recomputed.compliance)) {
-    issues.push({
-      code: 'content-mismatch',
-      check: 'compliance',
-      message: '验收记录的 compliance 与按 artifact 重算的结果不一致',
-    })
-  }
-  const required: readonly (readonly [string, FigureCheckReport])[] = [
-    ['renderCheck', recomputed.renderCheck],
-    ['deliveryReview', recomputed.deliveryReview],
-  ]
-  for (const [name, report] of required) {
-    if (report.status === 'failed') {
-      issues.push({ code: 'check-failed', check: name, message: report.summary })
-    } else if (report.status !== 'passed') {
-      issues.push({ code: 'not-assessed', check: name, message: report.summary })
-    }
-  }
-  return {
-    checks: recomputed,
-    consistent: issues.every(issue => issue.code !== 'content-mismatch'),
-    issues,
-  }
+  return compareReducedGradeChecks(recorded, recomputed, 'basic')
 }
 
 /**

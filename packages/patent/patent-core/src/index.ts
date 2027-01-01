@@ -1127,7 +1127,7 @@ export type {
 } from './application/handoff.ts'
 
 // 附图检查的四态、三档与聚合函数；工作流、成文与评审共用同一状态口径。
-export { aggregateFigureStatus } from './figure/status.ts'
+export { aggregateFigureStatus, isNotMeasuredOnlyReport } from './figure/status.ts'
 export type {
   FigureAssessmentIssue,
   FigureCheckOutcome,

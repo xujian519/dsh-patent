@@ -480,9 +480,6 @@ export class PatentTeamsService extends Service {
       throw new Error(`patent_teams_wait: timeout_ms must be an integer from ${TEAM_WAIT_MIN_MS} through ${TEAM_WAIT_MAX_MS}`)
     }
     const until = options?.until ?? 'change'
-    if (until !== 'change' && until !== 'members-idle') {
-      throw new Error(`patent_teams_wait: until must be "change" or "members-idle", got ${JSON.stringify(until)}`)
-    }
     if (until === 'change') {
       const { team } = await captainTeam(agent, this.config.stateDir)
       const { timedOut } = await this.activity.wait(team.id, timeoutMs, signal)

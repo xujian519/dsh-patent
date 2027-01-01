@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -237,6 +237,37 @@ describe('figure draft store', () => {
       rmSync(caseDir, { recursive: true, force: true })
     }
   })
+
+  it('rejects invalid baselines, mismatched cases, unreadable drafts, and lock contention', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-draft-store-'))
+    const otherDir = mkdtempSync(join(tmpdir(), 'dsh-draft-store-'))
+    try {
+      const first = createFigureDraft(initOf())
+      expect(await rejectionCode(() => publishFigureDraft(caseDir, first, 0))).toBe('shape-invalid')
+      expect(await rejectionCode(() => publishFigureDraft(caseDir, first, 1.5))).toBe('shape-invalid')
+
+      const foreign = createFigureDraft(initOf({ caseId: brandString<CaseId>('2026-OTHER-UM-002') }))
+      await publishFigureDraft(otherDir, foreign, null)
+      expect(await rejectionCode(() => publishFigureDraft(otherDir, first, 1))).toBe('shape-invalid')
+
+      const revised = reviseFigureDraft(first, {
+        expectedRevision: 1,
+        input: { note: 'x' },
+        render: renderOf({ svgDigest: 'b'.repeat(64) }),
+      })
+      expect(await rejectionCode(() => publishFigureDraft(caseDir, revised, null))).toBe('shape-invalid')
+
+      mkdirSync(figureDraftPath(caseDir, 3), { recursive: true })
+      expect(await rejectionCode(() => readFigureDraftFile(caseDir, 3))).toBe('io-failed')
+
+      mkdirSync(join(caseDir, FIGURE_DRAFTS_DIR), { recursive: true })
+      writeFileSync(`${figureDraftPath(caseDir, 1)}.lock`, `${process.pid}\n`, 'utf8')
+      expect(await rejectionCode(() => publishFigureDraft(caseDir, first, null))).toBe('conflict')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+      rmSync(otherDir, { recursive: true, force: true })
+    }
+  }, 10_000)
 
   it('persists the render context snapshot and rejects malformed context fields', () => {
     const renderContext = {

@@ -23,6 +23,8 @@ import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import type { FigureDraftFinding } from '../figure/draft.ts'
 import { OcsDrawingError, lowerOcsDrawing } from '../figure/ocs-drawing-port.ts'
 import type { OcsDrawingEntity, OcsLayerRole } from '../figure/ocs-drawing-port.ts'
+import { boundsOfPoints } from '../figure/primitives/mm-primitives.ts'
+import type { MmPoint } from '../figure/primitives/mm-primitives.ts'
 import type { RenderCheckReport } from '../figure/render-check.ts'
 import { DEFAULT_CAPTION_GAP_MM } from '../figure/submission-page.ts'
 import type { SubprocessSpawner } from '../figure/subprocess-render.ts'
@@ -164,6 +166,15 @@ export function draftVectorLegacyType(typeId: DrawingTypeId): VectorFigureType |
 }
 
 /**
+ * 草稿图型对应的文字净距判据图型名：直绘图型取旧图型名，其余取规范 id。
+ * @param typeId - 规范图型 id。
+ * @returns 供 `clearanceMmForFigure` 查询的图型名。
+ */
+export function draftClearanceType(typeId: DrawingTypeId): string {
+  return draftVectorLegacyType(typeId) ?? typeId
+}
+
+/**
  * 读取并校验直绘图型的结构化输入。
  * @param input - 模型给出的 figure_input 对象。
  * @returns 已归一化的矢量输入与发明名称。
@@ -279,40 +290,33 @@ type DrawingBounds = {
  * @throws DraftRenderError 图元没有可度量的坐标（`invalid-input`）。
  */
 function drawingBounds(entities: readonly OcsDrawingEntity[]): DrawingBounds {
-  let minX = Number.POSITIVE_INFINITY
-  let minY = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
-  const see = (x: number, y: number): void => {
-    if (x < minX) minX = x
-    if (x > maxX) maxX = x
-    if (y < minY) minY = y
-    if (y > maxY) maxY = y
-  }
+  const points: MmPoint[] = []
   for (const entity of entities) {
     switch (entity.type) {
       case 'line':
-        see(entity.from[0], entity.from[1])
-        see(entity.to[0], entity.to[1])
+        points.push(entity.from, entity.to)
         break
       case 'polyline':
       case 'hatch':
-        for (const point of entity.type === 'polyline' ? entity.points : entity.boundary) see(point[0], point[1])
+        points.push(...(entity.type === 'polyline' ? entity.points : entity.boundary))
         break
       case 'circle':
       case 'arc':
-        see(entity.center[0] - entity.radius, entity.center[1] - entity.radius)
-        see(entity.center[0] + entity.radius, entity.center[1] + entity.radius)
+        points.push(
+          [entity.center[0] - entity.radius, entity.center[1] - entity.radius],
+          [entity.center[0] + entity.radius, entity.center[1] + entity.radius],
+        )
         break
       case 'text':
-        see(entity.at[0], entity.at[1])
+        points.push(entity.at)
         break
     }
   }
-  if (!Number.isFinite(minX) || !Number.isFinite(maxX) || !Number.isFinite(minY) || !Number.isFinite(maxY)) {
+  const bounds = boundsOfPoints(points)
+  if (!Number.isFinite(bounds.minX) || !Number.isFinite(bounds.maxX) || !Number.isFinite(bounds.minY) || !Number.isFinite(bounds.maxY)) {
     throw new DraftRenderError('invalid-input', 'entities 没有可度量的坐标')
   }
-  return { minX, maxX, minY, maxY }
+  return bounds
 }
 
 /**
@@ -324,7 +328,7 @@ function drawingBounds(entities: readonly OcsDrawingEntity[]): DrawingBounds {
 function estimateTextWidthMm(text: string, fontMm: number): number {
   let width = 0
   for (const char of text) {
-    const code = char.codePointAt(0) ?? 0
+    const code = char.codePointAt(0) as number
     width += code > 0x2e7f ? fontMm : fontMm * 0.55
   }
   return width

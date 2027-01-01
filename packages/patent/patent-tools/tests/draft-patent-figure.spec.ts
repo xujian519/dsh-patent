@@ -1,6 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest'
 import { performance } from 'node:perf_hooks'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -14,8 +14,9 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createDraftPatentFigureTool } from '../src/tool/draft-patent-figure.ts'
 import type { DraftPatentFigureDeps } from '../src/tool/draft-patent-figure.ts'
 import { finalizeFigureDraft } from '../src/figure/draft.ts'
-import { publishFigureDraft, readFigureDraftFile } from '../src/figure/draft-store.ts'
-import type { ExportFigurePort } from '../src/figure/inkscape-renderer.ts'
+import { figureDraftPath, publishFigureDraft, readFigureDraftFile } from '../src/figure/draft-store.ts'
+import type { ExportFigurePort, InkscapeOutlineOutcome } from '../src/figure/inkscape-renderer.ts'
+import { resolveDrawingStyle } from '../src/figure/style.ts'
 import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
 
 afterEach(disposeTrackedContexts)
@@ -281,6 +282,158 @@ describe('draft_patent_figure', () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('rejects an unregistered type id', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-draft-tool-'))
+    const { port } = stubExport()
+    const ctx = await ctxWith({ cwd: root, workRoot: root, exportFigure: port })
+    try {
+      const result = await runDraft(ctx, {
+        case_id: 'case-1',
+        figure_number: 1,
+        type_id: 'no.such.type',
+        figure_input: SECTION_INPUT,
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('type_id 未登记')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('applies deployment thresholds, style resolution, and export failure classification', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-draft-tool-'))
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'mechanical.section' })
+    const { port } = stubExport()
+    const ctx = await ctxWith({
+      cwd: root,
+      workRoot: root,
+      exportFigure: port,
+      targetOffice: 'cnipa',
+      resolveStyle: async () => style,
+      figureFontMm: 3.2,
+      leaderClearanceMm: 1.5,
+      requireCuttingMarks: false,
+      leaderLabelGapMm: 1.2,
+      leaderLabelGapToleranceMm: 0.3,
+      minFontMm: 2.5,
+      minStrokeWidthThresholdMm: 0.1,
+      minCharHeightThresholdMm: 2.5,
+    })
+    try {
+      const result = await runDraft(ctx, {
+        case_id: 'case-1',
+        figure_number: 1,
+        type_id: 'mechanical.section',
+        figure_input: SECTION_INPUT,
+      })
+      if (result.isError === true) throw new Error(text(result))
+      const stored = await readFigureDraftFile(join(root, 'case-1'), 1)
+      expect(stored?.renderContext?.renderOptions).toMatchObject({
+        minFontMm: 2.5,
+        labelGapMm: 1.2,
+        labelGapToleranceMm: 0.3,
+      })
+      expect(typeof stored?.renderContext?.renderOptions.textClearanceMm).toBe('number')
+
+      const failures: Array<{ outcome: InkscapeOutlineOutcome; expected: string }> = [
+        { outcome: { ok: false, code: 'not_installed', error: 'missing' }, expected: 'Inkscape' },
+        { outcome: { ok: false, code: 'aborted', error: 'cancel' }, expected: '已取消' },
+        { outcome: { ok: false, code: 'render_failed', error: 'boom' }, expected: '预览 PNG 导出失败' },
+      ]
+      for (const entry of failures) {
+        const failing = await ctxWith({
+          cwd: root,
+          workRoot: root,
+          targetOffice: 'cnipa',
+          exportFigure: async () => entry.outcome,
+        })
+        const failed = await runDraft(failing, {
+          case_id: 'case-1',
+          figure_number: 2,
+          type_id: 'mechanical.section',
+          figure_input: SECTION_INPUT,
+        }, 'fail')
+        expect(failed.isError).toBe(true)
+        expect(text(failed)).toContain(entry.expected)
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('maps an aborted caller signal during export to tool_aborted', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-draft-tool-'))
+    try {
+      const controller = new AbortController()
+      controller.abort()
+      const tool = createDraftPatentFigureTool({
+        cwd: root,
+        workRoot: root,
+        targetOffice: 'cnipa',
+        exportFigure: async () => ({ ok: false, code: 'render_failed', error: 'late' }),
+      })
+      const error = await tool.execute({
+        case_id: 'case-1',
+        figure_number: 1,
+        type_id: 'mechanical.section',
+        figure_input: SECTION_INPUT,
+      }, { signal: controller.signal } as never).catch((reason: unknown) => reason)
+      expect(error).toMatchObject({ code: 'tool_aborted' })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('maps an aborted OCS render to tool_aborted', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-draft-tool-'))
+    try {
+      const controller = new AbortController()
+      controller.abort()
+      const tool = createDraftPatentFigureTool({
+        cwd: root,
+        workRoot: root,
+        targetOffice: 'cnipa',
+        ocs: {
+          subprocess: {
+            spawn() {
+              throw new Error('must not spawn')
+            },
+          },
+        },
+        exportFigure: stubExport().port,
+      })
+      const error = await tool.execute({
+        case_id: 'case-1',
+        figure_number: 1,
+        type_id: 'mechanical.section',
+        figure_input: { entities: [{ type: 'line', role: 'ink', from: [0, 0], to: [10, 0] }] },
+      }, { signal: controller.signal } as never).catch((reason: unknown) => reason)
+      expect(error).toMatchObject({ code: 'tool_aborted' })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('maps a concurrent draft publish conflict to file_conflict', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-draft-tool-'))
+    const { port } = stubExport()
+    const ctx = await ctxWith({ cwd: root, workRoot: root, exportFigure: port })
+    try {
+      mkdirSync(join(root, 'case-1', 'figure-drafts'), { recursive: true })
+      writeFileSync(`${figureDraftPath(join(root, 'case-1'), 1)}.lock`, `${process.pid}\n`, 'utf8')
+      const result = await runDraft(ctx, {
+        case_id: 'case-1',
+        figure_number: 1,
+        type_id: 'mechanical.section',
+        figure_input: SECTION_INPUT,
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('正在被其他操作写入')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 10_000)
 
   it('renders a first revision within the 150 ms draft budget (preview export measured separately)', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-draft-tool-'))

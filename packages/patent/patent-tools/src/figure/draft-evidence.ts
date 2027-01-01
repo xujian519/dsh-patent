@@ -13,6 +13,7 @@ import type { DrawingTypeId, FigureCheckReport, FigureFinding, FigureReviewCrite
 import { isRecord } from '@deepseek-ai/dsh-value'
 import { drawingComplianceChecks, measureMinStrokeWidthMm } from './compliance.ts'
 import type { DrawingComplianceCheck } from './compliance.ts'
+import type { FigureDraftPageMetrics } from './draft.ts'
 import { figureCaption, officeProfile } from './office-profile.ts'
 import { checkFigureRendering } from './render-check.ts'
 
@@ -25,20 +26,27 @@ export const DRAFT_EVIDENCE_FACTS_VERSION = 1 as const
 /** 定稿工具写入的规则版本（进入 legacy artifact 的 `ruleVersion`）。 */
 export const DRAFT_DELIVERY_RULE_VERSION = '1'
 
-/** 草稿交付页形式合规的落版指标；由草稿渲染记录。 */
-export type DraftComplianceMetrics = {
-  /** 源图到页面的缩放比。 */
-  readonly pageScale: number
-  /** 落版后的图面字高（毫米）；未声明或未量测时缺省。 */
-  readonly charHeightMm?: number
-  /** 图形宽度（毫米）。 */
-  readonly drawingWidthMm: number
-  /** 图形高度（毫米）。 */
-  readonly drawingHeightMm: number
-  /** 落版后的图形宽度（毫米）。 */
-  readonly placedWidthMm: number
-  /** 落版后的图形高度（毫米）。 */
-  readonly placedHeightMm: number
+/** 草稿交付页形式合规的落版指标；与草稿渲染记录的落版指标同构。 */
+export type DraftComplianceMetrics = FigureDraftPageMetrics
+
+/**
+ * 按页面 SVG 实测宽高构造缺省落版指标（不含字高量测）。
+ * @param report - 渲染复核报告的实测宽高（毫米）。
+ * @returns 落版指标：pageScale 为 1，图形与落版宽高取实测值。
+ */
+export function pageMetricsFromReport(report: {
+  readonly widthMm?: number | undefined
+  readonly heightMm?: number | undefined
+}): FigureDraftPageMetrics {
+  const widthMm = report.widthMm ?? 0
+  const heightMm = report.heightMm ?? 0
+  return {
+    pageScale: 1,
+    drawingWidthMm: widthMm,
+    drawingHeightMm: heightMm,
+    placedWidthMm: widthMm,
+    placedHeightMm: heightMm,
+  }
 }
 
 /** 草稿交付页形式合规的输入与部署内控阈值。 */
@@ -355,13 +363,7 @@ export function draftComplianceReport(input: {
     hasCaption = figureCaption(profile, input.facts.figureNumber, figureCount) !== undefined
   }
   const report = checkFigureRendering(input.svg, {})
-  const metrics: DraftComplianceMetrics = compliance.metrics ?? {
-    pageScale: 1,
-    drawingWidthMm: report.widthMm ?? 0,
-    drawingHeightMm: report.heightMm ?? 0,
-    placedWidthMm: report.widthMm ?? 0,
-    placedHeightMm: report.heightMm ?? 0,
-  }
+  const metrics: DraftComplianceMetrics = compliance.metrics ?? pageMetricsFromReport(report)
   const minStrokeWidthMm = measureMinStrokeWidthMm(input.svg)
   const checks: DrawingComplianceCheck[] = [...drawingComplianceChecks({
     profile,

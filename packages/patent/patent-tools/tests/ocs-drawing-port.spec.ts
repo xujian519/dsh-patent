@@ -99,6 +99,9 @@ describe('lowerOcsDrawing', () => {
     expect(errorCode(() => lowerOcsDrawing([{ type: 'polyline', role: 'ink', points: [[0, 0], [1, 1]], closed: 'yes' as never }]))).toBe('invalid-drawing')
     expect(errorCode(() => lowerOcsDrawing([{ type: 'hatch', role: 'hatch', boundary: [[0, 0], [1, 0], [1, 1]], solid: 'yes' as never }]))).toBe('invalid-drawing')
     expect(errorCode(() => lowerOcsDrawing([{ type: 'text', role: 'numeral', text: '1', at: [0, 0], heightMm: -1 }]))).toBe('invalid-drawing')
+    expect(errorCode(() => lowerOcsDrawing([null as never]))).toBe('invalid-drawing')
+    expect(errorCode(() => lowerOcsDrawing([{ type: 'circle', role: 'ink', center: [0, 0], radius: Number.NaN }]))).toBe('invalid-drawing')
+    expect(errorCode(() => lowerOcsDrawing([{ type: 'hatch', role: 'hatch', boundary: [[0, 0], [1, 0], [1, 1]], pattern: ' ' }]))).toBe('invalid-drawing')
   })
 })
 

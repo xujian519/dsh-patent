@@ -37,6 +37,7 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { buildFigureFormChecks, buildLegacyFigureChecks } from './acceptance.ts'
+import { renderCriteriaObject } from './draft.ts'
 import { draftComplianceReport, parseDraftFigureFacts } from './draft-evidence.ts'
 import type { DraftFigureFacts } from './draft-evidence.ts'
 import { checkFigureDelivery } from './delivery-review.ts'
@@ -681,12 +682,12 @@ function recomputeRenderCheck(
   const minFontMm = renderCriteria === undefined ? input.minFontMm : renderCriteria.minFontMm
   const labelGapMm = renderCriteria?.labelGapMm
   const labelGapToleranceMm = renderCriteria?.labelGapToleranceMm
-  return checkFigureRendering(input.svg, {
-    ...(textClearanceMm === undefined ? {} : { textClearanceMm }),
-    ...(minFontMm === undefined ? {} : { minFontMm }),
-    ...(labelGapMm === undefined ? {} : { labelGapMm }),
-    ...(labelGapToleranceMm === undefined ? {} : { labelGapToleranceMm }),
-  })
+  return checkFigureRendering(input.svg, renderCriteriaObject({
+    textClearanceMm,
+    minFontMm,
+    labelGapMm,
+    labelGapToleranceMm,
+  }))
 }
 
 /**

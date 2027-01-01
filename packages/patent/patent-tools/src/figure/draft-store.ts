@@ -44,8 +44,8 @@ export async function readFigureDraftFile(caseDir: string, figureNumber: number)
   try {
     text = await readFile(path, 'utf8')
   } catch (error) {
-    if (isENOENT(error)) return undefined
-    throw new FigureDraftError('io-failed', `附图草稿不可读：${path}`)
+    if (!isENOENT(error)) throw new FigureDraftError('io-failed', `附图草稿不可读：${path}`)
+    return undefined
   }
   let parsed: unknown
   try {

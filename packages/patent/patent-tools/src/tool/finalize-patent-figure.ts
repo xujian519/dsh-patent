@@ -27,15 +27,15 @@ import { FigureAcceptanceRecordError } from '../figure/acceptance.ts'
 import { clearanceMmForFigure } from '../figure/render-check.ts'
 import { buildDraftPageEvidence, evaluateDraftDelivery } from '../figure/draft-delivery.ts'
 import type { DraftComplianceFacts } from '../figure/draft-evidence.ts'
-import { finalizeFigureDraft } from '../figure/draft.ts'
+import { draftRenderOptions, finalizeFigureDraft } from '../figure/draft.ts'
 import type { FigureDraft, FigureDraftRenderOptions } from '../figure/draft.ts'
 import { figureDraftPath, publishFigureDraft } from '../figure/draft-store.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import type { ApprovalFace } from './internal/approval-gate.ts'
 import { callCwd } from './internal/cwd.ts'
 import type { ToolCwdResolver } from './internal/cwd.ts'
-import { draftVectorLegacyType } from './draft-render.ts'
-import { mapFigureDraftError, readFigureDraftForTool, requireFigureNumber, resolveFigureDraftCaseDir } from './internal/draft-tool.ts'
+import { draftClearanceType } from './draft-render.ts'
+import { mapFigureDraftError, readFigureDraftForTool, requireFigureCount, requireFigureNumber, resolveFigureDraftCaseDir } from './internal/draft-tool.ts'
 
 const TOOL = 'finalize_patent_figure'
 
@@ -270,15 +270,7 @@ export function createFinalizePatentFigureTool(deps: FinalizePatentFigureDeps = 
           { tool: TOOL },
         )
       }
-      const requestedFigureCount = args.figure_count
-      if (requestedFigureCount !== undefined
-        && (!Number.isInteger(requestedFigureCount) || requestedFigureCount < figureNumber)) {
-        throw new PatentToolError(
-          'invalid_tool_input',
-          `figure_count 必须是不小于图号 ${figureNumber} 的整数：${String(requestedFigureCount)}`,
-          { tool: TOOL },
-        )
-      }
+      const requestedFigureCount = requireFigureCount(args.figure_count, figureNumber, TOOL)
 
       const office = deps.targetOffice ?? 'cnipa'
       const context = draft.renderContext
@@ -286,12 +278,10 @@ export function createFinalizePatentFigureTool(deps: FinalizePatentFigureDeps = 
       if (context !== undefined) {
         renderCriteria = context.renderOptions
       } else {
-        renderCriteria = {
-          textClearanceMm: clearanceMmForFigure(draftVectorLegacyType(draft.typeId) ?? draft.typeId),
-          ...(deps.minFontMm === undefined ? {} : { minFontMm: deps.minFontMm }),
-          ...(deps.leaderLabelGapMm === undefined ? {} : { labelGapMm: deps.leaderLabelGapMm }),
-          ...(deps.leaderLabelGapToleranceMm === undefined ? {} : { labelGapToleranceMm: deps.leaderLabelGapToleranceMm }),
-        }
+        renderCriteria = draftRenderOptions(
+          clearanceMmForFigure(draftClearanceType(draft.typeId)),
+          deps,
+        )
       }
       const effectiveFigureCount = requestedFigureCount ?? context?.figureCount
       const complianceInput: DraftComplianceFacts = {

@@ -40,6 +40,8 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { normalizeFigureAnalysis } from '../src/tool/analyze-patent-figure.ts'
 import type { AnalyzePatentFigureDeps } from '../src/tool/analyze-patent-figure.ts'
 import type { GeneratePatentFigureDeps } from '../src/tool/figure-input.ts'
+import type { DraftPatentFigureDeps } from '../src/tool/draft-patent-figure.ts'
+import type { FinalizePatentFigureDeps } from '../src/tool/finalize-patent-figure.ts'
 import type { GenerateStructureFigureDeps } from '../src/tool/generate-structure-figure.ts'
 import type { AddPatentFigureReferencesDeps } from '../src/tool/add-patent-figure-references.ts'
 import type { AssemblePatentFiguresDeps } from '../src/tool/assemble-patent-figures.ts'
@@ -73,6 +75,8 @@ const mock = vi.hoisted(() => ({
   corpusStatus: [] as PatentCorpusStatusDeps[],
   wiki: [] as PatentWikiSearchDeps[],
   figures: [] as GeneratePatentFigureDeps[],
+  draft: [] as DraftPatentFigureDeps[],
+  finalize: [] as FinalizePatentFigureDeps[],
   addReferences: [] as AddPatentFigureReferencesDeps[],
   structures: [] as GenerateStructureFigureDeps[],
   assembly: [] as AssemblePatentFiguresDeps[],
@@ -200,6 +204,28 @@ vi.mock('../src/tool/generate-patent-figure.ts', async (importOriginal) => {
     createGeneratePatentFigureTool: (deps: GeneratePatentFigureDeps) => {
       mock.figures.push(deps)
       return actual.createGeneratePatentFigureTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/draft-patent-figure.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/draft-patent-figure.ts')>()
+  return {
+    ...actual,
+    createDraftPatentFigureTool: (deps: DraftPatentFigureDeps = {}) => {
+      mock.draft.push(deps)
+      return actual.createDraftPatentFigureTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/finalize-patent-figure.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/finalize-patent-figure.ts')>()
+  return {
+    ...actual,
+    createFinalizePatentFigureTool: (deps: FinalizePatentFigureDeps = {}) => {
+      mock.finalize.push(deps)
+      return actual.createFinalizePatentFigureTool(deps)
     },
   }
 })
@@ -410,6 +436,8 @@ afterEach(async () => {
   delete process.env.DSH_FREECAD_CMD
   delete process.env.DSH_GRAPHVIZ_DOT
   mock.noteDirs.length = 0
+  mock.draft.length = 0
+  mock.finalize.length = 0
   mock.chemistry.length = 0
   mock.workbench.length = 0
   mock.matterLog.length = 0
@@ -611,6 +639,25 @@ describe('registerPatentTools 缺省配置', () => {
     expect(mock.search.at(-1)?.cnipr?.()).toBeDefined()
     expect(mock.metadata.at(-1)?.cnipr?.()).toBeDefined()
     expect(mock.legal.at(-1)?.cnipr?.()).toBeDefined()
+  })
+
+  it('草稿与定稿工具的延迟端口在调用时解析宿主服务与配置', async () => {
+    await mount({})
+    expect(mock.draft.at(-1)?.exportFigure).toBeUndefined()
+    expect(mock.draft.at(-1)?.ocs).toBeUndefined()
+    expect(mock.finalize.at(-1)?.approval?.()).toBeUndefined()
+
+    await mount({ inkscapeExecutable: fakeExecutable('inkscape') }, { subprocess: true })
+    expect(typeof mock.draft.at(-1)?.exportFigure).toBe('function')
+    const defaultOcs = mock.draft.at(-1)?.ocs
+    expect(defaultOcs).toBeDefined()
+    expect(defaultOcs?.executable).toBeUndefined()
+    expect(defaultOcs?.renderTimeoutMs).toBe(DEFAULT_OPEN_CAD_STUDIO_TIMEOUT_MS)
+
+    const openCadExecutable = fakeExecutable('OpenCADStudio')
+    await mount({ openCadStudioExecutable: openCadExecutable }, { subprocess: true })
+    const configuredOcs = mock.draft.at(-1)?.ocs
+    expect(configuredOcs?.executable).toBe(openCadExecutable)
   })
 
   it('figureTextToPath 开启但缺 subprocess 时文字转路径 fail loud', async () => {

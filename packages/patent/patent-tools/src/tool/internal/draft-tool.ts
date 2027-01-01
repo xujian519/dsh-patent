@@ -41,6 +41,30 @@ export function requireFigureNumber(figureNumber: number, tool: string): number 
 }
 
 /**
+ * 校验并返回可选的图数参数。
+ * @param figureCount - 工具输入的 figure_count。
+ * @param figureNumber - 当前图号，图数不得小于它。
+ * @param tool - 调用工具名，写入错误上下文。
+ * @returns 通过校验的图数；未给出时为 undefined。
+ * @throws PatentToolError 图数不是不小于图号的整数（`invalid_tool_input`）。
+ */
+export function requireFigureCount(
+  figureCount: number | undefined,
+  figureNumber: number,
+  tool: string,
+): number | undefined {
+  if (figureCount !== undefined
+    && (!Number.isInteger(figureCount) || figureCount < figureNumber)) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `figure_count 必须是不小于图号 ${figureNumber} 的整数：${String(figureCount)}`,
+      { tool },
+    )
+  }
+  return figureCount
+}
+
+/**
  * 解析工具调用对应的案卷目录。
  * @param options - 案号、调用工作目录、部署工作根与路径允许开关。
  * @returns 案卷目录绝对路径。

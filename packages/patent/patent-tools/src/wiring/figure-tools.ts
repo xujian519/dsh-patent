@@ -323,11 +323,19 @@ function registerFigureGenerationTools(wiring: PatentToolWiring, ports: ReturnTy
     ...defined('marginCm', wiring.config.figureMargin),
     targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
-  wiring.ctx.tools.register(createDraftPatentFigureTool({
+  const draftToolBase = {
     resolveCwd: toolCwdResolver(wiring.ctx),
     ...defined('workRoot', wiring.caseWorkRoot),
     allowCasePath: wiring.config.allowCasePath === true,
     targetOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
+    ...defined('minFontMm', wiring.config.figureMinFontMm),
+    ...defined('leaderLabelGapMm', wiring.config.figureLeaderLabelGapMm),
+    ...defined('leaderLabelGapToleranceMm', wiring.config.figureLeaderLabelGapToleranceMm),
+    ...defined('minStrokeWidthThresholdMm', wiring.config.figureMinStrokeWidthMm),
+    ...defined('minCharHeightThresholdMm', wiring.config.figureMinCharHeightMm),
+  }
+  wiring.ctx.tools.register(createDraftPatentFigureTool({
+    ...draftToolBase,
     resolveStyle: figureStyleResolver(wiring, 'draft_patent_figure'),
     get exportFigure() { return ports.exportFigureOf() },
     get ocs() {
@@ -342,22 +350,9 @@ function registerFigureGenerationTools(wiring: PatentToolWiring, ports: ReturnTy
     ...defined('figureFontMm', wiring.config.figureFontMm),
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
     ...defined('requireCuttingMarks', wiring.config.figureRequireCuttingMarks),
-    ...defined('leaderLabelGapMm', wiring.config.figureLeaderLabelGapMm),
-    ...defined('leaderLabelGapToleranceMm', wiring.config.figureLeaderLabelGapToleranceMm),
-    ...defined('minFontMm', wiring.config.figureMinFontMm),
-    ...defined('minStrokeWidthThresholdMm', wiring.config.figureMinStrokeWidthMm),
-    ...defined('minCharHeightThresholdMm', wiring.config.figureMinCharHeightMm),
   }))
   wiring.ctx.tools.register(createFinalizePatentFigureTool({
-    resolveCwd: toolCwdResolver(wiring.ctx),
-    ...defined('workRoot', wiring.caseWorkRoot),
-    allowCasePath: wiring.config.allowCasePath === true,
-    targetOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
-    ...defined('minFontMm', wiring.config.figureMinFontMm),
-    ...defined('leaderLabelGapMm', wiring.config.figureLeaderLabelGapMm),
-    ...defined('leaderLabelGapToleranceMm', wiring.config.figureLeaderLabelGapToleranceMm),
-    ...defined('minStrokeWidthThresholdMm', wiring.config.figureMinStrokeWidthMm),
-    ...defined('minCharHeightThresholdMm', wiring.config.figureMinCharHeightMm),
+    ...draftToolBase,
     approval: () => wiring.ctx.get('approval'),
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({

@@ -67,6 +67,48 @@ export type FigureDraftPageMetrics = {
   readonly placedHeightMm: number
 }
 
+/**
+ * 只保留已给出的渲染复核判据字段，省略缺省项。
+ * @param options - 渲染复核判据候选值。
+ * @returns 压缩后的渲染判据快照。
+ */
+export function renderCriteriaObject(options: {
+  readonly textClearanceMm?: number | undefined
+  readonly minFontMm?: number | undefined
+  readonly labelGapMm?: number | undefined
+  readonly labelGapToleranceMm?: number | undefined
+}): FigureDraftRenderOptions {
+  const { textClearanceMm, minFontMm, labelGapMm, labelGapToleranceMm } = options
+  return {
+    ...(textClearanceMm === undefined ? {} : { textClearanceMm }),
+    ...(minFontMm === undefined ? {} : { minFontMm }),
+    ...(labelGapMm === undefined ? {} : { labelGapMm }),
+    ...(labelGapToleranceMm === undefined ? {} : { labelGapToleranceMm }),
+  }
+}
+
+/**
+ * 按图型文字净距与部署阈值组装草稿渲染复核判据。
+ * @param textClearanceMm - 该图型的文字与图线净距（毫米）。
+ * @param thresholds - 部署配置的复核阈值。
+ * @returns 渲染复核判据快照。
+ */
+export function draftRenderOptions(
+  textClearanceMm: number,
+  thresholds: {
+    readonly minFontMm?: number | undefined
+    readonly leaderLabelGapMm?: number | undefined
+    readonly leaderLabelGapToleranceMm?: number | undefined
+  },
+): FigureDraftRenderOptions {
+  return renderCriteriaObject({
+    textClearanceMm,
+    minFontMm: thresholds.minFontMm,
+    labelGapMm: thresholds.leaderLabelGapMm,
+    labelGapToleranceMm: thresholds.leaderLabelGapToleranceMm,
+  })
+}
+
 /** 草稿渲染时的合规上下文快照；随草稿状态持久化并写入定稿事实。 */
 export type FigureDraftRenderContext = {
   /** 渲染时采用的全案附图总数。 */
@@ -387,7 +429,7 @@ function rejectUnknownKeys(record: Readonly<Record<string, unknown>>, allowed: R
  * @throws FigureDraftError 不是非空字符串（`shape-invalid`）。
  */
 function requireText(value: unknown, label: string): string {
-  if (typeof value !== 'string' || value.trim() === '') {
+  if (typeof value !== 'string' || value.trim().length === 0) {
     throw new FigureDraftError('shape-invalid', `${label} 必须是非空字符串：${JSON.stringify(value)}`)
   }
   return value
@@ -563,12 +605,7 @@ function readRenderOptions(value: unknown): FigureDraftRenderOptions {
   const minFontMm = optionalDraftNumber(record['minFontMm'], `${label}.minFontMm`, true)
   const labelGapMm = optionalDraftNumber(record['labelGapMm'], `${label}.labelGapMm`, true)
   const labelGapToleranceMm = optionalDraftNumber(record['labelGapToleranceMm'], `${label}.labelGapToleranceMm`, false)
-  return {
-    ...(textClearanceMm === undefined ? {} : { textClearanceMm }),
-    ...(minFontMm === undefined ? {} : { minFontMm }),
-    ...(labelGapMm === undefined ? {} : { labelGapMm }),
-    ...(labelGapToleranceMm === undefined ? {} : { labelGapToleranceMm }),
-  }
+  return renderCriteriaObject({ textClearanceMm, minFontMm, labelGapMm, labelGapToleranceMm })
 }
 
 /**

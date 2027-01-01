@@ -125,6 +125,9 @@ export type CadBaseDrawingRenderOutcome =
   | CadBaseDrawingRenderSuccess
   | { readonly ok: false; readonly code: CadBaseDrawingAdapterErrorCode; readonly error: string }
 
+/** 底图适配器失败结果（成功结果不在此列）。 */
+type CadBaseDrawingRenderFailure = Extract<CadBaseDrawingRenderOutcome, { readonly ok: false }>
+
 /** JSON 行协议的对象消息。 */
 type JsonObject = Record<string, unknown>
 
@@ -142,7 +145,7 @@ export function findOpenCadStudio(override?: string): string | undefined {
   })
 }
 
-function failure(code: CadBaseDrawingAdapterErrorCode, error: string): CadBaseDrawingRenderOutcome {
+function failure(code: CadBaseDrawingAdapterErrorCode, error: string): CadBaseDrawingRenderFailure {
   return { ok: false, code, error }
 }
 
@@ -259,7 +262,7 @@ async function readResponse(reader: LineReader): Promise<ResponseRead> {
 }
 
 /** 一次请求的结果：JSON 对象或已分类失败。 */
-type Asked = { readonly value: JsonObject } | { readonly failure: CadBaseDrawingRenderOutcome }
+type Asked = { readonly value: JsonObject } | { readonly failure: CadBaseDrawingRenderFailure }
 
 /** 子进程句柄 `done` 的结算结果：退出事实或启动/提供方失败。 */
 type ServeDone = { readonly ok: true; readonly outcome: SubprocessOutcome } | { readonly ok: false; readonly error: unknown }
@@ -267,7 +270,7 @@ type ServeDone = { readonly ok: true; readonly outcome: SubprocessOutcome } | { 
 /** 就绪横幅之后的行协议会话：`ask` 发一行请求并读一行响应。 */
 type ServeProtocol = {
   readonly ask: (payload: unknown, step: string) => Promise<Asked>
-  readonly ended: (step: string) => Promise<CadBaseDrawingRenderOutcome>
+  readonly ended: (step: string) => Promise<CadBaseDrawingRenderFailure>
 }
 
 function createServeProtocol(
@@ -278,7 +281,7 @@ function createServeProtocol(
   signal: AbortSignal | undefined,
   serverDone: Promise<ServeDone>,
 ): ServeProtocol {
-  const ended = async (step: string): Promise<CadBaseDrawingRenderOutcome> => {
+  const ended = async (step: string): Promise<CadBaseDrawingRenderFailure> => {
     if (deadline.timedOut()) return failure('render_failed', `OpenCADStudio --serve 在${step}超时`)
     if (signal?.aborted === true) return failure('aborted', 'OpenCADStudio 底图适配被调用方取消')
     const result = await serverDone
@@ -315,7 +318,7 @@ type ServeSessionHandles = {
 type ServeBootstrap =
   | { readonly kind: 'ready'; readonly server: SubprocessHandle; readonly done: Promise<ServeDone>; readonly protocol: ServeProtocol; readonly serverVersion: string }
   | { readonly kind: 'no-pipe' }
-  | { readonly kind: 'ended'; readonly outcome: CadBaseDrawingRenderOutcome }
+  | { readonly kind: 'ended'; readonly outcome: CadBaseDrawingRenderFailure }
   | { readonly kind: 'invalid-banner'; readonly raw: string }
   | { readonly kind: 'not-ready' }
 
@@ -730,8 +733,7 @@ function responseDocumentId(value: JsonObject): number | undefined {
  * @param failure - `--serve` 会话驱动返回的失败。
  * @returns 草稿绘制失败结果。
  */
-function failureResult(failure: CadBaseDrawingRenderOutcome): OcsDrawingRenderOutcome {
-  if (failure.ok) return drawingFailure('render_failed', 'OpenCADStudio 会话驱动意外产出成功结果')
+function failureResult(failure: CadBaseDrawingRenderFailure): OcsDrawingRenderOutcome {
   return drawingFailure(failure.code, failure.error)
 }
 
@@ -769,7 +771,7 @@ export async function renderOcsDrawingSvg(
   try {
     config = resolveCadBaseDrawingPlotConfig({ orientation: 'portrait', ...spec.config })
   } catch (error) {
-    return drawingFailure('render_failed', error instanceof Error ? error.message : String(error))
+    return drawingFailure('render_failed', error instanceof Error ? error.message : /* v8 ignore next -- resolveCadBaseDrawingPlotConfig 只抛 PatentToolError */ String(error))
   }
   if (!/\.svg$/i.test(spec.svgPath)) {
     return drawingFailure('render_failed', `草稿出图输出路径必须以 .svg 结尾：${spec.svgPath}`)
@@ -798,7 +800,7 @@ export async function renderOcsDrawingSvg(
       await mkdir(dirname(spec.svgPath), { recursive: true })
       await mkdir(dirname(spec.dxfPath), { recursive: true })
     } catch (error) {
-      return drawingFailure('render_failed', `草稿出图输出目录不可用：${error instanceof Error ? error.message : String(error)}`)
+      return drawingFailure('render_failed', `草稿出图输出目录不可用：${error instanceof Error ? error.message : /* v8 ignore next -- fs mkdir 抛出的均为 Error */ String(error)}`)
     }
     const session: ServeSessionHandles = {}
     const boot = await bootstrapServeSession(subprocess, executable, deadline, spec.signal, session)
@@ -806,11 +808,7 @@ export async function renderOcsDrawingSvg(
     reader = session.reader
     serverDone = session.serverDone
     if (boot.kind === 'no-pipe') return drawingFailure('render_failed', 'OpenCADStudio --serve 未提供可用 stdin/stdout 管道')
-    if (boot.kind === 'ended') {
-      return boot.outcome.ok
-        ? drawingFailure('render_failed', 'OpenCADStudio --serve 在等待就绪横幅时结束')
-        : drawingFailure(boot.outcome.code, boot.outcome.error)
-    }
+    if (boot.kind === 'ended') return drawingFailure(boot.outcome.code, boot.outcome.error)
     if (boot.kind === 'invalid-banner') {
       return drawingFailure('render_failed', `OpenCADStudio --serve 就绪横幅不是 JSON：${boot.raw.slice(0, 200)}`)
     }
@@ -908,7 +906,7 @@ export async function renderOcsDrawingSvg(
         layer_attributes: true,
       }
     } catch (error) {
-      return drawingFailure('render_failed', error instanceof Error ? error.message : String(error))
+      return drawingFailure('render_failed', error instanceof Error ? error.message : /* v8 ignore next -- buildCadBaseDrawingPlotRequest 只抛 PatentToolError */ String(error))
     }
     const plotted = await ask(plotRequest, '出图阶段')
     if ('failure' in plotted) return failureResult(plotted.failure)
@@ -923,7 +921,7 @@ export async function renderOcsDrawingSvg(
     try {
       svgSize = (await stat(stagingSvg)).size
     } catch (error) {
-      return drawingFailure('render_failed', `OpenCADStudio 未生成输出文件 ${spec.svgPath}：${error instanceof Error ? error.message : String(error)}`)
+      return drawingFailure('render_failed', `OpenCADStudio 未生成输出文件 ${spec.svgPath}：${error instanceof Error ? error.message : /* v8 ignore next -- fs stat 抛出的均为 Error */ String(error)}`)
     }
     if (svgSize === 0) return drawingFailure('render_failed', `OpenCADStudio 生成的输出文件为空：${spec.svgPath}`)
     if (svgSize > MAX_PLOT_SVG_BYTES) {
@@ -939,7 +937,7 @@ export async function renderOcsDrawingSvg(
     try {
       dxfSize = (await stat(stagingDxf)).size
     } catch (error) {
-      return drawingFailure('render_failed', `OpenCADStudio 未生成中间 DXF ${spec.dxfPath}：${error instanceof Error ? error.message : String(error)}`)
+      return drawingFailure('render_failed', `OpenCADStudio 未生成中间 DXF ${spec.dxfPath}：${error instanceof Error ? error.message : /* v8 ignore next -- fs stat 抛出的均为 Error */ String(error)}`)
     }
     if (dxfSize === 0) return drawingFailure('render_failed', `OpenCADStudio 保存的中间 DXF 为空：${spec.dxfPath}`)
     await rename(stagingDxf, spec.dxfPath)
@@ -967,9 +965,12 @@ export async function renderOcsDrawingSvg(
     if (serve !== undefined) serve.terminate()
     if (serverDone !== undefined) await serverDone
     if (!renamed) {
+      /* v8 ignore next -- 暂存 SVG 清理失败只来自宿主异常，不能把已分类的结果顶掉。 */
       await rm(stagingSvg, { force: true }).catch(() => undefined)
+      /* v8 ignore next -- 暂存 DXF 清理失败只来自宿主异常，不能把已分类的结果顶掉。 */
       await rm(stagingDxf, { force: true }).catch(() => undefined)
     }
+    /* v8 ignore next -- 临时目录清理失败只来自宿主异常，不能把已分类的结果顶掉。 */
     if (tempDir !== undefined) await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
     deadline.dispose()
   }

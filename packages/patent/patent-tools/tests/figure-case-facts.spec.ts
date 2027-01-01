@@ -20,6 +20,7 @@ import {
   type VersionedDrawingArtifact,
   type ViewId,
 } from '@deepseek-ai/dsh-patent-core'
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import { buildDrawingArtifactV2, buildLegacyDrawingArtifact } from '../src/figure/artifact.ts'
 import {
   collectCaseReviewFigures,
@@ -311,6 +312,60 @@ describe('case facts', () => {
     const legacyReview = reviewFigureFromArtifactSync(legacy)
     expect(legacyReview.figureNumber).toBe(1)
     expect(legacyReview.unavailableReason).toContain('图 1 的 legacy v1 制品')
+  })
+
+  it('reads draft facts from a legacy artifact and rejects a mismatched figure number', async () => {
+    const draftFacts = {
+      version: 1,
+      figureNumber: 1,
+      typeId: 'mechanical.section',
+      applicationType: 'utility_model',
+      numerals: ['1', '2'],
+      components: [{ refNumber: '1', name: '壳体' }, { refNumber: '2' }],
+      compliance: {},
+    }
+    const inputText = JSON.stringify({ draftFacts })
+    const legacy = buildLegacyDrawingArtifact({
+      caseId: CASE_ID,
+      figureId: 'legacy-1' as FigureId,
+      figureNumber: 1,
+      inputContent: { ref: 'figure-input.json', sha256: sha256Hex(inputText), mediaType: 'application/json' },
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'b'.repeat(64) },
+      styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      figureSourceDigest: 'd'.repeat(64),
+      configDigest: 'e'.repeat(64),
+      ruleVersion: '1',
+      checkedSvgSha256: 'f'.repeat(64),
+      deliveredSvgSha256: 'f'.repeat(64),
+    })
+    const readSource = async (): Promise<string> => inputText
+    const facts = await readFigureCaseFacts('/tmp/case-facts', legacy, readSource)
+    expect(facts.status).toBe('available')
+    if (facts.status !== 'available') return
+    expect(facts.figureNumber).toBe(1)
+    expect(facts.numerals).toEqual([{ numeral: '1' }, { numeral: '2' }])
+    expect(facts.analysis.components).toEqual([{ refNumber: '1', name: '壳体' }, { refNumber: '2' }])
+    expect(facts.markEntry.components).toEqual([{ refNumber: '1', name: '壳体' }, { refNumber: '2', name: '' }])
+    expect(facts.figureContent.applicationType).toBe('utility_model')
+
+    const otherFigure = buildLegacyDrawingArtifact({
+      caseId: CASE_ID,
+      figureId: 'legacy-2' as FigureId,
+      figureNumber: 2,
+      inputContent: { ref: 'figure-input.json', sha256: sha256Hex(inputText), mediaType: 'application/json' },
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'b'.repeat(64) },
+      styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      figureSourceDigest: 'd'.repeat(64),
+      configDigest: 'e'.repeat(64),
+      ruleVersion: '1',
+      checkedSvgSha256: 'f'.repeat(64),
+      deliveredSvgSha256: 'f'.repeat(64),
+    })
+    const error = await readFigureCaseFacts('/tmp/case-facts', otherFigure, async () => inputText).catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(FigureCapabilityError)
+    expect((error as FigureCapabilityError).message).toContain('draftFacts.figureNumber 1 与 artifact 图号 2 不一致')
   })
 
   it('collects only positive integer declared figure numbers', () => {

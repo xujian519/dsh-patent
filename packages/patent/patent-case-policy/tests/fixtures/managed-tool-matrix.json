@@ -135,6 +135,17 @@
       "denyReason": null
     },
     {
+      "name": "draft_patent_figure",
+      "owner": "patent-tools",
+      "exposedInMainProfile": true,
+      "category": "explicit-deny",
+      "caseAccess": "write",
+      "resourceDomain": null,
+      "baseRevisionMode": "none",
+      "requestParser": false,
+      "denyReason": "写本地草图文件与预览，未接入受管案件作用域"
+    },
+    {
       "name": "draft_specification",
       "owner": "patent-tools",
       "exposedInMainProfile": true,
@@ -155,6 +166,17 @@
       "baseRevisionMode": "none",
       "requestParser": false,
       "denyReason": null
+    },
+    {
+      "name": "finalize_patent_figure",
+      "owner": "patent-tools",
+      "exposedInMainProfile": true,
+      "category": "explicit-deny",
+      "caseAccess": "write",
+      "resourceDomain": null,
+      "baseRevisionMode": "none",
+      "requestParser": false,
+      "denyReason": "写本地冻结页、制品与验收并调用宿主审批，未接入受管案件作用域"
     },
     {
       "name": "flexible_plan",

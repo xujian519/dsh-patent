@@ -23,7 +23,7 @@ import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { isRecord } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import { drawingComplianceChecks, measureMinStrokeWidthMm } from '../figure/compliance.ts'
-import { createFigureDraft, reviseFigureDraft } from '../figure/draft.ts'
+import { createFigureDraft, draftRenderOptions, reviseFigureDraft } from '../figure/draft.ts'
 import type {
   FigureDraft,
   FigureDraftFinding,
@@ -33,6 +33,7 @@ import type {
   FigureDraftRenderOptions,
 } from '../figure/draft.ts'
 import { figureDraftPath, publishFigureDraft } from '../figure/draft-store.ts'
+import { pageMetricsFromReport } from '../figure/draft-evidence.ts'
 import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import { resolveFigureCaption } from '../figure/figure-caption.ts'
 import type { ExportFigurePort } from '../figure/inkscape-renderer.ts'
@@ -45,16 +46,16 @@ import type { SubmissionPageMetrics } from '../figure/submission-page.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
 import {
   DraftRenderError,
+  draftClearanceType,
   draftFindingsFromCompliance,
   draftFindingsFromRenderCheck,
   draftRendererTypeIds,
-  draftVectorLegacyType,
   findDraftRenderer,
 } from './draft-render.ts'
 import type { DraftOcsPort } from './draft-render.ts'
 import { callCwd } from './internal/cwd.ts'
 import type { ToolCwdResolver } from './internal/cwd.ts'
-import { mapFigureDraftError, readFigureDraftForTool, requireFigureNumber, resolveFigureDraftCaseDir } from './internal/draft-tool.ts'
+import { mapFigureDraftError, readFigureDraftForTool, requireFigureCount, requireFigureNumber, resolveFigureDraftCaseDir } from './internal/draft-tool.ts'
 
 const TOOL = 'draft_patent_figure'
 
@@ -282,15 +283,7 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
 
       const office = deps.targetOffice ?? 'cnipa'
       const profile = officeProfile(office)
-      const requestedFigureCount = args.figure_count
-      if (requestedFigureCount !== undefined
-        && (!Number.isInteger(requestedFigureCount) || requestedFigureCount < figureNumber)) {
-        throw new PatentToolError(
-          'invalid_tool_input',
-          `figure_count 必须是不小于图号 ${figureNumber} 的整数：${String(requestedFigureCount)}`,
-          { tool: TOOL },
-        )
-      }
+      const requestedFigureCount = requireFigureCount(args.figure_count, figureNumber, TOOL)
       const figureCount = requestedFigureCount ?? Math.max(1, figureNumber)
       const caption = resolveFigureCaption(
         { figure_number: figureNumber, figure_count: figureCount },
@@ -303,22 +296,23 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
       await mkdir(draftDir, { recursive: true })
 
       const style = deps.resolveStyle === undefined ? undefined : await deps.resolveStyle({ office, typeId })
+      const renderRequest = {
+        typeId,
+        input,
+        ...(style === undefined ? {} : { style }),
+        ...(deps.figureFontMm === undefined ? {} : { fontMm: deps.figureFontMm }),
+        ...(deps.leaderClearanceMm === undefined ? {} : { leaderClearanceMm: deps.leaderClearanceMm }),
+        ...(deps.requireCuttingMarks === undefined ? {} : { requireCuttingMarks: deps.requireCuttingMarks }),
+        caseDir,
+        outputs: { svgPath, dxfPath },
+        ...(caption === undefined ? {} : { caption }),
+        captionFontMm: DEFAULT_CAPTION_FONT_MM,
+        ...(deps.ocs === undefined ? {} : { ocs: deps.ocs }),
+        signal: exec.signal,
+      }
       let rendered
       try {
-        rendered = await renderer.render({
-          typeId,
-          input,
-          ...(style === undefined ? {} : { style }),
-          ...(deps.figureFontMm === undefined ? {} : { fontMm: deps.figureFontMm }),
-          ...(deps.leaderClearanceMm === undefined ? {} : { leaderClearanceMm: deps.leaderClearanceMm }),
-          ...(deps.requireCuttingMarks === undefined ? {} : { requireCuttingMarks: deps.requireCuttingMarks }),
-          caseDir,
-          outputs: { svgPath, dxfPath },
-          ...(caption === undefined ? {} : { caption }),
-          captionFontMm: DEFAULT_CAPTION_FONT_MM,
-          ...(deps.ocs === undefined ? {} : { ocs: deps.ocs }),
-          signal: exec.signal,
-        })
+        rendered = await renderer.render(renderRequest)
       } catch (error) {
         if (error instanceof DraftRenderError) throw mapRenderError(error)
         throw error
@@ -347,12 +341,10 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
         pageSvg = rendered.svg
       }
 
-      const renderOptions: FigureDraftRenderOptions = {
-        textClearanceMm: clearanceMmForFigure(draftVectorLegacyType(typeId) ?? typeId),
-        ...(deps.minFontMm === undefined ? {} : { minFontMm: deps.minFontMm }),
-        ...(deps.leaderLabelGapMm === undefined ? {} : { labelGapMm: deps.leaderLabelGapMm }),
-        ...(deps.leaderLabelGapToleranceMm === undefined ? {} : { labelGapToleranceMm: deps.leaderLabelGapToleranceMm }),
-      }
+      const renderOptions: FigureDraftRenderOptions = draftRenderOptions(
+        clearanceMmForFigure(draftClearanceType(typeId)),
+        deps,
+      )
       let report
       try {
         report = checkFigureRendering(pageSvg, renderOptions)
@@ -363,13 +355,7 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
         throw error
       }
       // OCS 出图已是落版页：按页面尺寸构造核算指标（pageScale 1，字高未声明时不判字高）。
-      const metrics: SubmissionPageMetrics = layoutMetrics ?? {
-        pageScale: 1,
-        drawingWidthMm: report.widthMm ?? 0,
-        drawingHeightMm: report.heightMm ?? 0,
-        placedWidthMm: report.widthMm ?? 0,
-        placedHeightMm: report.heightMm ?? 0,
-      }
+      const metrics: SubmissionPageMetrics = layoutMetrics ?? pageMetricsFromReport(report)
       const renderContext: FigureDraftRenderContext = {
         figureCount,
         hasCaption: caption !== undefined,

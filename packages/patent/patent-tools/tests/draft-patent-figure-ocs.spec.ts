@@ -15,7 +15,9 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { createDraftPatentFigureTool } from '../src/tool/draft-patent-figure.ts'
 import type { DraftPatentFigureDeps } from '../src/tool/draft-patent-figure.ts'
-import type { DraftOcsPort } from '../src/tool/draft-render.ts'
+import { DRAFT_RENDERERS, DraftRenderError } from '../src/tool/draft-render.ts'
+import type { DraftOcsPort, DraftRenderRequest, DraftRendererEntry } from '../src/tool/draft-render.ts'
+import type { OcsDrawingEntity } from '../src/figure/ocs-drawing-port.ts'
 import { readFigureDraftFile } from '../src/figure/draft-store.ts'
 import type { ExportFigurePort } from '../src/figure/inkscape-renderer.ts'
 import type { SubprocessSpawner } from '../src/figure/subprocess-render.ts'
@@ -40,13 +42,37 @@ type FakeOptions = {
   banner?: Record<string, unknown>
   layersFor?: (request: Record<string, unknown>) => readonly string[]
   plotFails?: boolean
+  /** 第一次打开 .dwg 底图失败，触发 --export 临时 DXF 回退；随后重试打开 .dxf 成功。 */
+  openDwgFailsOnce?: boolean
+  /** 追加在出图 SVG 结尾的片段（用于制造未量测事实）。 */
+  extraSvg?: string
+  /** 出图路径改用虚线描边（不参与最细线宽量测）。 */
+  dashedStrokes?: boolean
+}
+
+function closedHandle(outcome: SubprocessOutcome): SubprocessHandle {
+  return {
+    stdin: undefined,
+    stdout: undefined,
+    stderr: undefined,
+    control: undefined,
+    collected: { stderr: { readFrom: () => ({ text: '', nextOffset: 0, lossy: false }) } },
+    done: Promise.resolve(outcome),
+    terminate() {},
+    waitForExit: () => Promise.resolve(true),
+  }
 }
 
 /** 内存里的 `--serve` 协议替身：按请求记录并返回标准响应，出图时写出带角色分组的版式 SVG。 */
 function fakeOcs(options: FakeOptions = {}): FakeOcs {
   const requests: Record<string, unknown>[] = []
+  let failedDwg = false
   const spawner: SubprocessSpawner = {
     spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
+      if (spec.argv.includes('--export')) {
+        writeFileSync(spec.argv[3] as string, '0\nSECTION\n')
+        return closedHandle({ exitCode: 0, signal: null })
+      }
       const stdout = new PassThrough()
       const stdin = new PassThrough()
       let ended = false
@@ -83,6 +109,11 @@ function fakeOcs(options: FakeOptions = {}): FakeOcs {
           return
         }
         if (op === 'open') {
+          if (options.openDwgFailsOnce === true && !failedDwg && String(request['path']).endsWith('.dwg')) {
+            failedDwg = true
+            respond.respond({ ok: false, error: 'dwg unsupported' })
+            return
+          }
           respond.respond({ ok: true, total: 2 })
           return
         }
@@ -105,7 +136,7 @@ function fakeOcs(options: FakeOptions = {}): FakeOcs {
             return
           }
           const layers = options.layersFor?.(request) ?? []
-          writeFileSync(String(request['path']), pageSvg(layers))
+          writeFileSync(String(request['path']), pageSvg(layers, options.extraSvg, options.dashedStrokes === true))
           respond.respond({ ok: true, result: { path: String(request['path']), pages: 1, page_sizes: [[297, 210]] } })
           return
         }
@@ -129,13 +160,15 @@ function fakeOcs(options: FakeOptions = {}): FakeOcs {
 }
 
 /** 仿 OpenCADStudio 出图的 A4 版式 SVG：白底 + 每个角色图层的 data-layer 分组。 */
-function pageSvg(layers: readonly string[]): string {
+function pageSvg(layers: readonly string[], extraSvg = '', dashed = false): string {
+  const dash = dashed ? ' stroke-dasharray="1 1"' : ''
   const groups = layers.map((layer, index) =>
-    `<g data-layer="${layer}"><path d="M ${String(30 + index * 10)} 30 L ${String(70 + index * 10)} 30" fill="none" stroke="#000000" stroke-width="0.5"/></g>`)
+    `<g data-layer="${layer}"><path d="M ${String(30 + index * 10)} 30 L ${String(70 + index * 10)} 30" fill="none" stroke="#000000" stroke-width="0.5"${dash}/></g>`)
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210">',
     '<rect x="0" y="0" width="297" height="210" fill="#ffffff"/>',
     ...groups,
+    extraSvg,
     '</svg>',
   ].join('')
 }
@@ -151,9 +184,10 @@ function requestedLayers(requests: readonly Record<string, unknown>[]): string[]
 }
 
 /** 由 entities_create 请求回应生成的分层出图替身：出图 SVG 包含本次请求里的全部图层。 */
-function echoLayersOcs(): FakeOcs {
+function echoLayersOcs(options: FakeOptions = {}): FakeOcs {
   let layers: string[] = []
   const base = fakeOcs({
+    ...options,
     layersFor: () => layers,
   })
   const origSpawn = base.spawner.spawn.bind(base.spawner)
@@ -234,7 +268,7 @@ async function runDraft(ctx: Context, argumentsValue: Record<string, unknown>, c
 }
 
 /** 工装：建临时案卷目录与带 OCS 端口的上下文。 */
-async function setup(options: { fake?: FakeOcs; noOcs?: boolean } = {}): Promise<{
+async function setup(options: { fake?: FakeOcs; noOcs?: boolean; deps?: Partial<DraftPatentFigureDeps> } = {}): Promise<{
   root: string
   caseDir: string
   fake: FakeOcs
@@ -248,8 +282,40 @@ async function setup(options: { fake?: FakeOcs; noOcs?: boolean } = {}): Promise
   const ocs: DraftOcsPort | undefined = options.noOcs === true
     ? undefined
     : { subprocess: fake.spawner, executable: EXECUTABLE, renderTimeoutMs: 5000 }
-  const ctx = await ctxWith({ cwd: root, workRoot: root, exportFigure: stubExport(), ...(ocs === undefined ? {} : { ocs }) })
+  const ctx = await ctxWith({
+    cwd: root,
+    workRoot: root,
+    exportFigure: stubExport(),
+    ...(ocs === undefined ? {} : { ocs }),
+    ...options.deps,
+  })
   return { root, caseDir, fake, ctx, cleanup: () => { rmSync(root, { recursive: true, force: true }) } }
+}
+
+function ocsRenderer(): DraftRendererEntry {
+  const entry = DRAFT_RENDERERS.find(item => item.id === 'ocs-drawing')
+  if (entry === undefined) throw new Error('missing ocs renderer')
+  return entry
+}
+
+function ocsRequest(overrides: Partial<DraftRenderRequest> = {}): DraftRenderRequest {
+  return {
+    typeId: 'mechanical.section',
+    input: { entities: [{ type: 'line', role: 'ink', from: [0, 0], to: [10, 0] }] },
+    caseDir: '/tmp',
+    outputs: { svgPath: '/tmp/fig.svg', dxfPath: '/tmp/fig.dxf' },
+    captionFontMm: 3.5,
+    ...overrides,
+  }
+}
+
+async function renderErrorOf(entry: DraftRendererEntry, request: DraftRenderRequest): Promise<unknown> {
+  try {
+    await entry.render(request)
+  } catch (error) {
+    return error
+  }
+  throw new Error('expected rejection')
 }
 
 const SECTION_ENTITIES = [
@@ -479,6 +545,143 @@ describe('draft_patent_figure with Open CAD Studio drawing', () => {
       expect(await readFigureDraftFile(failing.caseDir, 1)).toBeUndefined()
     } finally {
       failing.cleanup()
+    }
+  })
+
+  it('rejects non-string or blank base_drawing_path values', async () => {
+    const { ctx, cleanup } = await setup()
+    try {
+      for (const base of [42, '   ']) {
+        const result = await runDraft(ctx, {
+          case_id: 'case-1',
+          figure_number: 1,
+          type_id: 'mechanical.section',
+          figure_input: {
+            base_drawing_path: base,
+            entities: [{ type: 'line', role: 'ink', from: [0, 0], to: [10, 0] }],
+          },
+        })
+        expect(result.isError).toBe(true)
+        expect(text(result)).toContain('base_drawing_path 必须是非空路径字符串')
+      }
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('reports DXF fallback warnings when a customer DWG base must be exported first', async () => {
+    const { caseDir, ctx, cleanup } = await setup({ fake: echoLayersOcs({ openDwgFailsOnce: true }) })
+    try {
+      writeFileSync(join(caseDir, 'base.dwg'), 'DWG')
+      const result = await runDraft(ctx, {
+        case_id: 'case-1',
+        figure_number: 1,
+        type_id: 'mechanical.section',
+        figure_input: {
+          base_drawing_path: 'base.dwg',
+          entities: [{ type: 'line', role: 'ink', from: [0, 0], to: [10, 0] }],
+        },
+      })
+      if (result.isError === true) throw new Error(text(result))
+      expect(result.value?.warnings).toContain('客户底图经 --export 临时 DXF 回退打开')
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('renders drafts whose strokes are excluded from width measurement', async () => {
+    const { ctx, cleanup } = await setup({ fake: echoLayersOcs({ dashedStrokes: true }) })
+    try {
+      const result = await runDraft(ctx, {
+        case_id: 'case-1',
+        figure_number: 1,
+        type_id: 'mechanical.section',
+        figure_input: { entities: SECTION_ENTITIES },
+      })
+      if (result.isError === true) throw new Error(text(result))
+      expect(result.value?.revision).toBe(1)
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('reports unmeasured facts as notAssessed info findings', async () => {
+    const manyOutlines = Array.from({ length: 201 }, (_, index) =>
+      `<path d="M ${String(20 + index * 0.1)} 20 L 25 20 L 25 25 Z" fill="none" stroke="#000000" stroke-width="0.5"/>`).join('')
+    const { ctx, cleanup } = await setup({ fake: echoLayersOcs({ extraSvg: manyOutlines }) })
+    try {
+      const result = await runDraft(ctx, {
+        case_id: 'case-1',
+        figure_number: 1,
+        type_id: 'mechanical.section',
+        figure_input: { entities: SECTION_ENTITIES },
+      })
+      if (result.isError === true) throw new Error(text(result))
+      const notMeasured = result.value?.findings.find(finding => finding.check === 'not-measured')
+      expect(notMeasured).toMatchObject({ severity: 'info', notAssessed: true })
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('renders directly through the OCS renderer with a minimal port and classifies renderer failures', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-draft-ocs-direct-'))
+    try {
+      const entry = ocsRenderer()
+      const product = await entry.render(ocsRequest({
+        ocs: { subprocess: echoLayersOcs().spawner },
+        caseDir: dir,
+        outputs: { svgPath: join(dir, 'fig.svg'), dxfPath: join(dir, 'fig.dxf') },
+      }))
+      expect(product.kind).toBe('page')
+
+      const unregistered = await renderErrorOf(entry, ocsRequest({ typeId: 'software.sequence' }))
+      expect(unregistered).toBeInstanceOf(DraftRenderError)
+      expect((unregistered as DraftRenderError).message).toContain('尚未登记 OCS 绘制规则')
+
+      const throwingEntity: OcsDrawingEntity = Object.defineProperty({ type: 'line', role: 'ink' }, 'role', {
+        get() {
+          throw new Error('entity boom')
+        },
+      }) as OcsDrawingEntity
+      const boom = await renderErrorOf(entry, ocsRequest({ input: { entities: [throwingEntity] } }))
+      expect(boom).toBeInstanceOf(Error)
+      expect((boom as Error).message).toBe('entity boom')
+
+      let typeReads = 0
+      const fragile: OcsDrawingEntity = {
+        role: 'ink',
+        get type(): string {
+          typeReads += 1
+          return typeReads >= 2 ? 'spline' : 'line'
+        },
+        from: [0, 0],
+        to: [10, 0],
+      } as OcsDrawingEntity
+      const fragileOutcome = await renderErrorOf(entry, ocsRequest({
+        input: { entities: [fragile] },
+        ocs: { subprocess: echoLayersOcs().spawner },
+      }))
+      expect(fragileOutcome).toBeInstanceOf(DraftRenderError)
+      expect((fragileOutcome as DraftRenderError).code).toBe('invalid-input')
+      expect((fragileOutcome as DraftRenderError).message).toContain('不是受支持的图元类型')
+
+      const controller = new AbortController()
+      controller.abort()
+      const aborted = await renderErrorOf(entry, ocsRequest({
+        ocs: {
+          subprocess: {
+            spawn() {
+              throw new Error('must not spawn')
+            },
+          },
+        },
+        signal: controller.signal,
+      }))
+      expect(aborted).toBeInstanceOf(DraftRenderError)
+      expect((aborted as DraftRenderError).code).toBe('aborted')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

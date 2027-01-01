@@ -1,0 +1,78 @@
+# Replay patch shared by the patent-team scenario composition. The model
+# script comes from the scenario's committed session JSONL (captain) and child
+# JSONL (member); the captain's turns are replaced by replay.override.json.
+#
+# The composition's own record patch is applied after this profile's replay
+# variant, so every row it changes has to be restated here.
+
+# Replay patch shared by the ordinary headless snapshot composition. The model
+# script comes from the scenario's committed session JSONL.
+
+- id: llm-deepseek
+  name: '@deepseek-ai/dsh-llm-deepseek-api-key'
+  disabled: true
+
+- id: plugin-package-inventory-deepseek
+  disabled: true
+
+- id: session-title-llm
+  disabled: true
+
+- id: session-persistence-jsonl
+  name: '@deepseek-ai/dsh-session-persistence-jsonl'
+  config:
+    root: !!js dshHomePath('sessions')
+    compression: none
+
+- id: sandbox
+  name: '@deepseek-ai/dsh-sandbox-local'
+  config:
+    runnerCommand:
+      - bash
+      - -c
+      - while [ "$1" != "--" ]; do shift; done; shift; exec "$@"
+      - passthrough-runner
+    runnerFailureSignatures:
+      - 'passthrough-runner: profile rejected'
+
+- insert:
+    - id: llm-replay
+      name: '@deepseek-ai/dsh-llm-replay'
+      config:
+        providers:
+          - id: deepseek-official
+            name: DeepSeek
+            models:
+              - id: deepseek-v4-flash
+              - id: deepseek-v4-pro
+          - id: deepseek-messages
+            name: DeepSeek Messages
+            models:
+              - id: deepseek-v4-flash
+              - id: deepseek-v4-pro
+
+# Composition owner for the patent-team scenarios. The patent-teams plugin
+# mounts with plugin defaults (no approval gates — the create-rejected
+# scenario overrides them in its own runtime patch). The suite's native-call
+# patch is reverted after it applies: these scenarios drive the team tools
+# through the PTC program surface (`run_code`), which lets a member chain its
+# claim result into its updates inside one program instead of echoing the
+# generated attempt id in model-visible arguments.
+- id: agent-instructions
+  disabled: true
+
+- id: tool-registry-ptc
+  disabled: false
+
+- id: tool-registry-native
+  disabled: true
+
+- insert:
+    - id: patent-team-state-fixture
+      name: './patent-team-state-fixture.mjs'
+
+    - id: patent-teams
+      name: '@deepseek-ai/dsh-patent-teams'
+      config:
+        qualityGate: false
+        stateDir: /tmp/dsh-patent-team-snapshot-state

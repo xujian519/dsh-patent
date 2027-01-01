@@ -45,6 +45,20 @@ export function textReport(lines: readonly string[], sections: readonly string[]
 }
 
 /**
+ * Escape line-breaking characters so a dynamic value stays inside its own rendered line.
+ * @param value - dynamic text from tool input, upstream response, or stored metadata.
+ * @returns text with CR, LF, NEL, U+2028, and U+2029 replaced by visible escapes.
+ */
+export function singleLine(value: string): string {
+  return value
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\u0085/g, '\\u0085')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+}
+
+/**
  * Render a warning list as a Markdown section.
  * @param warnings - model-visible warnings.
  * @param heading - heading text used when the list is non-empty.

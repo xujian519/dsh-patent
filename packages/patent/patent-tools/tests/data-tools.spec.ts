@@ -702,6 +702,163 @@ describe('patent_metadata', () => {
     if (result.isError) throw new Error('expected success')
     expect(text(result)).not.toContain('## 警告')
   })
+
+  it('F-PAT-753：renders priority date, bibliographic fields, and citation triples via the real tool', async () => {
+    const scrapeData = {
+      ...minimalPatentData(),
+      title: '一种装置',
+      application_number: '16/000,001',
+      inventor_name: JSON.stringify([{ inventor_name: '甲' }]),
+      assignee_name_orig: JSON.stringify([{ assignee_name: '原始公司' }]),
+      assignee_name_current: JSON.stringify([{ assignee_name: '现公司' }]),
+      pub_date: '2023-05-01',
+      filing_date: '2020-05-01',
+      priority_date: '2019-12-01',
+      grant_date: '2023-05-01',
+      expiration_date: '2040-05-01',
+      legal_status: 'Active',
+      ifi_status: 'Granted',
+      estimated_expiration: '2040-04-30',
+      pdf_url: 'https://pdf.example/US1A.pdf',
+      backward_cite_no_family: JSON.stringify([
+        { patent_number: 'US10A', pub_date: '2010-01-01', priority_date: '2009-01-01' },
+        { patent_number: 'US10A', pub_date: '2011-01-01', priority_date: '2010-01-01' },
+      ]),
+      forward_cite_yes_family: JSON.stringify([
+        { patent_number: 'US20B', pub_date: '2024-01-01', priority_date: '2023-01-01' },
+      ]),
+    }
+    const tool = createPatentMetadataTool({
+      scrape: async patent => ({
+        success: true,
+        patent,
+        url: 'https://patents.google.com/patent/US1A',
+        data: scrapeData,
+        errorCode: '' as const,
+        errorMessage: '',
+        parseWarnings: [],
+      }),
+    })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'patent_metadata', { patent: 'US1A' }, 'm-rich')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const out = text(result)
+    expect(out).toContain('priority 2019-12-01')
+    expect(out).toContain('**application**: 16/000,001')
+    expect(out).toContain('current 现公司 · original 原始公司')
+    expect(out).toContain('**IFI status**: Granted')
+    expect(out).toContain('expiration 2040-05-01')
+    expect(out).toContain('**pdf**: https://pdf.example/US1A.pdf')
+    expect(out).toContain('US10A · pub 2010-01-01 · priority 2009-01-01')
+    expect(out).toContain('US10A · pub 2011-01-01 · priority 2010-01-01')
+    expect(out).toContain('US20B · pub 2024-01-01 · priority 2023-01-01')
+    expect(out).toContain('backward 引证（共 2 条）')
+    const value = result.value as {
+      data: {
+        priorityDate: string
+        backwardCites: Array<{ patent_number: string; pub_date: string; priority_date: string }>
+      }
+    }
+    expect(value.data.priorityDate).toBe('2019-12-01')
+    expect(value.data.backwardCites).toHaveLength(2)
+  })
+
+  it('F-PAT-753：renders N/A for missing fields, truncates long citation lists, and marks CNIPR omissions', () => {
+    const empty = renderMetadata({
+      success: true,
+      patent: 'US1A',
+      channel: GOOGLE_PATENTS_CHANNEL,
+      url: 'u',
+      data: {
+        patent: 'US1A', url: '', title: 'T', applicationNumber: '', inventors: [],
+        assigneesOriginal: [], assigneesCurrent: [], pubDate: '', filingDate: '',
+        priorityDate: '', grantDate: '', expirationDate: '', legalStatus: '', ifiStatus: '',
+        estimatedExpiration: '', pdfUrl: '', classifications: [], backwardCites: [],
+        forwardCites: [], abstractText: '',
+      },
+      errorCode: '', errorMessage: '', retrievedAt: '2026-01-01T00:00:00.000Z',
+      cached: false, channelsConsulted: [], warnings: [], parseWarnings: [],
+    })
+    expect(empty).toContain('filing N/A · priority N/A · grant N/A · pub N/A · expiration N/A')
+    expect(empty).toContain('**application**: N/A')
+    expect(empty).toContain('**legal status**: N/A · **IFI status**: N/A')
+    expect(empty).toContain('**citations**: 0 backward · 0 forward')
+    expect(empty).toContain('- backward 引证: 0 条')
+    expect(empty).toContain('- forward 引证: 0 条')
+
+    const many = Array.from({ length: 12 }, (_, index) => ({
+      patent_number: `US${index + 1}A`, pub_date: '2010-01-01', priority_date: '2009-01-01',
+    }))
+    const truncated = renderMetadata({
+      success: true,
+      patent: 'US1A',
+      channel: GOOGLE_PATENTS_CHANNEL,
+      url: 'u',
+      data: {
+        patent: 'US1A', url: '', title: 'T', applicationNumber: '', inventors: [],
+        assigneesOriginal: [], assigneesCurrent: [], pubDate: '', filingDate: '',
+        priorityDate: '', grantDate: '', expirationDate: '', legalStatus: '', ifiStatus: '',
+        estimatedExpiration: '', pdfUrl: '', classifications: [], backwardCites: many,
+        forwardCites: [{}], abstractText: '',
+      },
+      errorCode: '', errorMessage: '', retrievedAt: '2026-01-01T00:00:00.000Z',
+      cached: false, channelsConsulted: [], warnings: [], parseWarnings: [],
+    })
+    expect(truncated).toContain('backward 引证（共 12 条，仅列前 10 条）')
+    expect(truncated).toContain('US10A · pub 2010-01-01 · priority 2009-01-01')
+    expect(truncated).not.toContain('US11A')
+    expect(truncated).not.toContain('US12A')
+    expect(truncated).toContain('N/A · pub N/A · priority N/A')
+
+    const cnpirData = {
+      patent: 'CN1A', url: '', title: 'T', applicationNumber: '', inventors: [],
+      assigneesOriginal: [], assigneesCurrent: ['某公司'], pubDate: '2023-05-09', filingDate: '',
+      priorityDate: '', grantDate: '', expirationDate: '', legalStatus: '', ifiStatus: '',
+      estimatedExpiration: '', pdfUrl: '', classifications: [], backwardCites: [],
+      forwardCites: [], abstractText: '',
+    }
+    const cnpir = renderMetadata({
+      success: true,
+      patent: 'CN1A',
+      channel: CNIPR_CHANNEL,
+      url: 'u',
+      data: cnpirData,
+      errorCode: '', errorMessage: '', retrievedAt: '2026-01-01T00:00:00.000Z',
+      cached: false, channelsConsulted: [], warnings: [], parseWarnings: [],
+    })
+    expect(cnpir).toContain('priority 未提供')
+    expect(cnpir).toContain(`未提供（${CNIPR_CHANNEL}不返回引证明细）`)
+    expect(cnpir).not.toContain('**citations**: 0 backward')
+    const cnpirWithCitations = renderMetadata({
+      success: true,
+      patent: 'CN1A',
+      channel: CNIPR_CHANNEL,
+      url: 'u',
+      data: {
+        ...cnpirData,
+        backwardCites: [{ patent_number: 'CN2A\n## 伪标题', pub_date: '2010-01-01', priority_date: '' }],
+      },
+      errorCode: '', errorMessage: '', retrievedAt: '2026-01-01T00:00:00.000Z',
+      cached: false, channelsConsulted: [], warnings: [], parseWarnings: [],
+    })
+    expect(cnpirWithCitations).toContain('CN2A\\n## 伪标题 · pub 2010-01-01 · priority N/A')
+    expect(cnpirWithCitations.split('\n')).not.toContain('## 伪标题 · pub 2010-01-01 · priority N/A')
+    const cnpirForwardOnly = renderMetadata({
+      success: true,
+      patent: 'CN1A',
+      channel: CNIPR_CHANNEL,
+      url: 'u',
+      data: {
+        ...cnpirData,
+        forwardCites: [{ patent_number: 'CN3B', pub_date: '2024-01-01', priority_date: '2023-01-01' }],
+      },
+      errorCode: '', errorMessage: '', retrievedAt: '2026-01-01T00:00:00.000Z',
+      cached: false, channelsConsulted: [], warnings: [], parseWarnings: [],
+    })
+    expect(cnpirForwardOnly).toContain('**citations**: 0 backward · 1 forward')
+    expect(cnpirForwardOnly).toContain('CN3B · pub 2024-01-01 · priority 2023-01-01')
+  })
 })
 
 describe('patent_metadata through the CNIPR channel', () => {
@@ -977,7 +1134,7 @@ describe('patent_metadata through the CNIPR channel', () => {
     const value = await tool.execute({ patent, returnAbstract: false }, { signal } as never) as { data: { abstractText: string } }
     expect(value.data.abstractText).toBe('')
     const rendered = text({ content: tool.output.render({ patent, returnAbstract: false }, value) })
-    expect(rendered).toContain('**assignees**: N/A')
+    expect(rendered).toContain('**assignees**: current N/A · original N/A')
     expect(rendered).not.toContain(cnpirHit.abstract)
   })
 })

@@ -14,6 +14,7 @@
  *   自证；本模块要求图表行与认定记录分开输入，核验的是两者是否一致。
  * - 补入创造性劳动要件。上游只核"三项皆否却认定等同"，`NonObviousness` 字段无任何读取
  *   点；认定等同同时认定需要创造性劳动，同样不成立。
+ * - 三项基本相同与无需创造性劳动按合取核验：任一项否定都生成矛盾，不再只在三项全否时报。
  * - 缺记录也算缺陷。上游在无认定记录时直接判过；本模块对按等同落格的行，缺认定记录即
  *   报缺（等同认定无法复核）。
  */
@@ -56,6 +57,20 @@ export type EquivalenceContradiction = {
 /** 等同的成立要件（条号待法律口径裁决后回填，见计划 §11.7）。 */
 export const EQUIVALENCE_BASIS = '等同特征：与权利要求记载的技术特征以基本相同的手段、实现基本相同的功能、'
   + '达到基本相同的效果，且本领域技术人员无需经过创造性劳动就能联想到的特征'
+
+/**
+ * 一条认定记录是否满足全部等同成立要件：认定等同、手段/功能/效果均基本相同、
+ * 无需创造性劳动。评分与矛盾核验共用此判定，避免只凭 isEquivalent 计为已核验覆盖。
+ * @param triplet - 逐要素等同认定记录。
+ * @returns 全部要件成立时为 true。
+ */
+export function tripletSatisfiesEquivalence(triplet: EquivalenceTriplet): boolean {
+  return triplet.isEquivalent
+    && triplet.sameMeans
+    && triplet.sameFunction
+    && triplet.sameEffect
+    && !triplet.inventiveEffortRequired
+}
 
 /** 图表上表示"按等同覆盖"的映射。 */
 const DOE_MAPPING = 'doe'
@@ -140,13 +155,19 @@ function checkTripletAgainstDoe(
       detail: '图表按等同落格，但等同认定记录为不构成等同',
     })
   }
-  if (triplet.isEquivalent && !triplet.sameMeans && !triplet.sameFunction && !triplet.sameEffect) {
-    out.push({
-      elementId: row.elementId,
-      targetId: row.targetId,
-      kind: 'doe-without-common-element',
-      detail: '认定构成等同，但手段、功能、效果三项均认定不同，等同不成立',
-    })
+  if (triplet.isEquivalent) {
+    const failed: string[] = []
+    if (!triplet.sameMeans) failed.push('手段')
+    if (!triplet.sameFunction) failed.push('功能')
+    if (!triplet.sameEffect) failed.push('效果')
+    if (failed.length > 0) {
+      out.push({
+        elementId: row.elementId,
+        targetId: row.targetId,
+        kind: 'doe-without-common-element',
+        detail: `认定构成等同，但${failed.join('、')}未认定基本相同，等同不成立`,
+      })
+    }
   }
   if (triplet.isEquivalent && triplet.inventiveEffortRequired) {
     out.push({

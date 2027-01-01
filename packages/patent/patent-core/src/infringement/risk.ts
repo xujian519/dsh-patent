@@ -24,7 +24,7 @@
 
 import type { AllElementsCoverage } from './all-elements.ts'
 import type { EquivalenceContradiction, EquivalenceTriplet } from './equivalence.ts'
-import { firstTripletsByKey } from './equivalence.ts'
+import { firstTripletsByKey, tripletSatisfiesEquivalence } from './equivalence.ts'
 
 /** 评分维度。 */
 export type InfringementDimension =
@@ -193,7 +193,7 @@ function verifiedEquivalentElements(input: InfringementScoreInput): string[] {
       !denied.has(elementId)
       && effective.some(
         triplet =>
-          triplet.isEquivalent
+          tripletSatisfiesEquivalence(triplet)
           && triplet.elementId === elementId
           && triplet.targetId === input.coverage.targetId,
       ),

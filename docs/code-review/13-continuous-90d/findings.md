@@ -4130,6 +4130,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-pat-evidence`（PR #1356）；新增 `normalizeCaseType` 与 `CaseType` 闭集归一（NFKC、trim、大小写与中英文别名）；未知或空白案件类型不再回退普通标准，`assessBurdenOfProof` 返回 `unknown` 并让 `case_type_identified` 判失败，`evaluate_evidence` 以 `invalid_tool_input` 拒绝；同步更新 README 与 `patent-evaluate-evidence-case-type-and-render` 升级指南。
+
 ## F-PAT-415 evaluate_evidence 把空串和纯空白 claimRefs 当作已绑定结论，相关性升到 high 并消除未绑定告警
 
 - 位置：`packages/patent/patent-core/src/evidence/judgment.ts` 的 `evaluateRelevance` 以 `(span.claimRefs?.length ?? 0) > 0` 加分；`packages/patent/patent-core/src/evidence/engine.ts` 的 judge 又以 `(span.claimRefs?.length ?? 0) === 0` 决定是否报 relevance issue；`evaluate_evidence` 工具对 `claimRefs` 只检查字符串数组。
@@ -4168,6 +4170,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-evidence`（PR #1356）；等同成立改为合取判定：`tripletSatisfiesEquivalence` 要求手段/功能/效果均基本相同且无需创造性劳动；任一基本要件失败都生成点名失败要件的 `doe-without-common-element` 矛盾，`scoreInfringement` 复用同一判定，部分满足的认定不再计入覆盖；同步更新 README 与 `patent-equivalence-conjunction` 升级指南。
 
 ## F-PAT-418 evaluatePublicIntent 漏认 IPv6 本机/私网地址、末尾带点 localhost 与多类非公网 IPv4，受限来源被降为 unknown
 
@@ -5293,6 +5297,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-pat-evidence`（PR #1356）；`groundedness` 严格校验输入特征（非空去重、归一抽取元数据后缀）与模型评分：`scores` 必须为非空数组，逐项为含非空 `feature` 与 0–1 有限 `score` 的对象，恰好覆盖每个特征一次；缺项、重复、未知、非对象、越界、非数字与畸形 JSON 均返回可重试降级，不再误报全部特征依据充分；同步更新 README 与 `patent-groundedness-strict-scores` 升级指南。
+
 ## F-PAT-503 GroundednessHandler 将特征列表明文拼入指令区且绕过 prompt_char_limit，可注入打分指令并放大提示词
 
 - 位置：`packages/patent/patent-core/src/atoms/handlers/builtin/reason.ts` 的 `GroundednessHandler.execute`：`featureLines = features.map((f, i) => `[${i + 1}] ${String(f)}`).join('\n')` 被直接插在 `【待评估特征】` 之后，没有经过 `dataBlock`；`prompt_char_limit` 只截断 `source`，对 features 数量/长度无上限，且非字符串元素被 `String(f)` 强转而不是拒绝。
@@ -5305,6 +5311,8 @@
 - 预估工作量：XS–S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-evidence`（PR #1356）；`groundedness` 将原文与特征列表分别放入 JSON `dataBlock` 隔离区并在指令区声明只按数据块评分；原文与特征序列化预算共享 `prompt_char_limit`，截断时写入 `groundedness_truncated: true` 与已评估特征数反馈，防止提示注入与无限膨胀；同步更新 README 与 `patent-groundedness-strict-scores` 升级指南。
 
 ## F-PAT-504 findMalformedKey 的数组分支只验 Array.isArray，非字符串元素被 ProblemCheckHandler 静默丢弃后仍返回通过
 
@@ -7934,6 +7942,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-evidence`（PR #1356）；`evaluate_evidence` 的模型可见渲染新增使用公开四要件逐项满足/分数/说明、缺失要件补证清单、日期认定（认定日期、是否现有技术、基准日、来源、方法、可靠性）、举证难度与证据链完整性，同时保留三性总览与问题列表；同步更新 README 与 `patent-evaluate-evidence-case-type-and-render` 升级指南。
 
 ## F-PAT-680 assessProofStandard 忽略 public_use 四要件缺失，关键要件未满足的证据仍可达到优势证据与高度盖然性
 
@@ -11047,6 +11057,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施于分支 `fix/review-90d-p2-pat-evidence`（PR #1356）；`patent_pdf_download` 渲染为成功/续传条目按存在字段显示 `取数：<ISO>`，为失败条目显示精确 `networkErrorCode` 与 `retryAfterMs`，保留可读错误文案；输出目录、留证路径、条目与告警动态值统一单行转义；同步更新 README 与 `patent-evidence-renderers-pdf-metadata` 升级指南。
+
 ## F-PAT-753 patent_metadata 模型可见 renderer 只给引证数量并省略优先权日等关键字段，现有技术引证明细不可见
 
 - 位置：`packages/patent/patent-tools/src/tool/patent-metadata.ts` 的 `metadataBodyLines`（`:293-315`）只把 `backwardCites/forwardCites` 的 `length` 拼成 `**citations**: N backward · M forward`，不输出每条 `Citation` 的 `patent_number`、`priority_date`、`pub_date`；`dates` 也只写 filing/grant/pub，没有结构化 `StructuredPatentData.priorityDate`。同函数还省略 `applicationNumber`、`assigneesOriginal`、`expirationDate`、`ifiStatus`。数据侧 `mapper.ts` 已解析并保留完整前后向引证数组；工具说明 `:253` 宣称返回 citations，且将本工具定位为 due diligence/prior-art detail lookup。
@@ -11059,6 +11071,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施于分支 `fix/review-90d-p2-pat-evidence`（PR #1356）；`patent_metadata` 渲染优先权日、申请号、原始/当前受让人、IFI 状态、届满日以及前后向引证三元组（每向最多 10 条并显式标注总数与截断）；缺失字段显示 `N/A`，CNIPR 缺失引证显示未提供，动态值单行转义；同步更新 README 与 `patent-evidence-renderers-pdf-metadata` 升级指南。
 
 ## F-PAT-754 AsyncResultCache 不校验 ttlMs，负数/NaN 静默禁用缓存，Infinity/超大值永久返回旧值
 

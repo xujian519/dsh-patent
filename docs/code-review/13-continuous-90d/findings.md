@@ -406,7 +406,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR 待开）；`DocumentAnalysis` 新增必填 `referenceIssues`（`reversed-range`/`range-too-wide`/`unresolved-reference`，携带 `claimNumber`、源 `offset`、`raw`、已解析 `references` 与说明），从属语言与引用解析分开判定使畸形/过宽/自引用/在后/缺失引用仍为 `dependent`，倒序与超宽范围保留端点引用；`analyzeDocument` 随确切修订返回该字段。
+- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR #1357）；`DocumentAnalysis` 新增必填 `referenceIssues`（`reversed-range`/`range-too-wide`/`unresolved-reference`，携带 `claimNumber`、源 `offset`、`raw`、已解析 `references` 与说明），从属语言与引用解析分开判定使畸形/过宽/自引用/在后/缺失引用仍为 `dependent`，倒序与超宽范围保留端点引用；`analyzeDocument` 随确切修订返回该字段。
 
 ## F-PAT-168 采纳重命名候选会清除仍有未提交正文修改的恢复稿
 
@@ -4014,7 +4014,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR 待开）；`detectIndependentClaims` 复用共享 `parseClaimDocument` 与引用解析器，`2.1`/`1）` 不再开新权项，`中任意一项`/`中任何一项`/`之一`/全角数字与裸引用均判从属；标题编号按十进制校验正安全整数并限制在 10000 以内，答复计划对拍测试覆盖真实修改动作。
+- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR #1357）；`detectIndependentClaims` 复用共享 `parseClaimDocument` 与引用解析器，`2.1`/`1）` 不再开新权项，`中任意一项`/`中任何一项`/`之一`/全角数字与裸引用均判从属；标题编号按十进制校验正安全整数并限制在 10000 以内，答复计划对拍测试覆盖真实修改动作。
 
 ## F-PAT-406 claim_lint 的特征部分只按全角逗号切分，ASCII 逗号的同一权项把前序“用于”误报为功能性限定
 
@@ -4068,7 +4068,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR 待开）；`ClaimDiffReport` 新增 `comparable`（每侧为空或解析出权项时为 true），任一非空侧无法解析时 `comparable: false` 且 `changed: true`；`formatClaimDiffReport` 输出无法比较说明，绝不再写两版权项文本一致或本次未修改，`response_diff` 输出 schema 同步新增 `comparable`，双方空文本维持 `comparable: true` 与中性空说明。
+- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR #1357）；`ClaimDiffReport` 新增 `comparable`（每侧为空或解析出权项时为 true），任一非空侧无法解析时 `comparable: false` 且 `changed: true`；`formatClaimDiffReport` 输出无法比较说明，绝不再写两版权项文本一致或本次未修改，`response_diff` 输出 schema 同步新增 `comparable`，双方空文本维持 `comparable: true` 与中性空说明。
 
 ## F-PAT-410 claim-chart pin-cite 接受倒序段号范围，存在的有效范围也只验两端不核区间中段
 
@@ -4957,7 +4957,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR 待开）；`claim-inputs` 删除自建的 `CLAIM_MARKER`/`CLAIM_PREAMBLE`/`DEPENDENT_PREFIX`，切分与独立/从属身份复用 `parseClaimDocument`，特征部分复用共享 `CHARACTERIZING_MARKER_RE`（覆盖 `其特征在于`/`其特征是`）；`根据前述权利要求中任一项` 等概括引用独立成从属项并各自生成覆盖条目，无编号文本仍回退权项 1，与 `parseClaimDocument`/`deriveClaimRefs` 及 `SpecCheckHandler` 派生对拍。
+- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR #1357）；`claim-inputs` 删除自建的 `CLAIM_MARKER`/`CLAIM_PREAMBLE`/`DEPENDENT_PREFIX`，切分与独立/从属身份复用 `parseClaimDocument`，特征部分复用共享 `CHARACTERIZING_MARKER_RE`（覆盖 `其特征在于`/`其特征是`）；`根据前述权利要求中任一项` 等概括引用独立成从属项并各自生成覆盖条目，无编号文本仍回退权项 1，与 `parseClaimDocument`/`deriveClaimRefs` 及 `SpecCheckHandler` 派生对拍。
 
 ## F-PAT-477 receiptFromToolExecution 把内置文件写入工具 apply_patch 记为 write:false，证据收据读写分类失真
 
@@ -5266,7 +5266,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR 待开）；`validateElements` 对照原文权项集合，任一已编号权项缺少要素即报 `权利要求 X 缺少要素` 并在 `ClaimChartHandler` 打回重做；`ClaimChart.claimNos` 并入 `claims` 权项号，覆盖判定与区别特征对 `claims` 中未拆要素的权项输出 `unassessed: true` 与显式 `未评估` 渲染，协议类型、JSON schema 与读取器同步接受该字段。
+- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR #1357）；`validateElements` 对照原文权项集合，任一已编号权项缺少要素即报 `权利要求 X 缺少要素` 并在 `ClaimChartHandler` 打回重做；`ClaimChart.claimNos` 并入 `claims` 权项号，覆盖判定与区别特征对 `claims` 中未拆要素的权项输出 `unassessed: true` 与显式 `未评估` 渲染，协议类型、JSON schema 与读取器同步接受该字段。
 
 ## F-PAT-500 无行首编号的单条权利要求回退全文校验时接受 0/9 等虚构 claimNo
 
@@ -5519,7 +5519,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR 待开）；`extractClaimRelations` 遮罩部件名称后在关系动词前识别否定并跳过正向绑定，覆盖 `不/未/不得/不能/无法`、副词与连接词形式（`不直接电连接`、`不与……连接`），双重否定保持正向且 `不锈钢`/`无缝管`/`无线模块` 等名称不误判；附图标记抽取同步剥离更多否定前缀，`deriveClaimBindings`/`computeCaseChecks` 测试确认否定限定不要求正向连边。
+- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR #1357）；`extractClaimRelations` 遮罩部件名称后在关系动词前识别否定并跳过正向绑定，覆盖 `不/未/不得/不能/无法`、副词与连接词形式（`不直接电连接`、`不与……连接`），双重否定保持正向且 `不锈钢`/`无缝管`/`无线模块` 等名称不误判；附图标记抽取同步剥离更多否定前缀，`deriveClaimBindings`/`computeCaseChecks` 测试确认否定限定不要求正向连边。
 
 ## F-PAT-519 pdirFigureSource 以整案组件/关系统计 CAD 证据，另一幅图的 CAD 来源可把本图提升为 cad-model 并通过结构表达门禁
 
@@ -8328,7 +8328,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR 待开）；`claimsOf` 改用共享 `matchClaimHeading`/`parseClaimHeadingNumber`，`2.1`、`2.2`、`2.1.1` 与全角 `２．１` 子项留在父权项正文与 `end` 内，不再截断父项或误报重复号；共享 `parseClaimDocument` 同步支持全角标题与 10000 标题上限。
+- 修复：已实施于分支 `fix/review-90d-p2-pat-claim-parsing`（PR #1357）；`claimsOf` 改用共享 `matchClaimHeading`/`parseClaimHeadingNumber`，`2.1`、`2.2`、`2.1.1` 与全角 `２．１` 子项留在父权项正文与 `end` 内，不再截断父项或误报重复号；共享 `parseClaimDocument` 同步支持全角标题与 10000 标题上限。
 
 ## F-PAT-708 patent_fees 超出补缴窗口的滞纳金没有应付金额却标记为“已核验”
 

@@ -471,7 +471,7 @@ describe('patent_teams_wait', () => {
     const signal = new AbortController().signal
     const agent = makeAgent()
     const result = await tools.get('patent_teams_wait')!.execute({} as never, { agent, signal })
-    expect(service.wait).toHaveBeenCalledWith(agent, 30_000, signal)
+    expect(service.wait).toHaveBeenCalledWith(agent, 30_000, signal, undefined)
     expect(result).toEqual({ timed_out: false })
     expect(tools.get('patent_teams_wait')!.output.render({}, result)[0]!.text)
       .toBe('Team change observed. Re-read patent_teams_status for the authoritative state.')
@@ -485,7 +485,25 @@ describe('patent_teams_wait', () => {
       { timeout_ms: 600_000 } as never,
       { agent: makeAgent(), signal: new AbortController().signal },
     )
-    expect(service.wait).toHaveBeenCalledWith(expect.anything(), 600_000, expect.anything())
+    expect(service.wait).toHaveBeenCalledWith(expect.anything(), 600_000, expect.anything(), undefined)
+  })
+
+  it('forwards the members-idle mode and renders its two outcomes', async () => {
+    const service = makeService()
+    const tools = register(new Context(), service)
+    await tools.get('patent_teams_wait')!.execute(
+      { timeout_ms: 600_000, until: 'members-idle' } as never,
+      { agent: makeAgent(), signal: new AbortController().signal },
+    )
+    expect(service.wait).toHaveBeenCalledWith(
+      expect.anything(), 600_000, expect.anything(), { until: 'members-idle' },
+    )
+    const tool = tools.get('patent_teams_wait')!
+    const [timedOut] = tool.output.render({ until: 'members-idle' }, { timed_out: true })
+    expect(timedOut!.text).toContain('Not every member went idle')
+    const [settled] = tool.output.render({ until: 'members-idle' }, { timed_out: false })
+    expect(settled!.text).toContain('Every member is between turns')
+    expect(tool.parameters).toHaveProperty('properties.until.enum')
   })
 
   it('explains a timeout as a decision point, not a reason to wait again', async () => {

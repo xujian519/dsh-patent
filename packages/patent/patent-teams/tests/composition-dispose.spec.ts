@@ -93,8 +93,13 @@ function makeSubagentsStub(children: Array<{ id: string }>, captainSessionId: st
     sendMessage: async () => 'msg',
   }
   return {
-    getProvider: () => undefined,
-    startActivation: async () => { throw new Error('unused') },
+    getProvider: () => ({
+      id: 'spawn',
+      label: 'spawn',
+      continuable: true,
+      capabilities: { persona: true, toolFilter: true },
+    }),
+    startActivation: async () => ({ childId: SessionId(`child-${Date.now()}`), messageId: 'msg-1' }),
     listDescendants: guardProbe.listDescendants,
     sendMessage: guardProbe.sendMessage,
     guardProbe,
@@ -194,6 +199,42 @@ describe('patent-teams composition', () => {
     // The guard restored the original implementations.
     expect(stub.listDescendants).toBe(guardProbe.listDescendants)
     expect(stub.sendMessage).toBe(guardProbe.sendMessage)
+  })
+
+  it('blocks a members-idle wait on the dispatched batch, then settles', async () => {
+    const cwd = await tmpWorkspace()
+    const captain = fakeCaptain('captain-idle-barrier', cwd)
+    const ctx = await mount({ stateDir: cwd, captain })
+    const teams = ctx.get('patentTeams') as PatentTeamsService
+    await teams.create(captain, 'alpha', 'lifecycle')
+    await teams.addMember(captain, { name: 'alice', role: 'researcher' }, new AbortController().signal)
+    await teams.createTask(captain, { subject: '初检', assignee: 'alice' })
+    // The assignment is open (pending + assigned) with the member's agent not
+    // even live: a level-only members-idle check would resolve here and miss
+    // the whole batch, so the wait must keep blocking on the task state.
+    const pending = teams.wait(captain, 60_000, new AbortController().signal, { until: 'members-idle' })
+    const raced = await Promise.race([
+      pending.then(value => ({ settled: true as const, value })),
+      new Promise<{ settled: false }>((resolve) => { setTimeout(() => resolve({ settled: false }), 250) }),
+    ])
+    expect(raced).toEqual({ settled: false })
+    // Settle the batch through the captain: the reassign handoff clears the
+    // member ownership, and the terminal task closes the barrier.
+    await teams.reassignTask(captain, { task_id: 't1', assignee: 'captain' }, new AbortController().signal)
+    await teams.claimTask(captain, { task_id: 't1' })
+    await teams.updateTask(captain, { task_id: 't1', status: 'in_progress' })
+    await teams.updateTask(captain, { task_id: 't1', status: 'completed', output: 'done' })
+    await expect(pending).resolves.toEqual({ timed_out: false })
+  })
+
+  it('rejects an unknown wait mode at the service boundary', async () => {
+    const cwd = await tmpWorkspace()
+    const captain = fakeCaptain('captain-wait-mode', cwd)
+    const ctx = await mount({ stateDir: cwd, captain })
+    const teams = ctx.get('patentTeams') as PatentTeamsService
+    await teams.create(captain, 'alpha', 'lifecycle')
+    await expect(teams.wait(captain, 60_000, new AbortController().signal, { until: 'soon' as never }))
+      .rejects.toThrow('until must be "change" or "members-idle"')
   })
 
   it('releases a live team wait when the plugin fiber disposes', async () => {

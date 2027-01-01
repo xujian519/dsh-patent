@@ -458,18 +458,61 @@ export class PatentTeamsService extends Service {
    * delivery, a roster change, or a member status edge. The captain leads by
    * waiting on work instead of polling for it. A wait observes announcements
    * only, so durable team state stays authoritative — re-read it after waking.
+   *
+   * With `until: 'members-idle'` the wait instead blocks until the dispatched
+   * work has settled: no member is mid-turn and no assigned task is still
+   * open (pending, claimed, or in progress), re-checking the fresh state on
+   * every change — the captain's "everything reported" barrier after
+   * dispatching a work batch.
    * @param agent - the calling captain.
    * @param timeoutMs - bounded wait from {@link TEAM_WAIT_MIN_MS} through {@link TEAM_WAIT_MAX_MS}.
    * @param signal - caller cancellation for this wait only.
-   * @returns whether the wait ended by timeout rather than by a change.
+   * @param options - `until` selects what the wait blocks on: the next change (default) or the dispatched batch settling.
+   * @returns whether the wait ended by timeout rather than by a change or by the batch settling.
    */
-  async wait(agent: Agent, timeoutMs: number, signal: AbortSignal): Promise<{ timed_out: boolean }> {
+  async wait(
+    agent: Agent,
+    timeoutMs: number,
+    signal: AbortSignal,
+    options?: { until?: 'change' | 'members-idle' },
+  ): Promise<{ timed_out: boolean }> {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < TEAM_WAIT_MIN_MS || timeoutMs > TEAM_WAIT_MAX_MS) {
       throw new Error(`patent_teams_wait: timeout_ms must be an integer from ${TEAM_WAIT_MIN_MS} through ${TEAM_WAIT_MAX_MS}`)
     }
-    const { team } = await captainTeam(agent, this.config.stateDir)
-    const { timedOut } = await this.activity.wait(team.id, timeoutMs, signal)
-    return { timed_out: timedOut }
+    const until = options?.until ?? 'change'
+    if (until !== 'change' && until !== 'members-idle') {
+      throw new Error(`patent_teams_wait: until must be "change" or "members-idle", got ${JSON.stringify(until)}`)
+    }
+    if (until === 'change') {
+      const { team } = await captainTeam(agent, this.config.stateDir)
+      const { timedOut } = await this.activity.wait(team.id, timeoutMs, signal)
+      return { timed_out: timedOut }
+    }
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      signal.throwIfAborted()
+      const { team } = await captainTeam(agent, this.config.stateDir)
+      const memberBusy = team.members.some(member => member.status !== 'removed' && member.id !== ''
+        && this.memberRunning(member.id))
+      const workBusy = team.tasks.some(task => task.status === 'claimed'
+        || task.status === 'in_progress'
+        || (task.status === 'pending' && task.assignee !== undefined))
+      if (!memberBusy && !workBusy) return { timed_out: false }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) return { timed_out: true }
+      const { timedOut } = await this.activity.wait(team.id, remaining, signal)
+      if (timedOut) return { timed_out: true }
+    }
+  }
+
+  /**
+   * Whether the member's agent is registered and mid-turn. A member that is
+   * not live (cold or unspawned) is not running; its outstanding assignment
+   * is accounted for by the task-state half of the members-idle check.
+   * @param memberId - the member's session id, as stored in durable team state.
+   */
+  private memberRunning(memberId: string): boolean {
+    return this.ctx.get('agents')?.get(SessionId(memberId))?.status === 'running'
   }
 
   /**

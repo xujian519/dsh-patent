@@ -493,11 +493,16 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
 
   ctx.tools.register(defineTool({
     name: 'patent_teams_wait',
-    description: 'Wait until the team\'s next change — a task transition, a teammate report, a roster change, or a member starting or stopping work — and return as soon as it happens. Captain only. After every dispatch, call this once instead of polling: it blocks until work moves, so a timeout means nothing moved in that window (dispatch, take over, or ask the user — do not wait again for the same thing). It never wakes a member. Team state is durable and authoritative: re-read patent_teams_status when the wait returns.',
+    description: 'Wait until the team\'s next change — a task transition, a teammate report, a roster change, or a member starting or stopping work — and return as soon as it happens. Captain only. After every dispatch, call this once instead of polling: it blocks until work moves, so a timeout means nothing moved in that window (dispatch, take over, or ask the user — do not wait again for the same thing). It never wakes a member. With until="members-idle" it instead blocks until every member is between turns, which settles all in-flight member work before the next read. Team state is durable and authoritative: re-read patent_teams_status when the wait returns.',
     parameters: {
       timeout_ms: {
         type: 'integer',
         description: `Wait duration in milliseconds, from ${TEAM_WAIT_MIN_MS} through ${TEAM_WAIT_MAX_MS}. Defaults to ${TEAM_WAIT_DEFAULT_MS}.`,
+      },
+      until: {
+        type: 'string',
+        enum: ['change', 'members-idle'],
+        description: 'What to wait for. "change" (default) resolves at the team\'s next change. "members-idle" resolves once every member is between turns — use it after dispatching a work batch when the next step needs every member\'s result settled.',
       },
     },
     output: {
@@ -508,15 +513,24 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
           timed_out: { type: 'boolean', required: true },
         },
       },
-      render: (_args, value) => [{
+      render: (args: { until?: 'change' | 'members-idle' }, value) => [{
         type: 'text',
         text: value.timed_out
-          ? 'No team change within the wait window. Re-read patent_teams_status: nothing advanced on its own, so decide the next dispatch or hand the decision to the user.'
-          : 'Team change observed. Re-read patent_teams_status for the authoritative state.',
+          ? args.until === 'members-idle'
+            ? 'Not every member went idle within the wait window. Re-read patent_teams_status: a member is still mid-turn — wait again or decide without it.'
+            : 'No team change within the wait window. Re-read patent_teams_status: nothing advanced on its own, so decide the next dispatch or hand the decision to the user.'
+          : args.until === 'members-idle'
+            ? 'Every member is between turns. Re-read patent_teams_status for the authoritative state.'
+            : 'Team change observed. Re-read patent_teams_status for the authoritative state.',
       }],
     },
     async execute(args, exec) {
-      return teams.wait(callingAgent(exec), args.timeout_ms ?? TEAM_WAIT_DEFAULT_MS, exec.signal)
+      return teams.wait(
+        callingAgent(exec),
+        args.timeout_ms ?? TEAM_WAIT_DEFAULT_MS,
+        exec.signal,
+        args.until === undefined ? undefined : { until: args.until },
+      )
     },
   }))
 

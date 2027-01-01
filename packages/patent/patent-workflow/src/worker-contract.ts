@@ -265,25 +265,31 @@ function declaresField(text: string, field: string): boolean {
  * @param worker - worker 契约。
  * @param outputText - 输出文本。
  * @param outputPath - 可选输出路径（用于降级原因描述）。
+ * @param contractFields - 可选的任务级硬字段覆盖；提供时只按该列表做占位感知的字段声明检查，空数组跳过字面字段检查。
  * @returns 输出校验结果。
  */
 export function validateWorkerOutput(
   worker: WorkerContract,
   outputText: string,
   outputPath?: string,
+  contractFields?: readonly string[],
 ): WorkerOutputValidation {
   const missingHard: string[] = []
   const missingSoft: string[] = []
 
-  for (const out of worker.outputs ?? []) {
-    if (out.format === 'json') continue
-    const fields = out.requiredFields ?? []
-    if (out.contractLevel === 'soft') {
-      missingSoft.push(...fields.filter(f => !declaresField(outputText, f)))
-      continue
+  if (contractFields !== undefined) {
+    missingHard.push(...contractFields.filter(f => !declaresField(outputText, f)))
+  } else {
+    for (const out of worker.outputs ?? []) {
+      if (out.format === 'json') continue
+      const fields = out.requiredFields ?? []
+      if (out.contractLevel === 'soft') {
+        missingSoft.push(...fields.filter(f => !declaresField(outputText, f)))
+        continue
+      }
+      // hard / structured（默认）都必须出现
+      missingHard.push(...fields.filter(f => !declaresField(outputText, f)))
     }
-    // hard / structured（默认）都必须出现
-    missingHard.push(...fields.filter(f => !declaresField(outputText, f)))
   }
 
   const degraded = missingHard.length > 0

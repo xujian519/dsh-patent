@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/patent-workflow-retry-limit/guide.md
+/:
+  en: f5efc2d06d8110ff
+  zh: 9b6f9b9cf8c4edc9
+/workflow-retry-budgets-are-capped-at-100:
+  en: c7b4b357478f2ac2
+  zh: 7f33c7d61346b893
+/workflow-retry-budgets-are-capped-at-100/change:
+  en: 089c334ea635811b
+  zh: eeafe77aab858cb0
+/workflow-retry-budgets-are-capped-at-100/migration:
+  en: 5cb8efe97a2fd577
+  zh: fcff537e5cf15536

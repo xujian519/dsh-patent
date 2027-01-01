@@ -630,7 +630,7 @@ export {
 // Workflow manifest contract, pre-positioned so the graph adapter (manifestToGraph)
 // has no dependency on the P3.1 workflow executor. The runWorkflow executor and
 // builtin manifests land in dsh-patent-workflow and re-import these from here.
-export { validateWorkflowManifest } from './workflow/manifest.ts'
+export { validateWorkflowManifest, assertWorkflowRetryLimit } from './workflow/manifest.ts'
 export { parseConsumeRef } from './workflow/consume-ref.ts'
 export { hasNestedQuantifier } from './workflow/regex-safety.ts'
 export { countWorkflowLlmStages, validateWorkflowBudget } from './workflow/budget.ts'

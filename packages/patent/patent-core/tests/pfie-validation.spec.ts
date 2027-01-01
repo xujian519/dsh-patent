@@ -124,6 +124,27 @@ describe('PFIE 外部输入解析', () => {
     ])).toMatchObject({ ok: false, reason: 'pfe_triples T1 引用了不存在的 parentId T9' })
   })
 
+  it('rejects blank features/effects entries and trims valid ones', () => {
+    for (const field of ['features', 'effects'] as const) {
+      expect(parsePfeTriples([
+        { id: 'T1', problem: '问题', features: [], effects: [], [field]: [''] },
+      ])).toMatchObject({ ok: false })
+      expect(parsePfeTriples([
+        { id: 'T1', problem: '问题', features: [], effects: [], [field]: ['   '] },
+      ])).toMatchObject({ ok: false })
+    }
+    const parsed = parsePfeTriples([
+      { id: 'T1', problem: ' 问题 ', features: ['  特征A  ', '特征B'], effects: [' 效果 '] },
+    ])
+    expect(parsed).toMatchObject({ ok: true })
+    if (!parsed.ok) return
+    expect(parsed.value[0]).toMatchObject({
+      problem: '问题',
+      features: ['特征A', '特征B'],
+      effects: ['效果'],
+    })
+  })
+
   it('选择审查节点时校验上限、重复与存在性', () => {
     expect(selectPfeUnits(TRIPLES, undefined, 1.5)).toMatchObject({ ok: false, reason: 'max_units 必须是正整数' })
     expect(selectPfeUnits(TRIPLES, undefined, 0)).toMatchObject({ ok: false, reason: 'max_units 必须是正整数' })

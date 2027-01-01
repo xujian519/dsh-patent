@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/patent-gate-tools-title-and-unevaluated/guide.md
+/:
+  en: de1ef5ca99576062
+  zh: a6a6574469be80d5
+/patent-gate-tools-fail-closed-when-inputs-are-missing:
+  en: a2830d8169960eee
+  zh: a419b2a837bab51c
+/patent-gate-tools-fail-closed-when-inputs-are-missing/change:
+  en: 3cf4f74a4744ea59
+  zh: 797697cacbf7e534
+/patent-gate-tools-fail-closed-when-inputs-are-missing/migration:
+  en: 5f09fa6a816f0b3a
+  zh: bb6dde75595039e4

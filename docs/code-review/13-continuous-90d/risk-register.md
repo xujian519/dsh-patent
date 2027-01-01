@@ -21,7 +21,7 @@
 | 13 | F-DOC-021 | B3 | Medium | volatile 资源上限不作用于既有 Office、Excel、Rich 会话 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 14 | F-LEG-017 | LEG-B | Medium | 负权重、`NaN`、无穷或未归一化总和导致反向、恒值或非有限综合分 | 已修复（PR #1304） |
 | 15 | F-LEG-020 | LK-A | Medium | 效力过滤把 `limit=1` 变成逐行 SQL 分页，实测 5,000 条失效前缀约 1.05 秒 | 已修复（PR #1304） |
-| 16 | F-PAT-159 | PAT-A | Medium | PFIE 空白特征被当成有效 Solution，问题/认知缺方案的违规被漏报 | 待批准 |
+| 16 | F-PAT-159 | PAT-A | Medium | PFIE 空白特征被当成有效 Solution，问题/认知缺方案的违规被漏报 | 已修复（分支 `fix/review-90d-p2-pat-gates`；PR #1353） |
 | 17 | F-LEG-023 | LK-C | Medium | 指导案例多词查询在 SQLite 为空、在内存命中 | 已修复（PR #1304） |
 | 18 | F-DOC-019、F-DOC-020 | B2 | Low–Medium | 浏览器可执行的 legacy 脚本未打包；嵌套或缩进代码示例被 Rich 门禁误拒绝 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 19 | F-LEG-021、F-LEG-022 | LK-B | Medium | 工具对精确过滤和相关度方向说明错误；非法日期缺少稳定错误码 | 已修复（PR #1304） |
@@ -84,7 +84,7 @@
 | 76 | F-PAT-210 | PAT-BA | Medium | 公知常识证据检查把“没有证据”“无任何教科书”当作已有证据 | 已修复（PR #1319） |
 | 77 | F-PAT-211 | PAT-BB | Medium | 技术问题文本在 120 字符处静默截断，尾部的解决手段逃过原子检查 | 待批准 |
 | 78 | F-PAT-212 | PAT-BC | Medium | rule_check 承诺 pack 读取项目清单，默认生产路径实际只加载六条内置 base 规则 | 待批准；需确认显式注入或收窄口径 |
-| 79 | F-PAT-213 | PAT-BD | Medium | 领域过滤后没有可评估规则时，rule_check 仍返回无违规成功结果 | 待批准 |
+| 79 | F-PAT-213 | PAT-BD | Medium | 领域过滤后没有可评估规则时，rule_check 仍返回无违规成功结果 | 已修复（分支 `fix/review-90d-p2-pat-gates`；PR #1353） |
 | 80 | F-PAT-214 | PAT-BE | Low | effectiveFrom 尚未生效的规则直接参与 block 且没有资产警告，UTC 日期还造成东八区边界漂移 | 待批准；需确认不参与强制判定或仅警告 |
 | 81 | F-PAT-215 | PAT-BF | Medium | 未提条款检查漏掉组合款号、第22条第4款与 A22.3 等常见引用，答复可夹带未提出条款 | 待批准 |
 | 82 | F-PAT-216 | PAT-BG | Medium | 驳回理由覆盖把“未涉及创造性”“未作回应”当作已经回应 | 待批准 |
@@ -359,7 +359,7 @@
 | 351 | F-PAT-464 | PAT-KU | Medium | 联合成文校验把任意草案更新当完成复核，忽略 requiredDraftReviews 角色 | 已修复（PR #1305） |
 | 352 | F-PAT-465 | PAT-KV | Low | 导入复用审批回执记录只核元数据，缺 blob 仍进入交接 | 待批准 |
 | 353 | F-PAT-466 | PAT-KW | Medium | 交付复核用 `<image` 原文正则，注释和未用 defs 也触发照片阻断 | 已修复（PR #1330） |
-| 354 | F-PAT-467 | PAT-KX | Medium | domain_check 宣传语项缺摘要/标题/权项依赖，规则未跑仍报 pass | 待批准 |
+| 354 | F-PAT-467 | PAT-KX | Medium | domain_check 宣传语项缺摘要/标题/权项依赖，规则未跑仍报 pass | 已修复（分支 `fix/review-90d-p2-pat-gates`；PR #1353） |
 | 355 | F-PAT-468 | PAT-KY | Low | compactPatentNumber 未先去分隔符，带连字符 CN 申请号残留 `.0` 被拒 | 待批准 |
 | 356 | F-PAT-469 | PAT-KZ | Medium | matter-log 否定只认紧邻词，“尚未全部完成”等未完成陈述投影为 done | 待批准 |
 | 357 | F-PAT-470 | PAT-LA | Low | 附图电气标号用子串 includes，R1 被 R10 或图号中的 1 误认为已出现 | 待批准 |
@@ -493,7 +493,7 @@
 | 485 | F-PAT-590 | PAT-PY | Low | 知识库安装器可预测 PID 临时路径放过悬空符号链接，写到输出目录外并留下符号链接成品 | 待批准 |
 | 486 | F-PAT-591 | PAT-PZ | Low | 工作流证据账本在 500 单元边界按 UTF-16 切片，收据摘要、哈希原文与持久化记录出现孤立代理项 | 待批准 |
 | 487 | F-PAT-592 | PAT-QA | Medium | 共享文件锁的接管 claim 不回收已退出接管者，接管中崩溃会让死锁永久无法恢复 | 待批准 |
-| 488 | F-PAT-593 | PAT-QB | Medium | response-ledger 只查必需源是否为数组，条目全缺标识时仍把答复门判为通过 | 待批准 |
+| 488 | F-PAT-593 | PAT-QB | Medium | response-ledger 只查必需源是否为数组，条目全缺标识时仍把答复门判为通过 | 已修复（分支 `fix/review-90d-p2-pat-gates`；PR #1353） |
 | 489 | F-PAT-594 | PAT-QC | Low | withFileLock 释放失败覆盖操作返回值或领域异常，调用方无法区分已提交与未执行 | 待批准 |
 | 490 | F-DOC-047 | PAT-QD | Low | 模板同名变量仅 get 取末定义，validate/applyDefaults 仍处理全部声明导致类型警告与默认值失真 | 待批准 |
 | 491 | F-DOC-048 | PAT-QE | Low | document 工具族文件扩展名表用普通对象，`.constructor`/`.proto__` 取到原型成员并绕过校验或泄漏 TypeError | 待批准 |
@@ -617,7 +617,7 @@
 | 609 | F-PAT-700 | PAT-US | Low | writing-patterns XML 编译器不拒绝或转义控制字符，YAML 的 \0 可生成非法 XML 提示块 | 待批准 |
 | 610 | F-PAT-701 | PAT-UT | Low | document_render 摘要把工作表名中的换行原样输出，模型可见文本可伪造页/区域结果行 | 待批准 |
 | 611 | F-PAT-702 | PAT-UU | Low | 公共 renderPdf 页选择不校验空数组、重复或负数，非法范围仍进入子进程参数 | 待批准 |
-| 612 | F-PAT-703 | PAT-UV | Medium | 团队任务自定义硬字段只用裸子串匹配，“本轮未做”仍通过完成门禁且 valid/degraded 自相矛盾 | 待批准 |
+| 612 | F-PAT-703 | PAT-UV | Medium | 团队任务自定义硬字段只用裸子串匹配，“本轮未做”仍通过完成门禁且 valid/degraded 自相矛盾 | 已修复（分支 `fix/review-90d-p2-pat-gates`；PR #1353） |
 | 613 | F-PAT-704 | PAT-UW | Medium | 团队成员名与团队名原样进入子代理系统 persona，可注入独立指令并因双花括号触发模板变量错误 | 待批准 |
 | 614 | F-PAT-705 | PAT-UX | Medium | 团队状态投影用普通对象存收件箱，`__proto__` 成员的消息被确认后从 JSON 视图消失 | 待批准 |
 | 615 | F-PAT-706 | PAT-UY | Low | analyzeDocumentText 只按 LF 切行，合法 CR-only 文稿的章节、权项与段号诊断全部静默丢失 | 待批准 |
@@ -795,7 +795,7 @@
 | 787 | F-DOC-173 | PAT-ABO | Low | HTML 空/非字母结束标签被当正文，预算虚增、空节漏报并阻断隐藏占位符 | 待批准 |
 | 788 | F-LEG-077 | PAT-ABP | Medium | 全角 PCT/DNA 命题漏掉主题竞争，默认 blocking mismatch 被降为 unmatched warning | 已修复（PR #1304） |
 | 789 | F-LEG-078 | PAT-ABQ | Low | 公开 core/工具 options 不验证 supportThreshold，零或负阈值把无关条文判 valid 并使 blocked 变 false | 已修复（PR #1304） |
-| 790 | F-PAT-730 | PAT-ABR | Medium | workflow manifest maxRetries 只验非负整数，1e20 通过校验并驱动实际无界重试循环 | 待批准 |
+| 790 | F-PAT-730 | PAT-ABR | Medium | workflow manifest maxRetries 只验非负整数，1e20 通过校验并驱动实际无界重试循环 | 已修复（分支 `fix/review-90d-p2-pat-gates`；PR #1353） |
 | 791 | F-PAT-731 | PAT-ABS | Low | prompt_char_limit 无业务上限，1e20 使 10 万字符原文完整进入模型提示词并放大费用 | 待批准 |
 | 792 | F-PAT-732 | PAT-ABT | Low | 共享 callLlm 在 provider abort 后仍 resolve 时返回成功，GroundednessHandler 等 atom 忽略取消 | 待批准 |
 | 793 | F-PAT-733 | PAT-ABU | Low | 共享 callLlm 解构 provider.callLLM 后裸调用丢失 this，方法型合法端口全部降级 | 待批准 |

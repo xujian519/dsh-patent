@@ -4679,7 +4679,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `domain_check`
 
-按专利领域缺陷清单对一份申请文件跑确定性自检（不调用模型）。当前支持 mechanical（机械域 30 项）、software（软件/AI 域 28 项）与 chemical（化学域 33 项）。它把 claim_lint（权利要求形式）与 validate_specification（说明书）的结论按清单项汇总：每项给出 pass（已核干净）、hit（命中，附规则与说明）或 manual（须人工判断，不得视为通过）。manual 有两种来源：判据本身不可机械判定；或规则只覆盖该缺陷的一部分（未命中不等于通过，reason 会说明覆盖到哪）。输入 text 为说明书全文；传 claims 才能跑权项相关项；传 abstract 才能跑摘要项；传 patent_type 才能跑实用新型客体项。software 域会自动按 tech_domain=software 运行软件客体与模型公开规则；chemical 域会自动按 tech_domain=chemical 运行化学撰写与公开规则。passed 只在已运行的确定性规则未发现 error 且清单没有 manual 项时为 true；manual 项必须由人复核，不得视为通过。
+按专利领域缺陷清单对一份申请文件跑确定性自检（不调用模型）。当前支持 mechanical（机械域 30 项）、software（软件/AI 域 28 项）与 chemical（化学域 33 项）。它把 claim_lint（权利要求形式）与 validate_specification（说明书）的结论按清单项汇总：每项给出 pass（已核干净）、hit（命中，附规则与说明）或 manual（须人工判断，不得视为通过）。manual 有两种来源：判据本身不可机械判定；或规则只覆盖该缺陷的一部分（未命中不等于通过，reason 会说明覆盖到哪）。输入 text 为说明书全文；传 claims 才能跑权项相关项；传 abstract 才能跑摘要项；传 title 才能跑发明名称项；传 patent_type 才能跑实用新型客体项。software 域会自动按 tech_domain=software 运行软件客体与模型公开规则；chemical 域会自动按 tech_domain=chemical 运行化学撰写与公开规则。passed 只在已运行的确定性规则未发现 error 且清单没有 manual 项时为 true；manual 项必须由人复核，不得视为通过。
 
 ```json
 {
@@ -4705,6 +4705,10 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     "abstract": {
       "type": "string",
       "description": "摘要（可选）；不传时摘要相关清单项报 manual。"
+    },
+    "title": {
+      "type": "string",
+      "description": "发明名称（可选）；不传时发明名称相关清单项报 manual。"
     },
     "patent_type": {
       "type": "string",

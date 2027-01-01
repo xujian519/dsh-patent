@@ -163,6 +163,19 @@ describe('validateWorkerOutput', () => {
     expect(result.missingHardFields).toEqual([])
     expect(result.missingSoftFields).toEqual([])
   })
+
+  it('contractFields override keeps placeholder-aware field declaration checks', () => {
+    const def = worker('w1', { outputs: [output({ requiredFields: ['标准字段'] })] })
+    const placeholder = validateWorkerOutput(def, '标准字段：本轮未做', undefined, ['自定义字段'])
+    expect(placeholder.valid).toBe(false)
+    expect(placeholder.degraded).toBe(true)
+    expect(placeholder.missingHardFields).toEqual(['自定义字段'])
+    const declared = validateWorkerOutput(def, '自定义字段：已完成', undefined, ['自定义字段'])
+    expect(declared.valid).toBe(true)
+    expect(declared.degraded).toBe(false)
+    expect(declared.missingHardFields).toEqual([])
+    expect(validateWorkerOutput(def, '任意内容', undefined, []).valid).toBe(true)
+  })
 })
 
 describe('patent-search-commander 检索完备性门禁', () => {

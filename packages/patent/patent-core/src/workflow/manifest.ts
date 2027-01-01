@@ -6,7 +6,7 @@
  */
 
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { WorkflowError, isWorkflowStrategy, type StageSelection, type WorkflowManifest, type WorkflowStage } from './types.ts'
+import { MAX_WORKFLOW_RETRIES, WorkflowError, isWorkflowStrategy, type StageSelection, type WorkflowManifest, type WorkflowStage } from './types.ts'
 import { parseConsumeRef } from './consume-ref.ts'
 import { hasNestedQuantifier } from './regex-safety.ts'
 
@@ -59,7 +59,7 @@ function validateManifestHeader(manifest: WorkflowManifest, guidelineRevision: s
   if (!manifest.caseType.trim()) throw new WorkflowError('manifest.caseType 不能为空')
   validateGuidelineRevision(manifest, guidelineRevision)
   if (manifest.validation?.maxRetries !== undefined) {
-    assertNonNegativeInteger(manifest.validation.maxRetries, `manifest ${manifest.id} 的 validation.maxRetries`)
+    assertWorkflowRetryLimit(manifest.validation.maxRetries, `manifest ${manifest.id} 的 validation.maxRetries`)
   }
   if (!Array.isArray(manifest.stages) || manifest.stages.length === 0) {
     throw new WorkflowError('manifest.stages 必须至少包含一个阶段')
@@ -203,7 +203,7 @@ function validateStageRetry(stage: WorkflowStage, scan: RewindScanState): void {
       assertRewindTarget(stage, `retry.routes.${gapId}`, target, scan)
     }
   }
-  assertNonNegativeInteger(stage.retry.maxRetries ?? 1, `阶段 ${stage.id} 的 retry.maxRetries`)
+  assertWorkflowRetryLimit(stage.retry.maxRetries ?? 1, `阶段 ${stage.id} 的 retry.maxRetries`)
 }
 
 /**
@@ -238,9 +238,16 @@ function assertRewindTarget(
   }
 }
 
-/** Reject NaN, fractions, and numeric strings arriving from external YAML/JSON. */
-function assertNonNegativeInteger(value: number, label: string): void {
+/**
+ * Reject non-integers, negatives, and retry budgets beyond the shared manifest bound.
+ * @param value - candidate retry count from a manifest or executor option.
+ * @param label - field path used in the error message.
+ */
+export function assertWorkflowRetryLimit(value: number, label: string): void {
   if (!Number.isInteger(value) || value < 0) throw new WorkflowError(`${label} 必须为非负整数`)
+  if (!Number.isSafeInteger(value) || value > MAX_WORKFLOW_RETRIES) {
+    throw new WorkflowError(`${label} 必须为 0 到 ${String(MAX_WORKFLOW_RETRIES)} 之间的安全整数（收到 ${String(value)}）`)
+  }
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   REVISION_SIGNALS_KEY,
   StageCancelledError,
   WorkflowError,
+  assertWorkflowRetryLimit,
   digestText,
   isApprovalGateHandler,
   isInterruptStageError,
@@ -201,6 +202,7 @@ export async function runStageOnce(
   /** 结构化回退请求（handler 的 `_revision_signals`），未触发时为空数组。 */
   revisionSignals?: RetrySignal[]
 }> {
+  assertWorkflowRetryLimit(options.maxRetries, `阶段 ${stage.id} 的 maxRetries`)
   const handler = stage.atom !== undefined ? options.handlers.lookup(stage.atom) : undefined
   let output = ''
   let retries = 0

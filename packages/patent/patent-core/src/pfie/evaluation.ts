@@ -5,7 +5,8 @@
 
 import { asRecord } from '@deepseek-ai/dsh-value'
 import { pfeDigests } from './digest.ts'
-import { parsePfeTriples, readStringArray, readText, type PfeParseResult } from './model.ts'
+import { parsePfeTriples, readStringArray, readText, pfeTextItems, type PfeParseResult } from './model.ts'
+
 import { verifyPfeSupport } from './support.ts'
 import {
   PFE_RELATION_KINDS,
@@ -435,6 +436,8 @@ export function renderPfePilotReviewSheet(cases: readonly PfePilotSheetCase[]): 
   for (const item of cases) {
     lines.push('', `## 案件 ${item.caseId}`, '', '### 交底书原文', '', ...fencedBlock(item.sourceText), '', '### PFIE 事实层')
     for (const triple of item.pfeTriples) {
+      const features = pfeTextItems(triple.features)
+      const effects = pfeTextItems(triple.effects)
       lines.push(
         '',
         `#### ${triple.id}`,
@@ -443,11 +446,11 @@ export function renderPfePilotReviewSheet(cases: readonly PfePilotSheetCase[]): 
         `- 发明认知：${escapeTable(triple.insight ?? '（未提供）')}`,
         '- 技术特征：',
       )
-      if (triple.features.length === 0) lines.push('  - （未提供）')
-      for (const feature of triple.features) lines.push(`  - ${escapeTable(feature)}`)
+      if (features.length === 0) lines.push('  - （未提供）')
+      for (const feature of features) lines.push(`  - ${escapeTable(feature)}`)
       lines.push('- 技术效果：')
-      if (triple.effects.length === 0) lines.push('  - （未提供）')
-      for (const effect of triple.effects) lines.push(`  - ${escapeTable(effect)}`)
+      if (effects.length === 0) lines.push('  - （未提供）')
+      for (const effect of effects) lines.push(`  - ${escapeTable(effect)}`)
     }
     lines.push('', '### 人工标注表', '', '| 节点 | 关系 | 判断 | 理由或原文依据 |', '| --- | --- | --- | --- |')
     for (const triple of item.pfeTriples) {

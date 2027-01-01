@@ -323,6 +323,26 @@ describe('隔离探索候选', () => {
     expect(buildPfieCandidates(badQuote, TRIPLES, SOURCE).ok).toBe(false)
   })
 
+  it('rejects blank candidate feature/effect entries and trims valid values', () => {
+    const blankFeature = candidateRaw()
+    blankFeature.candidates[0]!.features = ['   ']
+    const blankFeatureResult = buildPfieCandidates(blankFeature, TRIPLES, SOURCE)
+    expect(blankFeatureResult.ok).toBe(false)
+    if (!blankFeatureResult.ok) expect(blankFeatureResult.reason).toContain('features')
+    const blankEffectOnly = candidateRaw()
+    blankEffectOnly.candidates[0]!.features = []
+    blankEffectOnly.candidates[0]!.effects = ['  ']
+    expect(buildPfieCandidates(blankEffectOnly, TRIPLES, SOURCE).ok).toBe(false)
+    const trimmed = candidateRaw()
+    trimmed.candidates[0]!.features = ['  设置螺旋导流叶片  ']
+    trimmed.candidates[0]!.effects = [' 提高换热效率 ']
+    const result = buildPfieCandidates(trimmed, TRIPLES, SOURCE)
+    expect(result).toMatchObject({
+      ok: true,
+      candidates: [{ features: ['设置螺旋导流叶片'], effects: ['提高换热效率'] }],
+    })
+  })
+
   it('模型请求携带选定来源和操作符，结果仍由程序隔离为待确认候选', async () => {
     const prompts: string[] = []
     const model: PatentModelPort = {

@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest'
-import { compileSignal, signalMatches, validateWorkflowManifest, type WorkflowManifest } from '@deepseek-ai/dsh-patent-core'
+import {
+  compileSignal,
+  signalMatches,
+  validateWorkflowManifest,
+  type WorkflowManifest,
+} from '@deepseek-ai/dsh-patent-core'
+import { MAX_WORKFLOW_RETRIES } from '../src/workflow/types.ts'
 
 const validStage = (id: string): WorkflowManifest['stages'][number] =>
   ({ id, strategy: 'chain', description: '阶段' })
@@ -53,6 +59,15 @@ it('validateWorkflowManifest：各非法分支抛 WorkflowError', () => {
   }).not.toThrow()
   for (const invalid of [-1, Number.NaN, 1.5, '2' as never]) {
     throws({ ...base(), validation: { maxRetries: invalid } }, /validation.maxRetries 必须为非负整数/)
+  }
+  for (const field of ['validation', 'stage'] as const) {
+    const manifest = (maxRetries: number): WorkflowManifest => field === 'validation'
+      ? { ...base(), validation: { maxRetries } }
+      : { ...base(), stages: [{ id: 's1', strategy: 'chain', description: '阶段', retry: { whenOutputMatches: 'x', maxRetries } }] }
+    expect(() => { validateWorkflowManifest(manifest(MAX_WORKFLOW_RETRIES)) }).not.toThrow()
+    for (const invalid of [MAX_WORKFLOW_RETRIES + 1, 1e20, Number.MAX_SAFE_INTEGER + 1]) {
+      throws(manifest(invalid), new RegExp(`${field === 'validation' ? 'validation' : 'retry'}\\.maxRetries 必须为 0 到 ${String(MAX_WORKFLOW_RETRIES)} 之间的安全整数`))
+    }
   }
   // consumes：只能引用已出现过的前序阶段，且不得为空数组或含重复项。
   throws({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', consumes: [] }] }, /consumes 不能为空数组/)

@@ -67,6 +67,19 @@ describe('runStageOnce', () => {
     expect(calls).toBe(1)
   })
 
+  it('rejects a maxRetries budget above the manifest limit before executing', async () => {
+    let calls = 0
+    await expect(runStageOnce(stage(), {}, {
+      ...emptyOptions,
+      maxRetries: 1e20,
+      executor: async () => {
+        calls += 1
+        return '不应执行'
+      },
+    })).rejects.toThrow(/maxRetries 必须为 0 到 \d+ 之间的安全整数/)
+    expect(calls).toBe(0)
+  })
+
   it('handler throws, retries, then succeeds', async () => {
     let attempts = 0
     const { handlers, atoms } = makeRegistry({

@@ -7,7 +7,7 @@ import { asRecord } from '@deepseek-ai/dsh-value'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests } from './digest.ts'
-import { readStringArray, readText } from './model.ts'
+import { hasPfeText, readPfeTextArray, readStringArray, readText } from './model.ts'
 import { collectPfeModelObject } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
 import {
@@ -84,19 +84,19 @@ export function buildPfieCandidates(
     const insight = row['insight'] === undefined ? undefined : readText(row['insight'], 'insight')
     let features: string[] | undefined
     if (row['features'] !== undefined) {
-      const parsed = readStringArray(row['features'], 'features')
+      const parsed = readPfeTextArray(row['features'], 'features')
       if (typeof parsed === 'string') return { ok: false, reason: parsed }
       features = parsed
     }
     let effects: string[] | undefined
     if (row['effects'] !== undefined) {
-      const parsed = readStringArray(row['effects'], 'effects')
+      const parsed = readPfeTextArray(row['effects'], 'effects')
       if (typeof parsed === 'string') return { ok: false, reason: parsed }
       effects = parsed
     }
     const hasContent = problem !== undefined || insight !== undefined
-      || (features !== undefined && features.length > 0)
-      || (effects !== undefined && effects.length > 0)
+      || hasPfeText(features)
+      || hasPfeText(effects)
     if (!hasContent) return { ok: false, reason: `候选 ${index + 1} 没有可确认的 PFIE 内容` }
     candidates.push({
       id: `C${index + 1}`,

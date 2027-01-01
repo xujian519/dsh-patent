@@ -32,7 +32,7 @@ describe('validateTaskGraph', () => {
     ])
     expect(problems).toContainEqual({ taskId: 't1', message: '任务 "t1" 依赖自身' })
     expect(problems).toContainEqual({ taskId: 't1', message: '任务 "t1" 的依赖 "ghost" 不存在' })
-    expect(problems).not.toContainEqual(expect.objectContaining({ message: expect.stringContaining('成环') }))
+    expect(problems.every(problem => !problem.message.includes('成环'))).toBe(true)
   })
 
   it('reports each dependency cycle once with the closing path', () => {

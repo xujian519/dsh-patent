@@ -25,7 +25,7 @@
 
 ## 后果
 
-- 新建案卷按四步进行，[README](../../README.zh.md) 与[专利快速开始](../user/guide/patent-quickstart.zh.md) 写明了这四步：在工作根目录下建文件夹，扫描进工作台账本，用同一仓库打开该案卷，书写落在该文件夹的磁盘文件上。
+- 新建案卷按四步进行，[README](../../README.md) 与[专利快速开始](../user/guide/patent-quickstart.zh.md) 写明了这四步：在工作根目录下建文件夹，扫描进工作台账本，用同一仓库打开该案卷，书写落在该文件夹的磁盘文件上。
 - `workbenchCaseRoot` 仍是工作根目录的配置字段。未配置时，`workbench_link_patent_case` 仍回退到 `<cwd>/patent-workspace`。该回退不是案卷真源。应把该字段设成本机工作根目录。
 - `patent-matter` 与 `patent-workspace-layout` 两个 skill（技能）描述工作根目录，以及单个案卷内部的目录。它们不要求另建一棵 `patent-workspace` 树，也不要求每个案卷一个仓库。
 

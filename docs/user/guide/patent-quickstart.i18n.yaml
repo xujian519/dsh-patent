@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/guide/patent-quickstart.md
 /patent-quick-start:
-  en: b426f28a958a3256
-  zh: 4fe1fcb4cd722232
+  en: 6e4f4d979aa388dd
+  zh: 39a49d5403b81d71
 /patent-quick-start/before-you-start:
   en: 7752d2201758de3d
   zh: af5d762af45846e7

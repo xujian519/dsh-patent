@@ -2,7 +2,7 @@
 
 [English](patent-quickstart.md) | 中文
 
-本指南从一份源码检出开始，到完成第一条专利任务为止，其中包含启动 [Web UI](../../../README.zh.md#run)。
+本指南从一份源码检出开始，到完成第一条专利任务为止，其中包含启动 [Web UI](../../../README.md#run)。
 
 ## 开始之前
 

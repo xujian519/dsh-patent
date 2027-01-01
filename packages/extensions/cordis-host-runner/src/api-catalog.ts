@@ -11742,7 +11742,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FigureEvidenceGrade',
-    declaration: 'export type FigureEvidenceGrade = \'pdir\' | \'basic\';',
+    declaration: 'export type FigureEvidenceGrade = \'pdir\' | \'basic\' | \'draft\';',
   },
   {
     name: 'FigureFinding',

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it, afterEach } from 'vitest'
+import { describe, expect, it, afterEach, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -626,6 +626,7 @@ describe('draft_patent_figure with Open CAD Studio drawing', () => {
 
   it('renders directly through the OCS renderer with a minimal port and classifies renderer failures', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-draft-ocs-direct-'))
+    vi.stubEnv('DSH_OPEN_CAD_STUDIO', EXECUTABLE)
     try {
       const entry = ocsRenderer()
       const product = await entry.render(ocsRequest({
@@ -681,6 +682,7 @@ describe('draft_patent_figure with Open CAD Studio drawing', () => {
       expect(aborted).toBeInstanceOf(DraftRenderError)
       expect((aborted as DraftRenderError).code).toBe('aborted')
     } finally {
+      vi.unstubAllEnvs()
       rmSync(dir, { recursive: true, force: true })
     }
   })

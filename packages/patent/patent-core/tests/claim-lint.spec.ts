@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 import {
   lintClaimText,
   lintClaimText as lintFromPackageRoot,
+  matchClaimHeading,
   parseClaimDocument,
+  parseClaimHeadingNumber,
   type ClaimLintReport,
 } from '@deepseek-ai/dsh-patent-core'
 import { findAntecedentGaps, referencedTerms } from '../src/claim-lint/antecedent.ts'
@@ -179,6 +181,46 @@ describe('parseClaimDocument', () => {
   it('独权不以「一种」开头时主题名称为空串', () => {
     const [claim] = parseClaimDocument('1. 转子，包括铁芯。').claims
     expect(claim?.subject).toBe('')
+  })
+
+  it('F-PAT-405/707：全角顶层编号、标题解析 helper 与上限校验', () => {
+    const document = parseClaimDocument('１．一种装置。\n２．根据权利要求１所述的装置。')
+    expect(document.claims.map(claim => claim.number)).toEqual([1, 2])
+    expect(document.claims[1]?.independent).toBe(false)
+    expect(parseClaimDocument('10001. 一种装置。\n0. 零号。')).toEqual({ claims: [], extraneous: [
+      { line: 1, text: '10001. 一种装置。' },
+      { line: 2, text: '0. 零号。' },
+    ] })
+    expect(matchClaimHeading('  2、一种装置')).toEqual({ digits: '2', bodyStart: 4 })
+    expect(matchClaimHeading('２．１ 子项')).toBeUndefined()
+    expect(parseClaimHeadingNumber('0')).toBe(0)
+    expect(parseClaimHeadingNumber('10000')).toBe(10000)
+    expect(parseClaimHeadingNumber('10001')).toBeUndefined()
+    expect(parseClaimHeadingNumber('9007199254740992')).toBeUndefined()
+    expect(parseClaimHeadingNumber('abc')).toBeUndefined()
+  })
+
+  it('F-PAT-405：中任何一项与中任意一项同样展开引用', () => {
+    const document = parseClaimDocument([
+      '1. 一种装置。',
+      '2. 一种装置。',
+      '3. 根据权利要求1至2中任何一项所述的装置。',
+      '4. 根据前述权利要求中任意一项所述的装置。',
+    ].join('\n'))
+    expect(document.claims.map(claim => claim.references)).toEqual([[], [], [1, 2], [1, 2, 3]])
+    expect(document.claims.slice(2).map(claim => claim.independent)).toEqual([false, false])
+  })
+
+  it('共享前缀覆盖依据、同与 en dash，与既有权项输入语义一致', () => {
+    const document = parseClaimDocument([
+      '1. 一种装置。',
+      '2. 依据权利要求1所述的装置。',
+      '3. 依据前述权利要求中任一项所述的装置。',
+      '4. 同权利要求1所述的装置。',
+      '5. 根据权利要求1–2所述的装置。',
+    ].join('\n'))
+    expect(document.claims.map(claim => claim.references)).toEqual([[], [1], [1, 2], [1], [1, 2]])
+    expect(document.claims.slice(1).map(claim => claim.independent)).toEqual([false, false, false, false])
   })
 })
 

@@ -354,14 +354,60 @@ it('渲染：逐权项结论、区别特征、路径问题与引用关系未知�
   const noElements = chart([])
   noElements.elements = []
   noElements.claimNos = []
-  expect(renderInvalidityConclusion(deriveInvalidityConclusion(noElements), noElements)).toContain('（无）')
+  expect(renderInvalidityConclusion(deriveInvalidityConclusion(noElements), noElements)).toContain('权利要求 1、2。')
+  const noClaims = chart([])
+  noClaims.elements = []
+  noClaims.claimNos = []
+  noClaims.claims = []
+  const noClaimsText = renderInvalidityConclusion(deriveInvalidityConclusion(noClaims), noClaims)
+  expect(noClaimsText).toContain('（无）')
+  expect(noClaimsText).toContain('- 无权利要求要素可判定（图表未拆分要素）')
 })
 
-it('无要素时不产生逐权项判定', () => {
+it('F-PAT-499：无要素时逐权项输出显式未评估条目', () => {
   const empty = chart([])
   empty.elements = []
   empty.claimNos = []
-  expect(deriveInvalidityConclusion(empty).novelty[0]?.claims).toEqual([])
+  expect(deriveInvalidityConclusion(empty).novelty[0]?.claims).toEqual([
+    {
+      claimNo: 1,
+      covered: false,
+      missing: [],
+      includesReferredClaims: false,
+      referredClaimNos: [],
+      unassessed: true,
+    },
+    {
+      claimNo: 2,
+      covered: false,
+      missing: [],
+      includesReferredClaims: true,
+      referredClaimNos: [1],
+      unassessed: true,
+    },
+  ])
+})
+
+it('F-PAT-499：claims 中存在但未拆要素的权项在结论与渲染中保留未评估', () => {
+  const partial = chart([row('2a', 'D1', 'literal')])
+  partial.elements = [{ id: '2a', claimNo: 2, text: '所述滤芯为折叠式', kind: 'limitation' }]
+  partial.claimNos = [1, 2]
+  const conclusion = deriveInvalidityConclusion(partial)
+  expect(conclusion.novelty[0]?.claims[0]).toMatchObject({ claimNo: 1, covered: false, unassessed: true })
+  expect(conclusion.distinguishing).toEqual([
+    { claimNo: 1, elementIds: [], unassessed: true },
+    { claimNo: 2, elementIds: [] },
+  ])
+  const text = renderInvalidityConclusion(conclusion, partial)
+  expect(text.match(/- 权利要求 1: 未评估（图表未拆分该权项的要素）/g)).toHaveLength(2)
+})
+
+it('F-PAT-499 复核：直接调用方传入旧 claimNos 时标题包含结论中的未评估权项', () => {
+  const partial = chart([row('2a', 'D1', 'literal')])
+  partial.elements = [{ id: '2a', claimNo: 2, text: '所述滤芯为折叠式', kind: 'limitation' }]
+  partial.claimNos = [2]
+  const text = renderInvalidityConclusion(deriveInvalidityConclusion(partial), partial)
+  expect(text).toContain('权利要求 1、2。')
 })
 
 it('所引权项没有要素时不写已并入全部要素', () => {
@@ -369,7 +415,8 @@ it('所引权项没有要素时不写已并入全部要素', () => {
   partial.elements = [{ id: '2a', claimNo: 2, text: '所述滤芯为折叠式', kind: 'limitation' }]
   partial.claimNos = [2]
   const conclusion = deriveInvalidityConclusion(partial)
-  expect(conclusion.novelty[0]?.claims[0]).toMatchObject({
+  const claim2 = conclusion.novelty[0]?.claims.find(entry => entry.claimNo === 2)
+  expect(claim2).toMatchObject({
     claimNo: 2,
     covered: false,
     missing: [],

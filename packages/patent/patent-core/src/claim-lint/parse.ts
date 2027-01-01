@@ -16,8 +16,43 @@
 import { findClaimReference, parseSafeClaimNumber, toHalfWidth } from './references.ts'
 import type { ParsedClaim } from './types.ts'
 
-/** 权利要求行首：`1.` / `2、` / `3．`，分隔符后不能紧跟数字（`2.1` 是子项编号），且必须还有正文。 */
-const CLAIM_START = /^\d+\s*[.、．](?!\d)\s*(?=\S)/
+/** 行首顶层权项标题：`1.` / `2、` / `3．`，分隔符后不能紧跟数字（`2.1` 是子项编号），且必须还有正文。 */
+const CLAIM_START = /^\s*([0-9０-９]+)\s*[.、．](?![0-9０-９])\s*(?=\S)/u
+
+/** 权项标题编号上限：超过上限的十进制文本不建立权项身份。 */
+const MAX_CLAIM_HEADING_NUMBER = 10000
+
+/** 行首顶层权项标题的匹配结果。 */
+export type ClaimHeadingMatch = {
+  /** 标题编号的十进制文本（全角数字已转换为半角）。 */
+  readonly digits: string
+  /** 标题标记之后的正文起点（UTF-16 偏移）。 */
+  readonly bodyStart: number
+}
+
+/**
+ * 匹配行首顶层权项标题。
+ * @param line - 单行文本。
+ * @returns 标题编号文本与正文起点；该行不是顶层权项标题时为 undefined。
+ */
+export function matchClaimHeading(line: string): ClaimHeadingMatch | undefined {
+  const match = CLAIM_START.exec(line)
+  if (match === null) return undefined
+  /* v8 ignore next -- CLAIM_START always captures the claim number. */
+  return { digits: toHalfWidth(match[1] as string), bodyStart: match[0].length }
+}
+
+/**
+ * 把权项标题编号文本解析为安全整数（含 0，供调用方报告非法编号）。
+ * @param digits - 已转半角的十进制数字文本。
+ * @returns 不超过上限的安全整数；非数字、越界或超过上限时为 undefined。
+ */
+export function parseClaimHeadingNumber(digits: string): number | undefined {
+  if (!/^\d+$/u.test(digits)) return undefined
+  const value = Number(digits)
+  if (!Number.isSafeInteger(value) || value > MAX_CLAIM_HEADING_NUMBER) return undefined
+  return value
+}
 
 /** 非权利要求正文的行首：标题、引用块、表格、分隔线、图片。 */
 const EXTRANEOUS_LINE = /^(?:#{1,6}(?:\s|$)|>|\||-{3,}|\*\*\*|!\[)/
@@ -96,15 +131,15 @@ export function parseClaimDocument(source: string): ParsedClaimDocument {
   for (const [index, rawLine] of source.split(/\r?\n/).entries()) {
     const line = rawLine.trim()
     if (line === '') continue
-    const start = CLAIM_START.exec(line)
-    if (start !== null) {
+    const start = matchClaimHeading(line)
+    if (start !== undefined) {
       flush()
-      const number = parseSafeClaimNumber(line.slice(0, start[0].length).replace(/\D/g, ''))
-      if (number === undefined) {
+      const number = parseClaimHeadingNumber(start.digits)
+      if (number === undefined || number < 1) {
         extraneous.push({ line: index + 1, text: line })
         continue
       }
-      current = { number, lines: [line.slice(start[0].length)] }
+      current = { number, lines: [line.slice(start.bodyStart)] }
       continue
     }
     if (EXTRANEOUS_LINE.test(line)) {

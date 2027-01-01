@@ -229,15 +229,17 @@ export class ClaimChartHandler implements StageHandler {
         `${row.elementId}→${row.targetId}|${row.mapping}|${row.quote}|${row.pinCite}`,
       )
     }
+    const claims = deriveClaimRefs(claim)
     const chart: ClaimChart = {
       chartId,
       mode,
       caseId,
       elements,
-      claimNos: [...new Set(elements.map(el => el.claimNo))].sort((a, b) => a - b),
+      claimNos: [...new Set([...elements.map(el => el.claimNo), ...claims.map(ref => ref.claimNo)])]
+        .sort((a, b) => a - b),
       // 引用关系由权利要求原文推出（不由模型填报）：从属权项的比对对象是所引用权项的
       // 全部技术特征与附加技术特征的组合，覆盖判定要用它。
-      claims: deriveClaimRefs(claim),
+      claims,
       targets,
       rows,
       gaps,

@@ -87,6 +87,7 @@ describe('ui-patent-writing real client composition', () => {
           sections: [{ kind: 'description' as const, start: 0, end: 6, text: '组合测试正文' }],
           claims: [],
           numberingIssues: [],
+          referenceIssues: [],
         },
       })),
       listDocumentVersions: vi.fn(async () => ({ ok: true as const, value: [] })),

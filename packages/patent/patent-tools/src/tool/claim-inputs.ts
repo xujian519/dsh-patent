@@ -4,42 +4,46 @@
  * `validate_specification` 的 A31.1 单一性与 A26.4 覆盖矩阵是可选输入：工作流此前
  * 没有阶段写 `claim_units` / `coverage_entries`，两条判定实际永不运行。本模块提供
  * 确定性生产者：按权项编号切分权利要求书、识别独立/从属、抽特征，并把具体实施方式
- * 作为实施例出处；证据仍由判定器按特征文本核对，不在这里给出覆盖结论。编号后必须
- * 出现权利要求开头（`一种`、`根据权利要求` 等），列举子项与小数不会开新权项。
+ * 作为实施例出处；证据仍由判定器按特征文本核对，不在这里给出覆盖结论。切分与独立／
+ * 从属身份复用 `claim-lint` 的解析器，子项与小数不会开新权项；无行首编号时整段回退
+ * 为权项 1。
  * @module @deepseek-ai/dsh-patent-tools/tool/claim-inputs
  */
 
-import { parseSafeClaimNumber, sectionBodies } from '@deepseek-ai/dsh-patent-core'
+import { CHARACTERIZING_MARKER_RE, parseClaimDocument, sectionBodies } from '@deepseek-ai/dsh-patent-core'
 import type { ClaimUnitInput, CoverageEntryInput } from './spec-types.ts'
 import { extractClaimFeatures } from './spec-claim-coverage.ts'
 
-/**
- * 权项起始标记：`1.` / `2、` / `权利要求3：` 等行首编号。
- *
- * 句点后紧跟数字的是小数（`1.5 倍`），右括号结尾的是列举子项（`1）壳体`），两者都不开新权项。
- */
-const CLAIM_MARKER = /^\s*(?:权利要求\s*)?(\d+)\s*[.、．：:](?!\d)\s*/u
-
-/** 权项编号后应出现的权利要求开头；子项枚举与普通正文不满足。 */
-const CLAIM_PREAMBLE = /^(?:一种|本实用新型|根据权利要求|如权利要求|依据权利要求|按照权利要求|权利要求\s*\d+)/u
-
-/** 从属权利要求常见的引用开头；两个分支都要求出现在正文开头。 */
-const DEPENDENT_PREFIX = /^(?:(?:根据|如|依据|按照)\s*权利要求\s*\d+|权利要求\s*\d+\s*(?:所述|中任一项|任一))/u
-
-/** 一个权项段：编号与正文。 */
+/** 一个权项段：编号与正文（折行按共享解析器直接拼接）。 */
 export type ClaimSegment = {
   /** 权项编号。 */
   number: number
-  /** 权项正文（不含编号标记）。 */
+  /** 权项正文（不含编号标记，折行已拼接）。 */
   text: string
+}
+
+/** 内部权项解析结果：在切分结果外保留共享解析器的独立／从属身份。 */
+type ResolvedClaim = ClaimSegment & {
+  /** 是否为独立权利要求。 */
+  independent: boolean
 }
 
 /** 切分结果：权项段与是否识别到编号。 */
 type ClaimSplit = {
   /** 按出现顺序排列的权项段。 */
-  segments: ClaimSegment[]
+  claims: ResolvedClaim[]
   /** 至少识别到一个权项编号时为 true；整段回退为权项 1 时为 false。 */
   numbered: boolean
+}
+
+/**
+ * 解析权项正文的独立／从属身份：共享解析器要求已有在先权项才能展开概括引用，
+ * 无编号回退时用一条合成在先权项承载，保证身份判定与编号文本同源。
+ */
+function fallbackIndependent(text: string): boolean {
+  // 正文非空；前置可解析标题后，折叠为单行的正文必成为第 2 项。
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- non-empty body follows a parseable heading
+  return parseClaimDocument(`1. 占位。\n2. ${text.replace(/\r?\n/gu, ' ')}`).claims[1]!.independent
 }
 
 /**
@@ -47,35 +51,38 @@ type ClaimSplit = {
  * @param claims - 权利要求书全文。
  * @returns 权项段与是否识别到编号。
  */
+/** 兼容旧输入格式的权项标题：`权利要求1：`、`1：` 等行首编号。 */
+const LEGACY_CLAIM_HEADING = /^\s*(?:权利要求\s*)?([0-9０-９]+)\s*[.、．：:](?![0-9０-９])\s*/u
+
+/**
+ * 把旧式权项标题规范为共享解析器接受的 `N. 正文` 行，保留正文内容。
+ * @param claims - 权利要求书全文。
+ * @returns 规范标题后的文本。
+ */
+function normalizeClaimHeadings(claims: string): string {
+  return claims
+    .split(/\r?\n/u)
+    .map((line) => {
+      const match = LEGACY_CLAIM_HEADING.exec(line)
+      if (match === null) return line
+      return `${match[1] as string}. ${line.slice(match[0].length)}`
+    })
+    .join('\n')
+}
+
 function segmentClaims(claims: string): ClaimSplit {
-  const segments: ClaimSegment[] = []
-  let current: { number: number; lines: string[] } | undefined
-  let numbered = false
-  for (const line of claims.split(/\r?\n/u)) {
-    const marker = CLAIM_MARKER.exec(line)
-    if (marker !== null) {
-      /* v8 ignore next -- CLAIM_MARKER always captures the claim number. */
-      const number = parseSafeClaimNumber(marker[1] as string)
-      const text = line.slice(marker[0].length)
-      // 编号递增且正文像权项开头才开新段；列举子项与小数的正文不满足。
-      if (number !== undefined && number > (current?.number ?? 0) && CLAIM_PREAMBLE.test(text)) {
-        if (current !== undefined) {
-          segments.push({ number: current.number, text: current.lines.join('\n').trim() })
-        }
-        current = { number, lines: [text] }
-        numbered = true
-        continue
-      }
+  const parsed = parseClaimDocument(normalizeClaimHeadings(claims)).claims
+  if (parsed.length > 0) {
+    return {
+      claims: parsed.map(claim => ({ number: claim.number, text: claim.text, independent: claim.independent })),
+      numbered: true,
     }
-    if (current !== undefined) current.lines.push(line)
   }
-  if (current !== undefined) {
-    segments.push({ number: current.number, text: current.lines.join('\n').trim() })
-  }
-  const filled = segments.filter(segment => segment.number > 0 && segment.text.length > 0)
-  if (filled.length > 0) return { segments: filled, numbered }
   const body = claims.trim()
-  return { segments: body === '' ? [] : [{ number: 1, text: body }], numbered: false }
+  return {
+    claims: body === '' ? [] : [{ number: 1, text: body, independent: fallbackIndependent(body) }],
+    numbered: false,
+  }
 }
 
 /**
@@ -84,7 +91,7 @@ function segmentClaims(claims: string): ClaimSplit {
  * @returns 按出现顺序排列的权项段；空文本返回空数组。
  */
 export function splitClaims(claims: string): ClaimSegment[] {
-  return segmentClaims(claims).segments
+  return segmentClaims(claims).claims.map(claim => ({ number: claim.number, text: claim.text }))
 }
 
 /**
@@ -96,24 +103,19 @@ export function hasClaimNumbering(claims: string): boolean {
   return segmentClaims(claims).numbered
 }
 
-/** 判断一个权项是否从属：引用开头即从属，其余按独立权项处理。 */
-function isDependent(text: string): boolean {
-  return DEPENDENT_PREFIX.test(text)
-}
-
-/** 取前序部分：`其特征在于` 之前；没有该标记时取前 80 字。 */
+/** 取前序部分：特征部分标记之前；没有该标记时取前 80 字。 */
 function preambleOf(text: string): string {
-  // oxlint-disable-next-line typescript/no-non-null-assertion -- split always yields at least one element
-  const before = text.split(/其特征在于/u)[0]!.trim()
+  const marker = CHARACTERIZING_MARKER_RE.exec(text)
+  const before = (marker === null ? text : text.slice(0, marker.index)).trim()
   const candidate = before.length > 0 ? before : text.slice(0, 80).trim()
   return candidate.replace(/[，,。；;：:]+$/u, '').trim()
 }
 
-/** 取特征部分：`其特征在于` 之后；没有该标记时省略。 */
+/** 取特征部分：特征部分标记之后；没有该标记时省略。 */
 function characterizedOf(text: string): string | undefined {
-  const parts = text.split(/其特征在于/u)
-  if (parts.length < 2) return undefined
-  const characterized = parts.slice(1).join('其特征在于').replace(/^[，,：:；;\s]+/u, '').trim()
+  const marker = CHARACTERIZING_MARKER_RE.exec(text)
+  if (marker === null) return undefined
+  const characterized = text.slice(marker.index + marker[0].length).replace(/^[，,：:；;\s]+/u, '').trim()
   return characterized.length === 0 ? undefined : characterized
 }
 
@@ -123,12 +125,12 @@ function characterizedOf(text: string): string | undefined {
  * @returns 权项列表；没有可解析文本时为空数组。
  */
 export function deriveClaimUnits(claims: string): ClaimUnitInput[] {
-  return splitClaims(claims).map((segment) => {
-    const characterized = characterizedOf(segment.text)
+  return segmentClaims(claims).claims.map((claim) => {
+    const characterized = characterizedOf(claim.text)
     return {
-      number: segment.number,
-      kind: isDependent(segment.text) ? 'dependent' : 'independent',
-      preamble: preambleOf(segment.text),
+      number: claim.number,
+      kind: claim.independent ? 'independent' : 'dependent',
+      preamble: preambleOf(claim.text),
       ...(characterized === undefined ? {} : { characterized }),
     }
   })

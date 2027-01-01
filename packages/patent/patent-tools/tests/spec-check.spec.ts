@@ -298,6 +298,28 @@ describe('SpecCheckHandler', () => {
     expect(violations.find(v => v.rule === 'claim_unity')?.severity).toBe('error')
   })
 
+  it('F-PAT-476：派生权项把概括引用项作为独立从属条目并分别抽特征', async () => {
+    const claims = [
+      '1. 一种检测装置，其特征在于，包括所述壳体与所述弹簧。',
+      '2. 根据前述权利要求中任一项所述的检测装置，其特征在于，还包括滤芯。',
+      '3. 根据权利要求1至2中任意一项所述的检测装置，其特征在于，还包括电机。',
+    ].join('\n')
+    const out = await run({
+      mode: 'claims',
+      text: `${VALID_SPEC}\n本实施例的壳体、弹簧、滤芯与电机协同工作。`,
+      claims,
+    })
+    const units = out.claim_units as { number: number; kind: string }[]
+    expect(units.map(unit => unit.number)).toEqual([1, 2, 3])
+    expect(units.map(unit => unit.kind)).toEqual(['independent', 'dependent', 'dependent'])
+    const entries = out.coverage_entries as { claim_id: string; features: string[] }[]
+    expect(entries.map(entry => entry.claim_id)).toEqual(['claim_1', 'claim_2', 'claim_3'])
+    expect(entries.find(entry => entry.claim_id === 'claim_2')?.features).toContain('滤芯')
+    expect(entries.find(entry => entry.claim_id === 'claim_2')?.features).not.toContain('电机')
+    expect(entries.find(entry => entry.claim_id === 'claim_3')?.features).toContain('电机')
+    expect(out.spec_check_passed).toBe(true)
+  })
+
   it('derives numeral_table from the configured table when the state has none', async () => {
     const withTable = new SpecCheckHandler({
       loadNumeralTables: async () => ({

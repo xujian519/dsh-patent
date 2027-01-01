@@ -113,10 +113,26 @@ export interface DocumentClaim {
   end: number
   /** Trimmed exact source text of the claim. */
   text: string
-  /** Whether the claim has no referenced claim numbers. */
+  /** Whether the claim declares a dependent reference (or has resolved referenced claim numbers). */
   type: 'independent' | 'dependent'
   /** Referenced claim numbers sorted ascending. */
   references: number[]
+}
+
+/** One claim-reference fragment that could not be fully resolved. */
+export interface DocumentReferenceIssue {
+  /** Classification of the reference problem. */
+  kind: 'reversed-range' | 'range-too-wide' | 'unresolved-reference'
+  /** Claim number that contains the reference. */
+  claimNumber: number
+  /** UTF-16 source offset of the reference fragment. */
+  offset: number
+  /** Original source text of the reference fragment. */
+  raw: string
+  /** Claim numbers still parsed from the fragment, sorted ascending. */
+  references: number[]
+  /** Human-readable diagnostic message. */
+  message: string
 }
 
 /** One numbering finding for claims or bracketed paragraphs. */
@@ -141,6 +157,8 @@ export interface DocumentAnalysis {
   claims: DocumentClaim[]
   /** Claim and paragraph numbering issues sorted by source offset. */
   numberingIssues: DocumentNumberIssue[]
+  /** Claim-reference parsing and resolution issues sorted by source offset. */
+  referenceIssues: DocumentReferenceIssue[]
 }
 
 /** Analysis bound to one exact committed document revision. */

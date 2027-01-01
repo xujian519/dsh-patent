@@ -115,6 +115,7 @@ function analysisResult(): DocumentAnalysisResult {
       { kind: 'gap', target: 'paragraph', value: '[4]', offset: 2, message: 'gap' },
       { kind: 'malformed', target: 'claim', value: '一', offset: 3, message: 'bad' },
     ],
+    referenceIssues: [],
   }
 }
 
@@ -1058,6 +1059,7 @@ describe('WritingView', () => {
       sections: [],
       claims: [],
       numberingIssues: [],
+      referenceIssues: [],
     }))
     renderView(api)
     expect(await screen.findByText('说明书正文')).toBeTruthy()

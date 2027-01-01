@@ -8,9 +8,15 @@
 
 export { findAntecedentGaps, referencedTerms, type AntecedentGap, type ReferencedTerm } from './antecedent.ts'
 export { lintClaimText } from './checks.ts'
-export { parseClaimDocument, type ParsedClaimDocument } from './parse.ts'
-export { parseSafeClaimNumber } from './references.ts'
-export type { ClaimReferenceDefect } from './references.ts'
+export {
+  matchClaimHeading,
+  parseClaimDocument,
+  parseClaimHeadingNumber,
+  type ClaimHeadingMatch,
+  type ParsedClaimDocument,
+} from './parse.ts'
+export { CHARACTERIZING_MARKER_RE, parseClaimReferenceRange, parseSafeClaimNumber } from './references.ts'
+export type { ClaimReferenceDefect, ClaimReferenceRange } from './references.ts'
 export type {
   ClaimLintFinding,
   ClaimLintOptions,

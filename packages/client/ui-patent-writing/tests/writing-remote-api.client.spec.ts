@@ -131,6 +131,7 @@ function makeSuccessRemote(): {
     sections: [{ kind: 'description', start: 0, end: 5, text: '说明书正文' }],
     claims: [],
     numberingIssues: [],
+    referenceIssues: [],
   }
   const adopted: AdoptedDocumentResult = {
     status: 'committed',

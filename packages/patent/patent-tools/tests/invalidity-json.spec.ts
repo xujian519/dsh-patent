@@ -54,6 +54,16 @@ describe('readInvalidityConclusion', () => {
     ])
   })
 
+  it('F-PAT-499：reads explicit unassessed markers on novelty and distinguishing entries', () => {
+    const { conclusion, defects } = readInvalidityConclusion({
+      novelty: [{ targetId: 'D1', claims: [{ claimNo: 1, unassessed: true }] }],
+      distinguishing: [{ claimNo: 1, elementIds: [], unassessed: true }],
+    })
+    expect(defects).toEqual([])
+    expect(conclusion.novelty[0]?.claims[0]).toMatchObject({ claimNo: 1, unassessed: true })
+    expect(conclusion.distinguishing[0]).toMatchObject({ claimNo: 1, elementIds: [], unassessed: true })
+  })
+
   it('drops a reference-range issue without a valid claim number, raw text or problem', () => {
     const { conclusion, defects } = readInvalidityConclusion({
       claimRefIssues: [

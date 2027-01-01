@@ -150,6 +150,7 @@ const CLAIM_NOVELTY_COVERAGE_SCHEMA = {
     includesReferredClaims: { type: 'boolean', required: true },
     referredClaimNos: { ...NUMBER_ARRAY_SCHEMA, required: true },
     missingReferredClaims: NUMBER_ARRAY_SCHEMA,
+    unassessed: { type: 'boolean', const: true },
     alternatives: { type: 'array', items: CLAIM_ALTERNATIVE_SCHEMA },
   },
 } as const
@@ -235,6 +236,7 @@ const DISTINGUISHING_CLAIM_SCHEMA = {
   properties: {
     claimNo: { type: 'integer', required: true },
     elementIds: { ...STRING_ARRAY_SCHEMA, required: true },
+    unassessed: { type: 'boolean', const: true },
     alternatives: {
       type: 'array',
       items: {

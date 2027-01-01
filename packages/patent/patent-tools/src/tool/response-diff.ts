@@ -108,6 +108,7 @@ export function createResponseDiffTool(deps: ResponseDiffDeps = {}): ToolDefinit
         type: 'object',
         additionalProperties: false,
         properties: {
+          comparable: { type: 'boolean', required: true },
           changed: { type: 'boolean', required: true },
           diffs: {
             type: 'array',

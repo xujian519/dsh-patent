@@ -84,6 +84,7 @@ function readNoveltyClaim(
     missing: textList(recordValue(value, 'missing')),
     includesReferredClaims: recordFlag(value, 'includesReferredClaims'),
     referredClaimNos: numberList(recordValue(value, 'referredClaimNos')),
+    ...(recordFlag(value, 'unassessed') ? { unassessed: true as const } : {}),
     ...(missingReferredClaims.length > 0 ? { missingReferredClaims } : {}),
     ...(alternatives.length > 0 ? { alternatives } : {}),
   }
@@ -116,6 +117,7 @@ function readDistinguishing(
   return {
     claimNo,
     elementIds: textList(recordValue(value, 'elementIds')),
+    ...(recordFlag(value, 'unassessed') ? { unassessed: true as const } : {}),
     ...(alternatives.length > 0 ? { alternatives } : {}),
   }
 }

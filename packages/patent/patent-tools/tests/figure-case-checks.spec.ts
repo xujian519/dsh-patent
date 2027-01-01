@@ -187,6 +187,51 @@ describe('case-checks', () => {
     expect(computed.checks.claimReferenceCheck.findings.map(finding => finding.check)).toContain('ref-not-on-figure')
   })
 
+  it('F-PAT-518：否定关系不生成正向关系绑定，双重否定与含否定字名称不误判', () => {
+    const kinds = (claim: string): string[] => deriveClaimBindings([claim])
+      .flatMap(binding => binding.relation === undefined ? [] : [binding.relation.kind])
+    expect(kinds('1. 壳体（1）与盖板（2）连接。')).toEqual(['connects'])
+    expect(kinds('1. 壳体（1）与盖板（2）不连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）不与盖板（2）连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）不直接电连接盖板（2）。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）不直接电连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）未驱动盖板（2）。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）不相邻。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）不能连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）不得连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）无法驱动盖板（2）。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）没有连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）不再连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）无需连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）无须连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）不允许连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）不准连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）不必连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）未曾连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）不曾连接。')).toEqual([])
+    expect(kinds('1. 壳体（1）与盖板（2）并非不连接。')).toEqual(['connects'])
+    expect(kinds('1. 壳体（1）与盖板（2）不得不连接。')).toEqual(['connects'])
+    expect(kinds('1. 不锈钢（1）与无缝管（2）连接。')).toEqual(['connects'])
+    expect(kinds('1. 无线模块（1）与壳体（2）连接。')).toEqual(['connects'])
+    expect(kinds('1. 壳体（1）与盖板（2）不连接，盖板（2）与底座（3）连接。')).toEqual(['connects'])
+    expect(kinds('1. 壳体（1）与盖板（2）非常牢固地连接。')).toEqual(['connects'])
+    expect(kinds('1. 壳体1与盖板2连接。')).toEqual(['connects'])
+    expect(kinds('1. 壳体1与盖板2不连接。')).toEqual([])
+    expect(kinds('1. 壳体（ 1 ）与盖板（ 2 ）连接。')).toEqual(['connects'])
+    expect(kinds('1. 壳体（1）不与盖板（ 2 ）连接。')).toEqual([])
+    const artifacts = [artifactFor(1, [
+      { id: 'c1', name: '壳体', numeral: '1' },
+      { id: 'c2', name: '盖板', numeral: '2' },
+    ], [])]
+    const computed = computeCaseChecks({
+      claims: ['1. 壳体（1）与盖板（2）不连接。'],
+      figures: figureMarkEntriesFromArtifacts(artifacts),
+    })
+    expect(computed.bindings.some(binding => binding.relation !== undefined)).toBe(false)
+    expect(computed.checks.claimRelationCheck.findings).toEqual([])
+    expect(computed.checks.claimRelationCheck.status).not.toBe('failed')
+  })
+
   it('does not fabricate relations from a three-pair clause', () => {
     const bindings = deriveClaimBindings(['1. 一种装置，其特征在于，壳体（1）通过轴承（3）与盖板（2）连接。'])
     expect(bindings.some(binding => binding.relation !== undefined)).toBe(false)

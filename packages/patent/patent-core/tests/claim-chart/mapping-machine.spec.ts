@@ -211,13 +211,21 @@ it('逐权项覆盖：多项从属权项全部替代方案都有缺口时，摘�
   expect(third?.alternatives?.map(alternative => alternative.missing)).toEqual([['1b'], ['1b', '2b']])
 })
 
-it('逐权项覆盖：所引权项没有要素时不判全覆盖', () => {
+it('逐权项覆盖：所引权项没有要素时不判全覆盖，未拆权项显式未评估', () => {
   const elements: ClaimElement[] = [{ id: '2a', claimNo: 2, text: '所述滤芯为折叠式', kind: 'limitation' }]
   const refs: ClaimRef[] = [
     { claimNo: 1, claimType: 'independent', refersTo: [] },
     { claimNo: 2, claimType: 'dependent', refersTo: [1] },
   ]
-  const [second] = deriveNoveltyCoverageByClaim([row('2a', 'D1', 'literal')], 'D1', elements, refs)
+  const [first, second] = deriveNoveltyCoverageByClaim([row('2a', 'D1', 'literal')], 'D1', elements, refs)
+  expect(first).toEqual({
+    claimNo: 1,
+    covered: false,
+    missing: [],
+    includesReferredClaims: false,
+    referredClaimNos: [],
+    unassessed: true,
+  })
   expect(second).toMatchObject({
     claimNo: 2,
     covered: false,
@@ -234,7 +242,11 @@ it('逐权项覆盖：引用链上多个权项没有要素时按权项号列出'
     { claimNo: 2, claimType: 'dependent', refersTo: [1] },
     { claimNo: 4, claimType: 'dependent', refersTo: [2] },
   ]
-  const [fourth] = deriveNoveltyCoverageByClaim([row('4a', 'D1', 'literal')], 'D1', elements, refs)
+  const coverage = deriveNoveltyCoverageByClaim([row('4a', 'D1', 'literal')], 'D1', elements, refs)
+  expect(coverage.map(entry => [entry.claimNo, entry.unassessed === true])).toEqual([
+    [1, true], [2, true], [4, false],
+  ])
+  const fourth = coverage.find(entry => entry.claimNo === 4)
   expect(fourth).toMatchObject({ claimNo: 4, covered: false, missingReferredClaims: [1, 2] })
 })
 

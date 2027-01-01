@@ -60,6 +60,22 @@ const RELATION_VERBS: readonly { readonly verb: string; readonly kind: RelationK
   { verb: '包含', kind: 'contains' },
 ]
 
+/** 否定词；长词在前，避免「并不/不能/没有」被拆成单字。 */
+const RELATION_NEGATOR =
+  '(?:并非|并未|并不|没有|未能|未曾|不曾|无需|无须|不允许|不准|不必|不再|不能|不得|不可|无法|不会|不是|避免|防止|禁止|不|未|没|无|非(?!常))'
+
+/** 否定词与关系动词之间允许的副词。 */
+const RELATION_NEGATION_MODIFIER = '(?:直接(?:地)?|相互|彼此|实际|真正)?'
+
+/** 否定词与部件对之间允许的连接词（「不与盖板（2）连接」）。 */
+const RELATION_NEGATION_CONNECTOR = '(?:与|和|同|及|跟)?'
+
+/** 位于关系动词前的否定串；连续否定词按奇偶判语义（双重否定为肯定）。 */
+const RELATION_NEGATION_TAIL = new RegExp(
+  `(?:${RELATION_NEGATOR}${RELATION_NEGATION_MODIFIER}${RELATION_NEGATION_CONNECTOR})+$`,
+  'u',
+)
+
 /** 案级检查重算的输入。 */
 export type CaseCheckInput = {
   /** 权项正文；给出时从正文推导权项绑定。 */
@@ -178,6 +194,51 @@ export function deriveClaimBindings(claims: readonly string[]): CaseClaimBinding
   return bindings
 }
 
+/** 一个分句内的「名称+标号」对与标号位置。 */
+type ClausePair = {
+  readonly pair: {
+    readonly name: string
+    readonly numeral: string
+  }
+  readonly numeralAt: number
+}
+
+/**
+ * 把关系动词之前的部件名与标号替换为空白，避免名称里含「无」等字样时被当成否定词。
+ * @param clause - 当前分句。
+ * @param clauseStart - 分句在权项正文中的起点。
+ * @param clausePairs - 分句内的部件对。
+ * @param keywordAt - 关系动词在权项正文中的位置。
+ * @returns 供否定词检查的动词前文本（去掉尾部空白）。
+ */
+function maskedRelationPrefix(
+  clause: string,
+  clauseStart: number,
+  clausePairs: readonly ClausePair[],
+  keywordAt: number,
+): string {
+  const chars = clause.split('')
+  for (const entry of clausePairs) {
+    const numeralLocal = entry.numeralAt - clauseStart
+    const start = Math.max(clause.lastIndexOf(entry.pair.name, numeralLocal), 0)
+    const end = numeralLocal + entry.pair.numeral.length
+    for (let index = start; index < end && index < chars.length; index += 1) chars[index] = ' '
+  }
+  return chars.join('').slice(0, keywordAt - clauseStart).replace(/[\s）)]+$/u, '')
+}
+
+/**
+ * 判断关系动词前是否存在奇数次否定。
+ * @param prefix - 已遮住部件名称的动词前文本。
+ * @returns 关系被否定时为 true；双重否定返回 false。
+ */
+function isNegatedRelation(prefix: string): boolean {
+  const tail = RELATION_NEGATION_TAIL.exec(prefix)
+  if (tail === null) return false
+  const negators = new RegExp(RELATION_NEGATOR, 'gu')
+  return [...tail[0].matchAll(negators)].length % 2 === 1
+}
+
 /**
  * 按分句抽取显式关系：两个「名称+标号」与一个关系动词同现时分句才生成关系。
  * @param text - 单条权项正文。
@@ -219,6 +280,7 @@ function extractClaimRelations(text: string): ClaimRelation[] {
     const sourceEntry = first
     const targetEntry = second
     if (sourceEntry.pair.numeral === targetEntry.pair.numeral) continue
+    if (isNegatedRelation(maskedRelationPrefix(clause, range.start, clausePairs, keywordAt))) continue
     const direction = defaultRelationDirection(hit.kind)
     const key = `${sourceEntry.pair.numeral}|${targetEntry.pair.numeral}|${hit.kind}|${direction}`
     if (seen.has(key)) continue

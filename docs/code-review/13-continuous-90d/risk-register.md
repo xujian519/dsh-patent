@@ -14,7 +14,7 @@
 | 6 | F-PAT-164 | PAT-F | Medium | 受管成文未执行已声明的返回记录联合校验，相关校验模块在生产路径无消费者 | 已修复（PR #1305） |
 | 7 | F-PAT-165 | PAT-G | Medium | 专利工具与工作台接受空白审批密钥，部分直接读取路径还会在无密钥时信任签发方 | 已修复（分支 `fix/review-90d-p2-pat-gates-b2`；PR #1354） |
 | 8 | F-PAT-166 | PAT-H | Medium | 共享兼容案件的操作编号未包含案件身份，相同 requestId 可跨案触发全局操作冲突 | 待批准 |
-| 9 | F-PAT-167 | PAT-I | Medium | 权利要求中的畸形或过宽引用被解析为空，整项被误分类为独立权利要求 | 待批准 |
+| 9 | F-PAT-167 | PAT-I | Medium | 权利要求中的畸形或过宽引用被解析为空，整项被误分类为独立权利要求 | 已修复（分支 `fix/review-90d-p2-pat-claim-parsing`；PR #1357） |
 | 10 | F-DOC-023 | DOC-A | Medium | 超过 80 字符或含花括号/换行的变量名与 `{{…}}` 同时逃过模板替换、残留报告与交付门禁 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 11 | F-DOC-024 | DOC-C | Medium | 会话释放与输出保存并发时，释放可先结束并留下该会话的转换文件 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
 | 12 | F-PAT-168 | PAT-J | Medium | 编辑中的正文暂存重命名候选并采纳后，恢复稿被清除，未提交修改静默丢失 | 待批准 |
@@ -297,11 +297,11 @@
 | 289 | F-PAT-402 | PAT-IK | Low | case-anchors 解析把缺失或错误类型的 source/stats 直接断言为必需对象 | 待批准 |
 | 290 | F-PAT-403 | PAT-IL | Low | 语料元数据 parseInt 接受尾随垃圾与小数，并原样展示非法索引时间 | 待批准 |
 | 291 | F-PAT-404 | PAT-IM | Low | claim_lint 漏认“到/～/~”范围符，已解析的多项从属范围引用被误报为并列 | 待批准 |
-| 292 | F-PAT-405 | PAT-IN | Medium | 独立权项检测误判 2.1/任意一项，并把超安全编号舍入成另一权项进入答复计划 | 待批准 |
+| 292 | F-PAT-405 | PAT-IN | Medium | 独立权项检测误判 2.1/任意一项，并把超安全编号舍入成另一权项进入答复计划 | 已修复（分支 `fix/review-90d-p2-pat-claim-parsing`；PR #1357） |
 | 293 | F-PAT-406 | PAT-IO | Low | claim_lint 只按全角逗号切特征部分，ASCII 逗号前序的“用于”被误报 | 待批准 |
 | 294 | F-PAT-407 | PAT-IP | Low | 共享引用解析漏“依据”引导语，同一从属权项在 claim-lint 与 claim-chart 身份相反 | 待批准 |
 | 295 | F-PAT-408 | PAT-IQ | Low | 引用基础术语边界跳过上盖/内圈等起始字，又把谓语并入名词制造假缺口 | 待批准 |
-| 296 | F-PAT-409 | PAT-IR | Medium | response_diff 在两侧都无法解析时仍宣称权项文本一致、本次未修改 | 待批准 |
+| 296 | F-PAT-409 | PAT-IR | Medium | response_diff 在两侧都无法解析时仍宣称权项文本一致、本次未修改 | 已修复（分支 `fix/review-90d-p2-pat-claim-parsing`；PR #1357） |
 | 297 | F-PAT-410 | PAT-IS | Low | pin-cite 接受倒序段号范围，正序范围也只验两端不查中段缺失 | 待批准 |
 | 298 | F-PAT-411 | PAT-IT | Low | loadClaimChart 只验两个顶层数组，坏行或 targets=null 被接收并在下游抛 TypeError | 待批准 |
 | 299 | F-PAT-412 | PAT-IU | Medium | 英文日期分支把非法月份按首三字母猜值，并把 0001–0099 年错映成 19xx 高可靠现有技术 | 已修复（PR #1317） |
@@ -368,7 +368,7 @@
 | 360 | F-PAT-473 | PAT-LD | Low | generate_structure_figure 缓存命中不检查取消，signal 已中止仍返回旧产物 | 待批准 |
 | 361 | F-PAT-474 | PAT-LE | High | 从属权利要求不并入引用链特征，缺独立权项特征仍可按附加特征得出 literal 与 high | 已修复（PR #1313） |
 | 362 | F-PAT-475 | PAT-LF | Low | TRIZ 方向 1–3 条限制未在应用阶段执行，8 条方向全部生成候选且零方向仍报 ok | 待批准 |
-| 363 | F-PAT-476 | PAT-LG | Medium | claim-inputs 不认概括引用从属项，标准权项被并入前项并从 A26.4 覆盖条目中漏掉 | 待批准 |
+| 363 | F-PAT-476 | PAT-LG | Medium | claim-inputs 不认概括引用从属项，标准权项被并入前项并从 A26.4 覆盖条目中漏掉 | 已修复（分支 `fix/review-90d-p2-pat-claim-parsing`；PR #1357） |
 | 364 | F-PAT-477 | PAT-LH | Low | receiptFromToolExecution 将内置 apply_patch 记为 write:false，证据收据读写分类失真 | 待批准 |
 | 365 | F-PAT-478 | PAT-LI | Medium | 实施例覆盖矩阵按裸子串匹配数值，10mm 被说明书中的 110mm 误判为已覆盖 | 待批准 |
 | 366 | F-PAT-479 | PAT-LJ | Medium | 构造层级同一子部件多个父节点按输入顺序静默覆盖，核验结论可因换序翻转 | 待批准 |
@@ -391,7 +391,7 @@
 | 383 | F-PAT-496 | PAT-MA | Medium | 所级体例 types 接受已登记图型别名却按原键保存，flowchart/cross_section 等覆盖静默不生效 | 待批准 |
 | 384 | F-PAT-497 | PAT-MB | Low | build_pdir_figure_artifact 直接解析体例，未知字段/YAML 错误以裸 StyleError 逃逸且无工具错误码 | 待批准 |
 | 385 | F-PAT-498 | PAT-MC | Medium | 拼版纸面净距下限借 mechanical.section 解析并应用单图型覆盖，与所级 leader 策略取值不一致 | 待批准 |
-| 386 | F-PAT-499 | PAT-MD | Medium | 多权项仅拆出部分权项时 validateElements 仍通过，未拆权项在无效结论与区别特征中静默消失 | 待批准 |
+| 386 | F-PAT-499 | PAT-MD | Medium | 多权项仅拆出部分权项时 validateElements 仍通过，未拆权项在无效结论与区别特征中静默消失 | 已修复（分支 `fix/review-90d-p2-pat-claim-parsing`；PR #1357） |
 | 387 | F-PAT-500 | PAT-ME | Low | 无行首编号的单条权利要求回退全文校验时接受 0/9 等虚构 claimNo | 待批准 |
 | 388 | F-PAT-501 | PAT-MF | Low | draft-review 的 featureId 只验非空，换行可伪造下一轮复核清单、报告条目与账本编号 | 待批准 |
 | 389 | F-PAT-502 | PAT-MG | Medium | GroundednessHandler 不校验评分覆盖与取值，空分数/漏评/字符串分数均回报全部特征依据充分 | 已修复（分支 `fix/review-90d-p2-pat-evidence`；PR #1356） |
@@ -410,7 +410,7 @@
 | 402 | F-PAT-515 | PAT-MT | Low | drawingComplianceChecks 仅 figureCount>=2 才报缺图号，CNIPA 单幅无图号合规警告漏报 | 待批准 |
 | 403 | F-PAT-516 | PAT-MU | Medium | scanSvg 不继承父 g 的 stroke-dasharray，结构后处理写出的隐藏线虚线被当作实线参与线宽量测 | 待批准 |
 | 404 | F-PAT-517 | PAT-MV | Medium | svgToDxf 忽略 stroke-dasharray，虚线隐藏线导出 DXF 变成连续实线且无警告 | 待批准 |
-| 405 | F-PAT-518 | PAT-MW | Medium | deriveClaimBindings 把否定权项关系抽成正向关系，案级关系覆盖与图中连边要求反向 | 待批准 |
+| 405 | F-PAT-518 | PAT-MW | Medium | deriveClaimBindings 把否定权项关系抽成正向关系，案级关系覆盖与图中连边要求反向 | 已修复（分支 `fix/review-90d-p2-pat-claim-parsing`；PR #1357） |
 | 406 | F-PAT-519 | PAT-MX | Medium | pdirFigureSource 按整案组件/关系统计 CAD 证据，另一幅图的 cad-model 来源可把本图提升为 passed | 待批准 |
 | 407 | F-PAT-520 | PAT-MY | Medium | 状态图 initial 伪状态带非空 label 时分配标号，后续状态跳号且输出多出图上不可见的组件 | 待批准 |
 | 408 | F-PAT-521 | PAT-MZ | Low | insideRegion 未排除多边形边界点，轮廓/孔边界归属随边方向变化并违反严格内部契约 | 待批准 |
@@ -621,7 +621,7 @@
 | 613 | F-PAT-704 | PAT-UW | Medium | 团队成员名与团队名原样进入子代理系统 persona，可注入独立指令并因双花括号触发模板变量错误 | 待批准 |
 | 614 | F-PAT-705 | PAT-UX | Medium | 团队状态投影用普通对象存收件箱，`__proto__` 成员的消息被确认后从 JSON 视图消失 | 待批准 |
 | 615 | F-PAT-706 | PAT-UY | Low | analyzeDocumentText 只按 LF 切行，合法 CR-only 文稿的章节、权项与段号诊断全部静默丢失 | 待批准 |
-| 616 | F-PAT-707 | PAT-UZ | Medium | analyzeDocumentText 把 2.1 子项识别成另一项权利要求 2，截断原从属权项并误报重复 | 待批准 |
+| 616 | F-PAT-707 | PAT-UZ | Medium | analyzeDocumentText 把 2.1 子项识别成另一项权利要求 2，截断原从属权项并误报重复 | 已修复（分支 `fix/review-90d-p2-pat-claim-parsing`；PR #1357） |
 | 617 | F-PAT-708 | PAT-VA | Low | patent_fees 超窗滞纳金或减缴比例缺失时 payable 为空却标记行“已核验”，部分合计又排除该“已核验”行 | 待批准 |
 | 618 | F-PAT-709 | PAT-VB | Low | 公开 computeFees 接受空 triggers 或负数量，绕过工具入口拒绝 | 待批准 |
 | 619 | F-PAT-710 | PAT-VC | Low | PatsnapChannel 的 401/403/500 分支直接抛错，不取消未消费的响应体与超时资源 | 待批准 |

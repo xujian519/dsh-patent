@@ -236,6 +236,58 @@ describe('detectIndependentClaims', () => {
     expect(detectIndependentClaims('')).toEqual([])
     expect(detectIndependentClaims('权利要求1不具备创造性。')).toEqual([])
   })
+
+  it('F-PAT-405：2.1 子项与 1）子项不当作新权项，全角编号与真正 10. 权项正常识别', () => {
+    const text = [
+      '1. 一种装置，包括壳体。',
+      '2. 根据权利要求1所述的装置，其特征在于：',
+      '2.1 所述壳体为金属；',
+      '2.2 所述壳体设置有孔；',
+      '1）所述孔为圆孔。',
+      '10. 根据权利要求2所述的装置，其特征在于，还包括滤芯。',
+      '１１．一种方法，包括步骤。',
+    ].join('\n')
+    expect(detectIndependentClaims(text)).toEqual([1, 11])
+  })
+
+  it('F-PAT-405：裸引用与带前缀的任意一项、之一均判从属', () => {
+    const text = [
+      '1. 一种装置。',
+      '2. 根据权利要求1至1中任意一项所述的装置。',
+      '3. 根据权利要求1至2中任何一项所述的装置。',
+      '4. 根据权利要求1至3中任一项所述的装置。',
+      '5. 根据权利要求1至4之一所述的装置。',
+      '6. 根据前述权利要求中任一项所述的装置。',
+      '7. 如上述权利要求之一所述的装置。',
+      '8. 一种方法。',
+    ].join('\n')
+    expect(detectIndependentClaims(text)).toEqual([1, 8])
+  })
+
+  it('F-PAT-405：超过权项标题上限的编号不进入独立权项或答复计划', () => {
+    expect(detectIndependentClaims('10001. 一种装置。\n1e21. 一种方法。')).toEqual([])
+    const independent = detectIndependentClaims('1. 一种装置。\n2. 根据前述权利要求中任一项所述的装置。\n3. 一种方法。')
+    expect(independent).toEqual([1, 3])
+    const plan = buildResponsePlan(
+      parseOfficeAction('权利要求2的保护范围不清楚，不符合专利法第26条第4款的规定。'),
+      { independentClaims: independent },
+    )
+    expect(plan.amendmentRows).toEqual([
+      expect.objectContaining({ claim: 2, kind: 'dependent', action: 'adjust-reference' }),
+    ])
+  })
+
+  it('F-PAT-405 复核：依据、同与 en dash 引用判为从属', () => {
+    const text = [
+      '1. 一种装置。',
+      '2. 依据权利要求1所述的装置。',
+      '3. 依据前述权利要求中任一项所述的装置。',
+      '4. 同权利要求1所述的装置。',
+      '5. 根据权利要求1–2所述的装置。',
+      '6. 一种方法。',
+    ].join('\n')
+    expect(detectIndependentClaims(text)).toEqual([1, 6])
+  })
 })
 
 describe('formatResponsePlan', () => {

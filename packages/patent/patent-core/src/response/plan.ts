@@ -20,7 +20,7 @@
  */
 
 import { REJECTION_SHORT_LABELS, type NoticeRejectionGround, type ParsedOfficeAction } from '../notice/index.ts'
-import { parseSafeClaimNumber } from '../claim-lint/references.ts'
+import { parseClaimDocument } from '../claim-lint/parse.ts'
 import type { ClaimKind } from '../claim-coverage/index.ts'
 import { diffClaims, formatClaimDiffReport, type ClaimDiffReport } from '../claim-diff/index.ts'
 import {
@@ -236,10 +236,6 @@ function claimKind(claim: number, independentClaims: readonly number[]): ClaimKi
   return independentClaims.includes(claim) ? 'independent' : 'dependent'
 }
 
-/** 从属权利要求的引用措辞：`根据权利要求 1 所述`、`如权利要求 1 或 2 所述` 一类。 */
-const DEPENDENT_REFERENCE =
-  /(?:根据|如|按照|依据|同)\s*(?:上述|前述|以上)?\s*权利要求\s*\d+|权利要求\s*\d+(?:\s*[-–~至或、,，和]\s*\d+)*\s*(?:中任一项)?\s*所述/
-
 /**
  * 从权利要求书正文保守检测独立权利要求编号。
  *
@@ -250,23 +246,11 @@ const DEPENDENT_REFERENCE =
  * @returns 独立权利要求编号（升序）；无法判定时为空数组。
  */
 export function detectIndependentClaims(claimsText: string): number[] {
-  const entries: { claim: number; headingStart: number; bodyStart: number }[] = []
-  const heading = /(?:^|\n)\s*(\d+)\s*[.．、]\s*/g
-  for (const match of claimsText.matchAll(heading)) {
-    const claim = parseSafeClaimNumber(match[1] as string)
-    if (claim === undefined) continue
-    const start = match.index
-    entries.push({ claim, headingStart: start, bodyStart: start + match[0].length })
+  const independent = new Set<number>()
+  for (const claim of parseClaimDocument(claimsText).claims) {
+    if (claim.independent) independent.add(claim.number)
   }
-  if (entries.length === 0) return []
-  const independent: number[] = []
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i] as (typeof entries)[number]
-    const next = entries[i + 1]
-    const body = claimsText.slice(entry.bodyStart, next === undefined ? claimsText.length : next.headingStart)
-    if (!DEPENDENT_REFERENCE.test(body)) independent.push(entry.claim)
-  }
-  return [...new Set(independent)].sort((left, right) => left - right)
+  return [...independent].sort((left, right) => left - right)
 }
 
 /**

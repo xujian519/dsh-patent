@@ -23,8 +23,10 @@ export const CASE_OUTPUTS_REL = 'outputs'
 export const CASE_WORKFLOW_RUNS_REL = 'workflow-runs'
 
 /**
- * 案卷目录内的子目录名，与 `patent-workspace-layout` 已有名字一致。
- * 本列表不新增目录名。
+ * 案卷目录内的阶段子目录名，与 `patent-workspace-layout` 已有名字一致。
+ * 本列表不新增目录名：`04-撰写/` 下的 `历史版本/`、`过程/`、`_归档/` 与案卷根下的
+ * `客户反馈/` 属非阶段目录（撰写区现行稿留 `04-撰写/` 根；客户反馈原件放 `<案卷>/客户反馈/`），
+ * 不进本常量，不是 `layoutDir` 的可取值，工具默认落盘不选这些目录；显式 `outputDir` 仍可传入。
  */
 export const MATTER_LAYOUT_DIRS = [
   '00-交底书',

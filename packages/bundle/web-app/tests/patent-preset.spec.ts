@@ -856,6 +856,48 @@ describe('patent work-mode routing', () => {
   })
 })
 
+describe('patent manifest rerun and approval-gate resume guidance', () => {
+  it('describes the rerun as manifest-level, never as a stage slice', () => {
+    const skill = readFileSync(join(PATENT_SKILLS, 'patent-team-composition', 'SKILL.md'), 'utf8')
+    // `patent_workflow_run` has no stage-slice entry: a rerun executes from the
+    // signal-routed rewind point through the downstream stages, and a plain
+    // rerun replays the whole manifest. "重跑 manifest 对应段" promised a slice
+    // entry that does not exist and hid the whole-rerun cost from the user.
+    expect(skill).not.toContain('重跑 manifest 对应段')
+    expect(skill).toContain('没有只跑任意指定阶段的外部入口')
+    expect(skill).toContain('不带 `resumePaused` 的普通重跑是整次重跑')
+  })
+
+  it('routes an approval-gate pause through the same-caseId resume path', async () => {
+    const skill = readFileSync(join(PATENT_SKILLS, 'patent-team-composition', 'SKILL.md'), 'utf8')
+    // The approval service only answers an open turn, so a background run parked
+    // at the gate must be resumed in the foreground with the same caseId. The
+    // three parameter disciplines mirror what the tool actually enforces:
+    // caseId required, no artifacts/approveStageIds alongside, honest
+    // whole-rerun reporting when the resume note says the recovery point is gone.
+    const resume = skill.split('\n').find(line => line.includes('**审批门续跑**'))
+    expect(resume, 'the composition skill must keep the approval-gate resume guidance').toBeDefined()
+    expect(resume).toContain('同一 `caseId`')
+    expect(resume).toContain('`resumePaused: true`')
+    expect(resume).toContain('缺 `caseId` 会被参数校验拒绝')
+    expect(resume).toContain('不能与 `artifacts` 或 `approveStageIds` 同用')
+    expect(resume).toContain('不得宣称已复用')
+    const persona = await patentPersona()
+    const pause = persona.split('\n').find(line => line.includes('后台停在审批门'))
+    expect(pause, 'the persona must point the background-gate pause at the resume path').toBeDefined()
+    expect(pause).toContain('resumePaused: true')
+    expect(pause).not.toContain('改前台重跑')
+  })
+
+  it('keeps every manifest scenario skill on the resume path instead of a plain foreground rerun', () => {
+    for (const name of ['patent-oa-response', 'patent-reexamination', 'patent-invalidation-defense', 'patent-infringement']) {
+      const skill = readFileSync(join(PATENT_SKILLS, name, 'SKILL.md'), 'utf8')
+      expect(skill, `${name} must describe the resume path`).toContain('`resumePaused: true` 前台续跑')
+      expect(skill, `${name} must not send the model into an unresumable plain rerun`).not.toContain('须改前台重跑让门询问')
+    }
+  })
+})
+
 /**
  * Delegation and delivery tools depend on the composition, not only on the
  * preset file: the 2026-11-19 session called `subagent_fork` and `present` and

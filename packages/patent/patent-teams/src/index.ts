@@ -35,6 +35,15 @@ import { PATENT_TEAMS_TOOL_NAMES, registerPatentTeamsTools } from './tools.ts'
 // `ctx.patentTeams` onto the patent subsystem page (it models a Context key
 // only when the key's type symbol is part of the package's public exports).
 export { PatentTeamsService, type PatentTeamsConfig } from './service.ts'
+// Re-export the task-graph validator so the repository's scenario-table gate
+// and any future structured-create path enforce one rule set.
+export { validateTaskGraph, type TaskGraphNode, type TaskGraphProblem } from './task-dag.ts'
+
+/**
+ * Default cap on one team's member count; deployments override it through
+ * `Config.maxMembers`, and the scenario-table gate reads the same constant.
+ */
+export const DEFAULT_MAX_MEMBERS = 8
 
 export const name = 'patent-teams'
 // Only the services the plugin cannot function without. `llm` and `agents`
@@ -103,7 +112,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   memberProvider: z.string().default('spawn'),
   memberModel: z.string().required(false),
   memberMaxDepth: z.natural().default(1),
-  maxMembers: z.natural().min(1).default(8),
+  maxMembers: z.natural().min(1).default(DEFAULT_MAX_MEMBERS),
   promptSectionOrder: z.natural().default(117),
   qualityGate: z.boolean().default(false),
   passThreshold: z.number().min(0.01).max(1).default(0.7),

@@ -275,6 +275,57 @@ export async function readFigureCaseFacts(
     }
   }
   const input = await readLegacyFigureInput(caseDir, artifact, readSource)
+  if (input.draftFacts !== undefined) {
+    const facts = input.draftFacts
+    if (facts.figureNumber !== figureNumber) {
+      throw new FigureCapabilityError(
+        'content-mismatch',
+        `draftFacts.figureNumber ${String(facts.figureNumber)} 与 artifact 图号 ${String(figureNumber)} 不一致`,
+      )
+    }
+    const analysis: FilingPreflightFigureAnalysis = {
+      figureNumber,
+      usable: true,
+      figureType: facts.typeId,
+      components: facts.components.map(component => ({
+        refNumber: component.refNumber,
+        ...(component.name === undefined ? {} : { name: component.name }),
+      })),
+    }
+    const markEntry: FigureMarkEntry = {
+      figureNumber,
+      components: facts.components.map(component => ({ refNumber: component.refNumber, name: component.name ?? '' })),
+    }
+    const assessment = assessFigureContent({
+      figureNumber,
+      applicationType: facts.applicationType,
+      typeId: facts.typeId,
+      purpose: '',
+      source: 'line-art',
+      components: [],
+      views: [],
+      relations: [],
+      basis: ['草稿定稿交付页：结构化绘制图元'],
+    })
+    const figureContent: FilingPreflightFigureContent = {
+      figureNumber,
+      applicationType: facts.applicationType,
+      content: assessment.identity.content,
+      source: assessment.identity.source,
+      purpose: assessment.identity.purpose,
+      structureStatus: assessment.status,
+      basis: assessment.basis,
+      reason: assessment.reason,
+    }
+    return {
+      figureNumber,
+      status: 'available',
+      markEntry,
+      analysis,
+      figureContent,
+      numerals: facts.numerals.map(numeral => ({ numeral })),
+    }
+  }
   const numerals: FilingPreflightNumeral[] = []
   const seen = new Set<string>()
   for (const item of input.numerals ?? []) {

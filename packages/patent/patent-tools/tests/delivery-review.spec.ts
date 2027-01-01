@@ -43,6 +43,17 @@ describe('checkFigureDelivery', () => {
     expect(findings.map(finding => finding.check)).toContain('figure-frame')
   })
 
+  it('整幅白底填充矩形与裁剪矩形不算图框', () => {
+    const findings = checkFigureDelivery([
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="140mm" viewBox="0 0 100 140">',
+      '<rect x="0" y="0" width="100" height="140" fill="#ffffff"/>',
+      '<clipPath id="plot-clip"><rect x="0" y="10" width="100" height="120"/></clipPath>',
+      '<polygon points="20,20 80,20 80,80 20,80" fill="none" stroke="#000"/>',
+      '</svg>',
+    ].join(''))
+    expect(findings.map(finding => finding.check)).not.toContain('figure-frame')
+  })
+
   it('图面词语复用既有用词规则', () => {
     const findings = checkFigureDelivery(svg('<text x="10" y="10">controller</text>'))
     expect(findings.map(finding => finding.check)).toContain('figure-wording')

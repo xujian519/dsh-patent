@@ -212,9 +212,10 @@ describe('ocs drawing adapter runtime', () => {
     const created = requests[1] as { document_id: number; entities: { layer: string }[] }
     expect(created.document_id).toBe(7)
     expect(created.entities.map(entity => entity.layer)).toEqual(['DSH-INK', 'DSH-LEADER', 'DSH-NUMERAL'])
-    const plot = requests[4] as { layer_attributes: boolean; text_as_outlines: boolean }
+    const plot = requests[4] as { layer_attributes: boolean; text_as_outlines: boolean; orientation: string }
     expect(plot.layer_attributes).toBe(true)
     expect(plot.text_as_outlines).toBe(true)
+    expect(plot.orientation).toBe('portrait')
     expect(readdirSync(join(dir, 'out')).filter(name => name.startsWith('.'))).toEqual([])
   })
 

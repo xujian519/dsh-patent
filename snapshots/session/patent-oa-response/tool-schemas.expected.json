@@ -1680,6 +1680,44 @@
       }
     },
     {
+      "name": "finalize_patent_figure",
+      "description": "把附图草稿定稿：冻结当前修订号并产出不可变冻结页，同时生成 draft 证据等级的交付证据（legacy 载体制品 + 版本 2 验收记录，含渲染复核、交付复核、形式合规与案级检查），写入案卷内容寻址存储，返回 acceptance_ref、artifact_ref、artifact_digest、semantic_digest 与 delivered_svg_sha256；草稿状态置为 finalized。\n\n定稿后交付流程：由代理人调用 record_figure_review(scope=figure-delivery, artifact_digest, semantic_digest, delivered_svg_sha256, acceptance_ref) 签发交付审批 receipt（返回新的 acceptance_ref），再以该 acceptance_ref 调 build_patent_filing 进入正式交付（draft 证据等级直接放行，不要求先升级 PDIR）。需要完整 PDIR 证据链时仍可另行走 build_pdir_figure_artifact。\n\n定稿准入：草稿 findings 的 error 级为 0 时智能体可直接定稿；存在 error 级发现时必须由代理人经宿主审批服务确认后才允许带发现定稿（输出 approved_with_errors=true），否则按 permission_denied 拒绝。expected_revision 必须等于当前修订号（过期按 file_stale_version 拒绝）；已定稿草稿再次定稿按 file_conflict 拒绝，请先用 draft_patent_figure 传当前 expected_revision 重开新修订号。可传 parent_acceptance_ref 把本图合并进既有案件级验收文件。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "description": "案号（与部署工作根配合解析案卷目录）"
+          },
+          "figure_number": {
+            "type": "integer",
+            "description": "图号，从 1 起"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "description": "基线修订号（上次 draft_patent_figure 返回的 revision）；与当前修订号不一致按 file_stale_version 拒绝"
+          },
+          "patent_type": {
+            "type": "string",
+            "description": "申请类型，缺省 invention；写入验收记录与草稿图面事实",
+            "enum": [
+              "invention",
+              "utility_model"
+            ]
+          },
+          "parent_acceptance_ref": {
+            "type": "string",
+            "description": "可选：上一版案件级验收文件引用 figure_acceptance@<64 位摘要>；给出时把本图记录合并进该文件"
+          }
+        },
+        "required": [
+          "case_id",
+          "figure_number",
+          "expected_revision"
+        ]
+      }
+    },
+    {
       "name": "flexible_plan",
       "description": "Flexible plan for patent cases (stage-level HITL). create: build a plan (optional IPC technical-field inference from the disclosure text). run: execute unconfirmed stages (pending + rolled_back) via the atom registry with LLM + prior-art search, exactly like patent_workflow_run; approveStageIds grants already-approved approval-gate stage ids for that run, and is refused when this deployment's approveStageGates is on because the gate asks the approval service instead. confirm / rollback: freeze or redo one stage; add / remove / reorder: edit stages at runtime; complete / abandon: finish the plan. Plans persist by caseId across calls (unlike patent_plan_task, which is stateless). confirmed stages are frozen, so confirm fixes the output; autoConfirm=true confirms all successful stages at the end of a run.",
       "parameters": {

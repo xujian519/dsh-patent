@@ -358,11 +358,11 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 <!-- tech-debt-counters:start -->
 | 计数 | 值 |
 | --- | --- |
-| `structure.long-functions` | 267 |
-| `structure.large-files` | 143 |
-| `structure.patent-large-files` | 32 |
-| `lint.v8-ignore` | 1698 |
-| `lint.patent-v8-ignore` | 620 |
+| `structure.long-functions` | 270 |
+| `structure.large-files` | 144 |
+| `structure.patent-large-files` | 33 |
+| `lint.v8-ignore` | 1700 |
+| `lint.patent-v8-ignore` | 622 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 273 |
 | `packages.patent-directories` | 23 |
@@ -421,6 +421,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/patent/patent-tools/src/tool/patent-pdf-download.ts` | 接受 | 829 | 单一工具入口：下载预算、runner 结果校验、MANIFEST 续传与结果渲染共享同一批处理编排；2026-12-29 P1-C 增加 runner 行归一、文件校验、跨阶段 deadline 与续传告警后由 770 余行升到 825 行；2027-01-01 P2-PAT 证据与模型输出批次增加逐篇取数时间、精确重试诊断与单行转义后为 829 行，拆分会把同一批处理的预算与结果状态分到多个模块，保持单文件并登记接受上限 |
 | `packages/patent/patent-tools/src/figure/solver/providers/common.ts` | 接受 | 809 | 直绘与图型提供方共享的点包含、遮挡与路径平移辅助；M6 为涂黑路径补充闭合 M/L/Z 环解析和 even-odd 孔洞判定，文件到 809 行，仍无 I/O 且由同一批提供方共同消费 |
 | `packages/patent/patent-tools/src/figure/render-check-element.ts` | 接受 | 934 | SVG 量测帧、属性/样式继承与几何提取的纯函数层；M6 增加黑色实心填充与 `fill-rule` 继承供文字压盖复核使用；2026-12-30 P3-PAT 补齐严格长度解析、完整 transform 文法、行内样式后写覆盖与 CSS 关键字归一后到 934 行，仍无 I/O 与坐标决策 |
+| `packages/patent/patent-tools/src/figure/cad-base-drawing-adapter-runtime.ts` | 接受 | 976 | 底图出图与草稿 OCS 绘制共用同一 `--serve` 行式协议、子进程期限与出图后置校验；2026-12 草稿绘制端口（`renderOcsDrawingSvg`、`DSH-` 角色图层与竖版出图）与共享会话启动辅助并入后到 976 行，仍是无状态的进程协议编排，无第二消费方 |
 <!-- structure-baseline:end -->
 
 ### 客户端与实验域大文件裁定（2026-11-02，Issue #654）

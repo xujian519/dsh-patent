@@ -22,7 +22,7 @@ function publishWorkspace(ctx: Context): void {
 const PLUGIN_CONFIG = { workflowStageBudget: 32 } as const
 
 /**
- * The 46 always-registered tools (render_patent_document is owned by dsh-patent-document;
+ * The 47 always-registered tools (render_patent_document is owned by dsh-patent-document;
  * patent_case_anchors is added only while patentKnowledge is mounted).
  */
 const EXPECTED_TOOLS = [
@@ -61,6 +61,7 @@ const EXPECTED_TOOLS = [
   'generate_patent_figure',
   'generate_structure_figure',
   'draft_patent_figure',
+  'finalize_patent_figure',
   'build_pdir_figure_artifact',
   'add_patent_figure_references',
   'verify_patent_figure',

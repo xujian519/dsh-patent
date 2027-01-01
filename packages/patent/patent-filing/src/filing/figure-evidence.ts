@@ -200,7 +200,7 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
     issues.push({
       code: 'check-failed',
       check: 'aggregate',
-      message: evidenceRoute === 'basic' ? '基础图证据检查未通过，不能作为交付依据' : '图证据检查未通过，不能作为交付依据',
+      message: evidenceRoute === 'basic' || evidenceRoute === 'draft' ? '基础图证据检查未通过，不能作为交付依据' : '图证据检查未通过，不能作为交付依据',
     })
   }
   const figureNumber = read.artifact.figureNumber
@@ -390,6 +390,9 @@ export const CHECK_NAMES = [
 /** basic 等级要求通过的检查名。 */
 export const BASIC_CHECK_NAMES = ['renderCheck', 'deliveryReview'] as const
 
+/** draft 等级要求通过的检查名：渲染复核、交付复核与形式合规。 */
+export const DRAFT_CHECK_NAMES = ['renderCheck', 'deliveryReview', 'compliance'] as const
+
 /**
  * 按图证据等级聚合检查状态。
  *
@@ -401,10 +404,11 @@ export const BASIC_CHECK_NAMES = ['renderCheck', 'deliveryReview'] as const
  * @returns 聚合后的四态。
  */
 export function aggregateEvidenceChecks(checks: FigureChecks, grade: FigureEvidenceGrade): FigureCheckStatus {
-  if (grade === 'basic') {
-    const reports: (FigureCheckReport | undefined)[] = BASIC_CHECK_NAMES.map(name => checks[name])
+  if (grade === 'basic' || grade === 'draft') {
+    const names = grade === 'draft' ? DRAFT_CHECK_NAMES : BASIC_CHECK_NAMES
+    const reports: (FigureCheckReport | undefined)[] = names.map(name => checks[name])
     return aggregateFigureStatus(
-      BASIC_CHECK_NAMES.map((name, index) => ({
+      names.map((name, index) => ({
         check: name,
         status: reports[index]?.status ?? 'not_assessed',
       })),

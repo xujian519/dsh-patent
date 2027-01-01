@@ -32,6 +32,7 @@ import { createCheckClaimFigureCoverageTool } from '../tool/check-claim-figure-c
 import { createComparePatentFigureAnalysisTool } from '../tool/compare-patent-figure-analysis.ts'
 import { createGeneratePatentFigureTool } from '../tool/generate-patent-figure.ts'
 import { createDraftPatentFigureTool } from '../tool/draft-patent-figure.ts'
+import { createFinalizePatentFigureTool } from '../tool/finalize-patent-figure.ts'
 import { createGenerateStructureFigureTool } from '../tool/generate-structure-figure.ts'
 import type { GenerateStructureFigureDeps } from '../tool/generate-structure-figure.ts'
 import {
@@ -346,6 +347,15 @@ function registerFigureGenerationTools(wiring: PatentToolWiring, ports: ReturnTy
     ...defined('minFontMm', wiring.config.figureMinFontMm),
     ...defined('minStrokeWidthThresholdMm', wiring.config.figureMinStrokeWidthMm),
     ...defined('minCharHeightThresholdMm', wiring.config.figureMinCharHeightMm),
+  }))
+  wiring.ctx.tools.register(createFinalizePatentFigureTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
+    ...defined('workRoot', wiring.caseWorkRoot),
+    allowCasePath: wiring.config.allowCasePath === true,
+    targetOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
+    ...defined('minStrokeWidthThresholdMm', wiring.config.figureMinStrokeWidthMm),
+    ...defined('minCharHeightThresholdMm', wiring.config.figureMinCharHeightMm),
+    approval: () => wiring.ctx.get('approval'),
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({
     resolveCwd: toolCwdResolver(wiring.ctx),

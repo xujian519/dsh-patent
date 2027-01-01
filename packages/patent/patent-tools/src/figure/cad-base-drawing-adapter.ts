@@ -40,6 +40,11 @@ export type CadBaseDrawingPlotConfig = {
   readonly textAsOutlines: boolean
   /** 绘图范围每边外扩比例（大于 0 且不大于 1），作为页边距来源；默认 `0.05`（实测 A4 下约 9–13mm 留白）。 */
   readonly windowPaddingRatio: number
+  /**
+   * 纸张方向；缺省不传给 `plot`，由 OpenCADStudio 按图形范围自动选择（横宽图会得到
+   * 297×210 横向页）。专利附图要求竖向绘制，草稿绘制出图显式传 `portrait`。
+   */
+  readonly orientation?: 'portrait' | 'landscape'
 }
 
 /** 实测确认的 DWG/DXF 底图出图默认配置（OpenCADStudio 2026.53）。 */
@@ -83,6 +88,8 @@ export type OpenCadStudioPlotRequest = {
   readonly text_as_outlines?: boolean
   /** 仅 SVG 输出携带：是否给绘制项加 `data-layer` 图层分组属性。 */
   readonly layer_attributes?: boolean
+  /** 纸张方向；缺省由 OpenCADStudio 自动选择。 */
+  readonly orientation?: 'portrait' | 'landscape'
 }
 
 /** 构造 `plot` 请求的输入。 */
@@ -121,6 +128,10 @@ export function resolveCadBaseDrawingPlotConfig(
   if (resolved.plotStyle.trim() === '') throw invalid('底图出图配置 plotStyle 不能为空')
   if (!finite(resolved.windowPaddingRatio) || resolved.windowPaddingRatio <= 0 || resolved.windowPaddingRatio > 1) {
     throw invalid('底图出图配置 windowPaddingRatio 必须大于 0 且不大于 1')
+  }
+  const configuredOrientation: string | undefined = resolved.orientation
+  if (configuredOrientation !== undefined && configuredOrientation !== 'portrait' && configuredOrientation !== 'landscape') {
+    throw invalid('底图出图配置 orientation 只接受 portrait 或 landscape')
   }
   return resolved
 }
@@ -181,6 +192,7 @@ export function buildCadBaseDrawingPlotRequest(input: CadBaseDrawingPlotRequestI
     fit: config.fit,
     center: config.center,
     plot_style: config.plotStyle,
+    ...(config.orientation === undefined ? {} : { orientation: config.orientation }),
   }
   return extension === 'svg' ? { ...base, text_as_outlines: config.textAsOutlines } : base
 }

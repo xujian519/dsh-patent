@@ -189,7 +189,7 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 
 `cad-source.ts` 严格读取并规范化序列化 v1 CAD 来源清单，不读取文件，也不调用 CAD。`authored` 必须同时包含类型化建模源条目和导出模型条目，`export-only` 只包含导出模型，`reference-only` 两者都不包含并声明限制。引用拒绝主机绝对路径和路径穿越；导出格式必须与媒体类型、毫米单位一致；建模源格式和编码显式记录，不能从扩展名推断。
 
-身份始终是重算出的摘要。`digest.ts` 固定 canonical JSON，`recordDigest`、`receiptRef` 与 `artifactRef` 各自在省略该自引用字段后对载荷计算。存储的记录从不自证：读取方必须沿 `artifactRef` 读取制品并重跑检查，验收记录才具权威，因此陈旧或手写的记录不能把未检查的附图变成可交付件。记录格式也把「未检查」与「已检查且干净」分开：检查没有产出结果时 `aggregateFigureStatus` 报 `not_assessed`，写入方未提供的可选报告保持缺省并按未评估读取，空签名密钥被拒绝而不会产生任何调用方都能重算的签名，部署配置密钥后未签名的 receipt 一律校验失败。验收文件使用记录版本 2，逐图带 `evidenceGrade`（`pdir` 或 `basic`）与可选 `reviewCriteria`；版本 1 仍可读取，但只路由到完整 PDIR 校验，不会默认降级为 `basic`。
+身份始终是重算出的摘要。`digest.ts` 固定 canonical JSON，`recordDigest`、`receiptRef` 与 `artifactRef` 各自在省略该自引用字段后对载荷计算。存储的记录从不自证：读取方必须沿 `artifactRef` 读取制品并重跑检查，验收记录才具权威，因此陈旧或手写的记录不能把未检查的附图变成可交付件。记录格式也把「未检查」与「已检查且干净」分开：检查没有产出结果时 `aggregateFigureStatus` 报 `not_assessed`，写入方未提供的可选报告保持缺省并按未评估读取，空签名密钥被拒绝而不会产生任何调用方都能重算的签名，部署配置密钥后未签名的 receipt 一律校验失败。验收文件使用记录版本 2，逐图带 `evidenceGrade`（`pdir`、`basic` 或 `draft`）与可选 `reviewCriteria`；版本 1 仍可读取，但只路由到完整 PDIR 校验，不会默认降级为 `basic`。
 
 `filing-preflight.ts` 声明跨包的正式提交预检能力接缝：`FilingPreflightProvider` 暴露异步 `resolveFigureInputs` 与同步 `auditDraft`，结果含类型化违规、阻断的未评估项、`formalBlockingPassed` 与 `draftDigest`；`FigureCapabilityProviders` 以可选字段 `filingPreflight` 携带它，并以可选字段 `filingReview` 携带 `FilingReviewReceiptVerifier`，使 `patent-filing` 无需反向依赖即可消费 `patent-tools`。
 

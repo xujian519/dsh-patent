@@ -18,15 +18,14 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
-import { lookupCaseRoot } from '@deepseek-ai/dsh-patent-core-host'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { isRecord } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import { drawingComplianceChecks, measureMinStrokeWidthMm } from '../figure/compliance.ts'
-import { FigureDraftError, createFigureDraft, reviseFigureDraft } from '../figure/draft.ts'
+import { createFigureDraft, reviseFigureDraft } from '../figure/draft.ts'
 import type { FigureDraft, FigureDraftFinding, FigureDraftInput, FigureDraftRender } from '../figure/draft.ts'
-import { figureDraftPath, publishFigureDraft, readFigureDraftFile } from '../figure/draft-store.ts'
+import { figureDraftPath, publishFigureDraft } from '../figure/draft-store.ts'
 import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import { resolveFigureCaption } from '../figure/figure-caption.ts'
 import type { ExportFigurePort } from '../figure/inkscape-renderer.ts'
@@ -48,6 +47,7 @@ import {
 import type { DraftOcsPort } from './draft-render.ts'
 import { callCwd } from './internal/cwd.ts'
 import type { ToolCwdResolver } from './internal/cwd.ts'
+import { mapFigureDraftError, readFigureDraftForTool, requireFigureNumber, resolveFigureDraftCaseDir } from './internal/draft-tool.ts'
 
 const TOOL = 'draft_patent_figure'
 
@@ -126,21 +126,6 @@ const FINDING_SCHEMA = {
     notAssessed: { type: 'boolean' },
   },
 } as const
-
-/**
- * 把草稿领域错误映射为工具错误。
- * @param error - 捕获的异常。
- * @returns 原样返回非草稿错误；草稿错误换成带工具错误码的 `PatentToolError`。
- */
-function mapDraftError(error: unknown): unknown {
-  if (!(error instanceof FigureDraftError)) return error
-  const code = error.code === 'stale-revision'
-    ? 'file_stale_version'
-    : error.code === 'conflict' || error.code === 'invalid-transition'
-      ? 'file_conflict'
-      : 'tool_execution_failed'
-  return new PatentToolError(code, error.message, { tool: TOOL })
-}
 
 /**
  * 把草稿渲染错误映射为工具错误。
@@ -234,10 +219,7 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
     async execute(args, exec: ToolRunContext) {
       const cwd = await callCwd(deps, exec)
       const caseId = args.case_id
-      const figureNumber = args.figure_number
-      if (!Number.isInteger(figureNumber) || figureNumber < 1) {
-        throw new PatentToolError('invalid_tool_input', `figure_number 必须是大于 0 的整数：${String(figureNumber)}`, { tool: TOOL })
-      }
+      const figureNumber = requireFigureNumber(args.figure_number, TOOL)
       const typeResolution = resolveDrawingType(args.type_id)
       if (!typeResolution.ok) {
         throw new PatentToolError('invalid_tool_input', `type_id 未登记：${typeResolution.message}`, { tool: TOOL })
@@ -258,24 +240,15 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
           { tool: TOOL },
         )
       }
-      const caseRoot = lookupCaseRoot({
+      const caseDir = resolveFigureDraftCaseDir({
         caseId,
-        workRoot: deps.workRoot,
         cwd,
-        createNameError: message => new PatentToolError('invalid_tool_input', message, { tool: TOOL }),
-        ...(deps.allowCasePath === true ? { allowCasePath: true } : {}),
+        workRoot: deps.workRoot,
+        allowCasePath: deps.allowCasePath,
+        tool: TOOL,
       })
-      if (caseRoot.kind === 'unresolved') {
-        throw new PatentToolError('invalid_tool_input', `无法解析案卷目录：案号 ${caseId}`, { tool: TOOL })
-      }
-      const caseDir = caseRoot.dir
 
-      let current: FigureDraft | undefined
-      try {
-        current = await readFigureDraftFile(caseDir, figureNumber)
-      } catch (error) {
-        throw mapDraftError(error)
-      }
+      const current = await readFigureDraftForTool(caseDir, figureNumber, TOOL)
       const expected = args.expected_revision
       if (current === undefined) {
         if (expected !== undefined) {
@@ -430,7 +403,7 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
           : reviseFigureDraft(current, { expectedRevision: current.revision, typeId, input, render })
         await publishFigureDraft(caseDir, next, current === undefined ? null : current.revision)
       } catch (error) {
-        throw mapDraftError(error)
+        throw mapFigureDraftError(error, TOOL)
       }
       return {
         revision: next.revision,

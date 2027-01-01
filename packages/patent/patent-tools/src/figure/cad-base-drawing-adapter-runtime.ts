@@ -304,6 +304,75 @@ function createServeProtocol(
   return { ask, ended }
 }
 
+/** 跨 `finally` 清理的会话句柄：启动中途失败时也保留已创建的资源。 */
+type ServeSessionHandles = {
+  serve?: SubprocessHandle
+  reader?: LineReader
+  serverDone?: Promise<ServeDone>
+}
+
+/** 就绪横幅读取结果；失败分支由调用方映射为各自的错误类型。 */
+type ServeBootstrap =
+  | { readonly kind: 'ready'; readonly server: SubprocessHandle; readonly done: Promise<ServeDone>; readonly protocol: ServeProtocol; readonly serverVersion: string }
+  | { readonly kind: 'no-pipe' }
+  | { readonly kind: 'ended'; readonly outcome: CadBaseDrawingRenderOutcome }
+  | { readonly kind: 'invalid-banner'; readonly raw: string }
+  | { readonly kind: 'not-ready' }
+
+/**
+ * 启动 OpenCADStudio `--serve` 会话并等待就绪横幅。
+ *
+ * 句柄先写入 `session` 再读取响应，失败返回时调用方的 `finally` 仍可关闭子进程与读取器。
+ * @param subprocess - 注入的 subprocess 服务。
+ * @param executable - OpenCADStudio 可执行文件路径。
+ * @param deadline - 共享子进程期限。
+ * @param signal - 调用方取消信号。
+ * @param session - 接收已创建句柄的会话记录。
+ * @returns 就绪协议与版本，或分类失败。
+ */
+async function bootstrapServeSession(
+  subprocess: SubprocessSpawner,
+  executable: string,
+  deadline: SpawnDeadline,
+  signal: AbortSignal | undefined,
+  session: ServeSessionHandles,
+): Promise<ServeBootstrap> {
+  const server = subprocess.spawn({
+    argv: [executable, '--serve'],
+    cwd: dirname(executable),
+    stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: MAX_OUTPUT_BYTES } },
+    graceMs: SPAWN_GRACE_MS,
+    signal: deadline.signal,
+  })
+  session.serve = server
+  const readerControl: { close?: () => void } = {}
+  // `done` 契约允许在 spawn/提供方失败时拒绝；立即挂上处理，避免未处理拒绝终止宿主进程。
+  const done = server.done.then(
+    (outcome): ServeDone => ({ ok: true, outcome }),
+    (error: unknown): ServeDone => {
+      readerControl.close?.()
+      return { ok: false, error }
+    },
+  )
+  session.serverDone = done
+  const stdin = server.stdin
+  const stdout = server.stdout
+  if (stdin === undefined || stdout === undefined) return { kind: 'no-pipe' }
+  // 对端退出后写入会异步报错；真正原因由随后读到的流结束统一归类，这里只避免未处理的 error 事件。
+  stdin.on('error', (error: Error) => { void error })
+  const lineReader = createLineReader(stdout, deadline.signal)
+  session.reader = lineReader
+  readerControl.close = () => { lineReader.close() }
+  const protocol = createServeProtocol(server, stdin, lineReader, deadline, signal, done)
+  const bannerRead = await readResponse(lineReader)
+  if (bannerRead.kind === 'ended') return { kind: 'ended', outcome: await protocol.ended('等待就绪横幅时') }
+  if (bannerRead.kind === 'invalid') return { kind: 'invalid-banner', raw: bannerRead.raw }
+  const banner = bannerRead.value
+  if (banner['ok'] !== true || banner['ready'] !== true) return { kind: 'not-ready' }
+  const serverVersion = typeof banner['version'] === 'string' ? banner['version'] : 'unknown'
+  return { kind: 'ready', server, done, protocol, serverVersion }
+}
+
 /**
  * 从 audit 响应取出 document_id 与绘图范围；个别回退 DXF 的 audit 会以 ok:false 回报但数据仍有效。
  * @param audit - audit 响应对象。
@@ -455,47 +524,18 @@ export async function renderCadBaseDrawingPlot(
       dirname(spec.outputPath),
       `.${basename(spec.outputPath, extension)}.${randomUUID()}.tmp${extension}`,
     )
-    const server = subprocess.spawn({
-      argv: [executable, '--serve'],
-      cwd: dirname(executable),
-      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: MAX_OUTPUT_BYTES } },
-      graceMs: SPAWN_GRACE_MS,
-      signal: deadline.signal,
-    })
-    serve = server
-    const readerControl: { close?: () => void } = {}
-    // `done` 契约允许在 spawn/提供方失败时拒绝；立即挂上处理，避免未处理拒绝终止宿主进程。
-    const done = server.done.then(
-      (outcome): ServeDone => ({ ok: true, outcome }),
-      (error: unknown): ServeDone => {
-        readerControl.close?.()
-        return { ok: false, error }
-      },
-    )
-    serverDone = done
-    const stdin = server.stdin
-    const stdout = server.stdout
-    if (stdin === undefined || stdout === undefined) {
-      return failure('render_failed', 'OpenCADStudio --serve 未提供可用 stdin/stdout 管道')
+    const session: ServeSessionHandles = {}
+    const boot = await bootstrapServeSession(subprocess, executable, deadline, spec.signal, session)
+    serve = session.serve
+    reader = session.reader
+    serverDone = session.serverDone
+    if (boot.kind === 'ended') return boot.outcome
+    if (boot.kind === 'no-pipe') return failure('render_failed', 'OpenCADStudio --serve 未提供可用 stdin/stdout 管道')
+    if (boot.kind === 'invalid-banner') {
+      return failure('render_failed', `OpenCADStudio --serve 就绪横幅不是 JSON：${boot.raw.slice(0, 200)}`)
     }
-    // 对端退出后写入会异步报错；真正原因由随后读到的流结束统一归类，这里只避免未处理的 error 事件。
-    stdin.on('error', (error: Error) => { void error })
-    const lineReader = createLineReader(stdout, deadline.signal)
-    reader = lineReader
-    readerControl.close = () => { lineReader.close() }
-
-    const { ask, ended } = createServeProtocol(server, stdin, lineReader, deadline, spec.signal, done)
-
-    const bannerRead = await readResponse(lineReader)
-    if (bannerRead.kind === 'ended') return await ended('等待就绪横幅时')
-    if (bannerRead.kind === 'invalid') {
-      return failure('render_failed', `OpenCADStudio --serve 就绪横幅不是 JSON：${bannerRead.raw.slice(0, 200)}`)
-    }
-    const banner = bannerRead.value
-    if (banner['ok'] !== true || banner['ready'] !== true) {
-      return failure('render_failed', 'OpenCADStudio --serve 未返回就绪横幅')
-    }
-    const serverVersion = typeof banner['version'] === 'string' ? banner['version'] : 'unknown'
+    if (boot.kind === 'not-ready') return failure('render_failed', 'OpenCADStudio --serve 未返回就绪横幅')
+    const { protocol: { ask }, serverVersion, done } = boot
 
     const opened = await ask({ op: 'open', path: spec.sourcePath }, '打开源文件阶段')
     if ('failure' in opened) return opened.failure
@@ -549,7 +589,7 @@ export async function renderCadBaseDrawingPlot(
     }
     const { pages, pageSizesMm } = parsePlotResult(plotted.value)
     // 出图响应返回后再关闭会话，确保服务端已写出暂存产物；校验与原子替换都在会话结束后进行。
-    serve.terminate()
+    boot.server.terminate()
     await done
     const confirmed = await confirmPlotOutput(stagingPath, spec.outputPath)
     if (!confirmed.ok) return confirmed.error
@@ -727,7 +767,7 @@ export async function renderOcsDrawingSvg(
   }
   let config: CadBaseDrawingPlotConfig
   try {
-    config = resolveCadBaseDrawingPlotConfig(spec.config)
+    config = resolveCadBaseDrawingPlotConfig({ orientation: 'portrait', ...spec.config })
   } catch (error) {
     return drawingFailure('render_failed', error instanceof Error ? error.message : String(error))
   }
@@ -760,47 +800,22 @@ export async function renderOcsDrawingSvg(
     } catch (error) {
       return drawingFailure('render_failed', `草稿出图输出目录不可用：${error instanceof Error ? error.message : String(error)}`)
     }
-    const server = subprocess.spawn({
-      argv: [executable, '--serve'],
-      cwd: dirname(executable),
-      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: MAX_OUTPUT_BYTES } },
-      graceMs: SPAWN_GRACE_MS,
-      signal: deadline.signal,
-    })
-    serve = server
-    const readerControl: { close?: () => void } = {}
-    const done = server.done.then(
-      (outcome): ServeDone => ({ ok: true, outcome }),
-      (error: unknown): ServeDone => {
-        readerControl.close?.()
-        return { ok: false, error }
-      },
-    )
-    serverDone = done
-    const stdin = server.stdin
-    const stdout = server.stdout
-    if (stdin === undefined || stdout === undefined) {
-      return drawingFailure('render_failed', 'OpenCADStudio --serve 未提供可用 stdin/stdout 管道')
+    const session: ServeSessionHandles = {}
+    const boot = await bootstrapServeSession(subprocess, executable, deadline, spec.signal, session)
+    serve = session.serve
+    reader = session.reader
+    serverDone = session.serverDone
+    if (boot.kind === 'no-pipe') return drawingFailure('render_failed', 'OpenCADStudio --serve 未提供可用 stdin/stdout 管道')
+    if (boot.kind === 'ended') {
+      return boot.outcome.ok
+        ? drawingFailure('render_failed', 'OpenCADStudio --serve 在等待就绪横幅时结束')
+        : drawingFailure(boot.outcome.code, boot.outcome.error)
     }
-    stdin.on('error', (error: Error) => { void error })
-    const lineReader = createLineReader(stdout, deadline.signal)
-    reader = lineReader
-    readerControl.close = () => { lineReader.close() }
-    const { ask, ended } = createServeProtocol(server, stdin, lineReader, deadline, spec.signal, done)
-
-    const bannerRead = await readResponse(lineReader)
-    if (bannerRead.kind === 'ended') {
-      const outcome = await ended('等待就绪横幅时')
-      return outcome.ok ? drawingFailure('render_failed', 'OpenCADStudio --serve 在等待就绪横幅时结束') : drawingFailure(outcome.code, outcome.error)
+    if (boot.kind === 'invalid-banner') {
+      return drawingFailure('render_failed', `OpenCADStudio --serve 就绪横幅不是 JSON：${boot.raw.slice(0, 200)}`)
     }
-    if (bannerRead.kind === 'invalid') {
-      return drawingFailure('render_failed', `OpenCADStudio --serve 就绪横幅不是 JSON：${bannerRead.raw.slice(0, 200)}`)
-    }
-    const banner = bannerRead.value
-    if (banner['ok'] !== true || banner['ready'] !== true) {
-      return drawingFailure('render_failed', 'OpenCADStudio --serve 未返回就绪横幅')
-    }
-    const serverVersion = typeof banner['version'] === 'string' ? banner['version'] : 'unknown'
+    if (boot.kind === 'not-ready') return drawingFailure('render_failed', 'OpenCADStudio --serve 未返回就绪横幅')
+    const { protocol: { ask }, serverVersion, done } = boot
     if (serverVersion !== pinnedVersion) {
       return drawingFailure(
         'version_mismatch',
@@ -901,7 +916,7 @@ export async function renderOcsDrawingSvg(
       return drawingFailure('render_failed', `OpenCADStudio plot 失败：${responseErrorText(plotted.value)}`)
     }
     const { pages, pageSizesMm } = parsePlotResult(plotted.value)
-    serve.terminate()
+    boot.server.terminate()
     await done
 
     let svgSize: number

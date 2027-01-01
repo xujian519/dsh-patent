@@ -165,6 +165,10 @@ export type FigureReviewCriteria = {
     readonly textClearanceMm?: number
     /** 字高下限（毫米）；缺省不判该判据。 */
     readonly minFontMm?: number
+    /** 源图标号净距目标（毫米）；缺省不判该判据。 */
+    readonly labelGapMm?: number
+    /** 源图标号净距容差（毫米）；与 `labelGapMm` 同时使用。 */
+    readonly labelGapToleranceMm?: number
   }
   readonly delivery?: {
     /** 目标法域；缺省按中国口径。 */
@@ -520,6 +524,22 @@ function assertReviewCriteriaShape(value: unknown, where: string): void {
       throw new FigureAcceptanceRecordError(
         'shape-invalid',
         `${where}.render.minFontMm 必须是正有限数字`,
+      )
+    }
+    const labelGap = renderRecord['labelGapMm']
+    if (labelGap !== undefined
+      && (typeof labelGap !== 'number' || !Number.isFinite(labelGap) || labelGap <= 0)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `${where}.render.labelGapMm 必须是正有限数字`,
+      )
+    }
+    const labelTolerance = renderRecord['labelGapToleranceMm']
+    if (labelTolerance !== undefined
+      && (typeof labelTolerance !== 'number' || !Number.isFinite(labelTolerance) || labelTolerance < 0)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `${where}.render.labelGapToleranceMm 必须是非负有限数字`,
       )
     }
   }

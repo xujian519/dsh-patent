@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises'
 import {
   canonicalJson,
   FigureCapabilityError,
+  isNotMeasuredOnlyReport,
   legacySemanticDigest,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
@@ -36,7 +37,7 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { buildFigureFormChecks, buildLegacyFigureChecks } from './acceptance.ts'
-import { draftComplianceReport, draftRenderCheckReport, parseDraftFigureFacts } from './draft-evidence.ts'
+import { draftComplianceReport, parseDraftFigureFacts } from './draft-evidence.ts'
 import type { DraftFigureFacts } from './draft-evidence.ts'
 import { checkFigureDelivery } from './delivery-review.ts'
 import type { DeliveryReviewOptions } from './delivery-review.ts'
@@ -103,10 +104,7 @@ export function createFigureVerification(options: FigureVerificationOptions = {}
           deliveryReviewed(request.record),
           request.record,
         )
-        const compared = compareDraftChecks(request.record.checks, checks)
-        return applicationTypeIssue === undefined
-          ? compared
-          : { ...compared, consistent: false, issues: [...compared.issues, applicationTypeIssue] }
+        return compareDraftChecks(request.record.checks, checks)
       }
       if (request.record.version === 2 && request.record.evidenceGrade === 'basic') {
         const checks = await verifyBasic(
@@ -329,14 +327,40 @@ async function verifyDraft(
   if (input.draftFacts === undefined) {
     throw new FigureCapabilityError('content-mismatch', 'draft 证据等级要求旧输入携带 draftFacts，无法重算形式合规')
   }
+  const facts = input.draftFacts
+  if (facts.figureNumber !== artifact.figureNumber) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `draftFacts.figureNumber ${String(facts.figureNumber)} 与 artifact 图号 ${String(artifact.figureNumber)} 不一致`,
+    )
+  }
+  if (facts.typeId !== artifact.typeRef.id) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `draftFacts.typeId ${facts.typeId} 与 artifact 图型 ${artifact.typeRef.id} 不一致`,
+    )
+  }
+  const declaredType = record.applicationType
+  if (declaredType !== undefined && facts.applicationType !== declaredType) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `draftFacts.applicationType ${facts.applicationType} 与验收记录申请类型 ${declaredType} 不一致`,
+    )
+  }
+  const criteriaType = criteria?.delivery?.patentType
+  if (criteriaType !== undefined && facts.applicationType !== criteriaType) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `draftFacts.applicationType ${facts.applicationType} 与交付复核申请类型 ${criteriaType} 不一致`,
+    )
+  }
   const compliance = draftComplianceReport({
     svg: input.svg,
-    facts: input.draftFacts,
+    facts,
     office: criteria?.delivery?.office ?? 'cnipa',
   })
   return {
     ...buildLegacyFigureChecks(renderReport, artifact, undefined, delivery),
-    renderCheck: draftRenderCheckReport(renderReport),
     deliveryReview: delivery.deliveryReview,
     compliance,
   }
@@ -393,6 +417,7 @@ function compareReducedGradeChecks(
     if (report.status === 'failed') {
       issues.push({ code: 'check-failed', check: name, message: report.summary })
     } else if (report.status !== 'passed') {
+      if (grade === 'draft' && name === 'renderCheck' && isNotMeasuredOnlyReport(report)) continue
       issues.push({ code: 'not-assessed', check: name, message: report.summary })
     }
   }
@@ -654,9 +679,13 @@ function recomputeRenderCheck(
   }
   const textClearanceMm = renderCriteria === undefined ? input.textClearanceMm : renderCriteria.textClearanceMm
   const minFontMm = renderCriteria === undefined ? input.minFontMm : renderCriteria.minFontMm
+  const labelGapMm = renderCriteria?.labelGapMm
+  const labelGapToleranceMm = renderCriteria?.labelGapToleranceMm
   return checkFigureRendering(input.svg, {
     ...(textClearanceMm === undefined ? {} : { textClearanceMm }),
     ...(minFontMm === undefined ? {} : { minFontMm }),
+    ...(labelGapMm === undefined ? {} : { labelGapMm }),
+    ...(labelGapToleranceMm === undefined ? {} : { labelGapToleranceMm }),
   })
 }
 

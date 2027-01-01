@@ -8,6 +8,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/ocs-drawing-port
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { inspectCadBaseDrawingPlotSvg } from './cad-base-drawing-adapter.ts'
 
 /** 钉住的 Open CAD Studio 版本；banner 版本不一致按 `version_mismatch` 拒绝。 */
@@ -120,17 +121,15 @@ export type OcsDrawingEntity =
 export type OcsWireEntity = Readonly<Record<string, unknown>>
 
 /** 绘制输入不合法。 */
-export class OcsDrawingError extends Error {
+export class OcsDrawingError extends HarnessError {
   /** 稳定错误分类。 */
-  readonly code: 'invalid-drawing'
+  declare readonly code: 'invalid-drawing'
 
   /**
    * @param message - 面向调用方的具体原因。
    */
   constructor(message: string) {
-    super(message)
-    this.name = 'OcsDrawingError'
-    this.code = 'invalid-drawing'
+    super(message, 'invalid-drawing')
   }
 }
 
@@ -277,18 +276,19 @@ function lowerEntity(value: unknown, index: number): OcsWireEntity {
       }
       const scale = record['patternScale']
       const angle = record['patternAngleDeg']
-      return {
+      const hatch: Record<string, unknown> = {
         type: 'Hatch',
         boundary: readPoints(record['boundary'], `${label}.boundary`, 3),
-        ...(solid === true
-          ? { solid: true }
-          : {
-            pattern: pattern ?? 'ANSI31',
-            ...(scale === undefined ? {} : { pattern_scale: readNumber(scale, `${label}.patternScale`, { positive: true }) }),
-            ...(angle === undefined ? {} : { pattern_angle_deg: readNumber(angle, `${label}.patternAngleDeg`) }),
-          }),
         layer,
       }
+      if (solid === true) {
+        hatch['solid'] = true
+      } else {
+        hatch['pattern'] = pattern ?? 'ANSI31'
+        if (scale !== undefined) hatch['pattern_scale'] = readNumber(scale, `${label}.patternScale`, { positive: true })
+        if (angle !== undefined) hatch['pattern_angle_deg'] = readNumber(angle, `${label}.patternAngleDeg`)
+      }
+      return hatch
     }
     default:
       throw new OcsDrawingError(`${label}.type 不是受支持的图元类型：${String(type)}`)

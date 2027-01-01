@@ -237,4 +237,77 @@ describe('figure draft store', () => {
       rmSync(caseDir, { recursive: true, force: true })
     }
   })
+
+  it('persists the render context snapshot and rejects malformed context fields', () => {
+    const renderContext = {
+      figureCount: 2,
+      hasCaption: true,
+      metrics: {
+        pageScale: 0.8,
+        charHeightMm: 2.1,
+        drawingWidthMm: 100,
+        drawingHeightMm: 60,
+        placedWidthMm: 80,
+        placedHeightMm: 48,
+      },
+      renderOptions: { textClearanceMm: 1.5, minFontMm: 3, labelGapMm: 1, labelGapToleranceMm: 0.2 },
+    }
+    const draft = createFigureDraft(initOf({ render: renderOf({ renderContext }) }))
+    expect(draft.renderContext).toEqual(renderContext)
+    const minimal = createFigureDraft(initOf({
+      render: renderOf({
+        renderContext: {
+          figureCount: 1,
+          hasCaption: false,
+          metrics: { pageScale: 1, drawingWidthMm: 10, drawingHeightMm: 10, placedWidthMm: 10, placedHeightMm: 10 },
+          renderOptions: {},
+        },
+      }),
+    }))
+    expect(minimal.renderContext?.renderOptions).toEqual({})
+    expect(() => readFigureDraft('x')).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, typeId: 5 })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, typeId: ' ' })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, input: null })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, findings: 'x' })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, findings: [{ check: 'a', severity: 'info', message: 'm', notAssessed: true }] }))
+      .not.toThrow()
+    expect(() => readFigureDraft({ ...draft, findings: [{ check: 'a', severity: 'info', message: 'm', notAssessed: 'yes' }] }))
+      .toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, frozenRevisions: 'x' })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, frozenRevisions: [{ revision: 2, pageDigest: PAGE_DIGEST }] }))
+      .toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, renderContext: null })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, renderContext: { ...renderContext, figureCount: 0 } })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, renderContext: { ...renderContext, hasCaption: 'yes' } })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({ ...draft, renderContext: { ...renderContext, metrics: null } })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({
+      ...draft,
+      renderContext: { ...renderContext, metrics: { ...renderContext.metrics, pageScale: 0 } },
+    })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({
+      ...draft,
+      renderContext: { ...renderContext, metrics: { ...renderContext.metrics, charHeightMm: -1 } },
+    })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({
+      ...draft,
+      renderContext: { ...renderContext, metrics: { ...renderContext.metrics, drawingWidthMm: -1 } },
+    })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({
+      ...draft,
+      renderContext: { ...renderContext, renderOptions: null },
+    })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({
+      ...draft,
+      renderContext: { ...renderContext, renderOptions: { ...renderContext.renderOptions, textClearanceMm: -1 } },
+    })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({
+      ...draft,
+      renderContext: { ...renderContext, renderOptions: { ...renderContext.renderOptions, labelGapMm: 0 } },
+    })).toThrow(FigureDraftError)
+    expect(() => readFigureDraft({
+      ...draft,
+      renderContext: { ...renderContext, renderOptions: { ...renderContext.renderOptions, labelGapToleranceMm: -1 } },
+    })).toThrow(FigureDraftError)
+  })
 })

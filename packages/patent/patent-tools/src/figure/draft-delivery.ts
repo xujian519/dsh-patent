@@ -16,6 +16,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import {
   canonicalJson,
   contentDigest,
+  FigureCapabilityError,
   parseDrawingArtifactJson,
   parseFigureAcceptanceJson,
   readDrawingArtifactVersion,
@@ -23,26 +24,65 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   FigureAcceptanceFile,
+  FigureCheckReport,
   FigureId,
   FigureReviewCriteria,
   PatentType,
   SourceContentRef,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
-
-/** 交付复核目标法域（与验收复核判据同词表）。 */
-type FigureReviewOffice = NonNullable<NonNullable<FigureReviewCriteria['delivery']>['office']>
 import { getArtifact, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { buildFigureAcceptanceFile, buildFigureFormChecks, writeFigureAcceptanceFile } from './acceptance.ts'
 import { evaluateCaseReview } from './case-checks.ts'
 import { collectCaseReviewFigures } from './case-facts.ts'
 import { checkFigureDelivery } from './delivery-review.ts'
-import { DRAFT_DELIVERY_RULE_VERSION, deriveDraftFigureFacts, draftComplianceReport, draftRenderCheckReport } from './draft-evidence.ts'
-import type { DraftComplianceFacts } from './draft-evidence.ts'
+import { DRAFT_DELIVERY_RULE_VERSION, deriveDraftFigureFacts, draftComplianceReport } from './draft-evidence.ts'
+import type { DraftComplianceFacts, DraftFigureFacts } from './draft-evidence.ts'
 import type { FigureDraft, FigureDraftInput } from './draft.ts'
 import { buildLegacyDrawingArtifact, serializeLegacyArtifact, parseLegacyArtifactJson as parseLegacyFromCore } from './artifact.ts'
 import { DRAWING_TYPE_REGISTRY_VERSION } from './registry.ts'
 import { checkFigureRendering } from './render-check.ts'
+import type { RenderCheckReport } from './render-check.ts'
+
+/** 交付复核目标法域（与验收复核判据同词表）。 */
+type FigureReviewOffice = NonNullable<NonNullable<FigureReviewCriteria['delivery']>['office']>
+
+/** 验收记录保存的渲染复核判据。 */
+type DraftRenderCriteria = NonNullable<FigureReviewCriteria['render']>
+
+/** 草稿定稿证据的检查评估输入。 */
+export type DraftDeliveryEvaluationInput = {
+  /** 待定稿的草稿状态。 */
+  readonly draft: FigureDraft
+  /** 草稿的结构化输入。 */
+  readonly figureInput: FigureDraftInput
+  /** 冻结页 SVG 文本。 */
+  readonly pageSvg: string
+  /** 目标法域。 */
+  readonly office: FigureReviewOffice
+  /** 申请类型。 */
+  readonly patentType: PatentType
+  /** 形式合规的部署阈值与渲染上下文。 */
+  readonly compliance?: DraftComplianceFacts | undefined
+  /** 渲染复核判据；与草稿渲染时保存的判据一致。 */
+  readonly renderCriteria?: DraftRenderCriteria | undefined
+}
+
+/** 草稿定稿证据的检查评估结果；定稿准入与验收写盘共用同一份结果。 */
+export type DraftDeliveryEvaluation = {
+  /** 随 legacy 旧输入持久化的图面事实。 */
+  readonly draftFacts: DraftFigureFacts
+  /** 写入验收记录的渲染复核判据。 */
+  readonly renderCriteria: DraftRenderCriteria
+  /** 渲染复核原始报告。 */
+  readonly renderReport: RenderCheckReport
+  /** 交付复核报告。 */
+  readonly deliveryReview: FigureCheckReport
+  /** 形式合规报告。 */
+  readonly compliance: FigureCheckReport
+  /** 阻断级发现说明；任一非空项要求代理人审批或拒绝定稿。 */
+  readonly blockingFindings: readonly string[]
+}
 
 /** 草稿定稿证据的输入。 */
 export type DraftDeliveryBuildInput = {
@@ -50,8 +90,6 @@ export type DraftDeliveryBuildInput = {
   readonly caseDir: string
   /** 待定稿的草稿状态（已校验）。 */
   readonly draft: FigureDraft
-  /** 草稿的结构化输入。 */
-  readonly figureInput: FigureDraftInput
   /** 冻结页 SVG 文本（已核对摘要与草稿记录一致）。 */
   readonly pageSvg: string
   /** 冻结页摘要（等于草稿 `svgDigest`）。 */
@@ -64,8 +102,8 @@ export type DraftDeliveryBuildInput = {
   readonly frozenDir: string
   /** 上一版案件级验收文件引用；给出时把本图记录合并进该文件。 */
   readonly parentAcceptanceRef?: string
-  /** 形式合规的部署内控阈值；随草稿事实持久化供成文复核重算。 */
-  readonly compliance?: DraftComplianceFacts | undefined
+  /** 本次定稿的检查评估结果；由定稿工具在审批前算出后传入。 */
+  readonly evaluation: DraftDeliveryEvaluation
 }
 
 /** 草稿定稿证据的产物引用与路径。 */
@@ -95,17 +133,83 @@ export type DraftDeliveryBuildResult = {
  * @param caseDir - 案卷目录。
  * @param ref - `drawing_artifact@…` 引用。
  * @returns 已解析制品。
- * @throws 制品不可读或形状不合法时原样抛出。
+ * @throws FigureCapabilityError 制品 JSON 不是对象（`content-mismatch`）；其余解析错误原样抛出。
  */
-async function loadCaseArtifact(caseDir: string, ref: string): Promise<VersionedDrawingArtifact> {
+export async function loadCaseArtifact(caseDir: string, ref: string): Promise<VersionedDrawingArtifact> {
   const loaded = await getArtifact(caseDir, ref)
   const parsed: unknown = JSON.parse(loaded.text)
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`制品 ${ref} 必须是 JSON 对象`)
+    throw new FigureCapabilityError('content-mismatch', `制品 ${ref} 必须是 JSON 对象`)
   }
   const version = readDrawingArtifactVersion(parsed)
   if (version === 2) return parseDrawingArtifactJson(loaded.text)
   return parseLegacyFromCore(loaded.text)
+}
+
+/**
+ * 汇总三类草稿检查中的阻断级发现。
+ * @param renderReport - 渲染复核原始报告。
+ * @param deliveryReview - 交付复核报告。
+ * @param compliance - 形式合规报告。
+ * @returns 阻断级发现说明；提示级与 `not-measured` 降级不计入。
+ */
+export function collectBlockingFindings(
+  renderReport: RenderCheckReport,
+  deliveryReview: FigureCheckReport,
+  compliance: FigureCheckReport,
+): readonly string[] {
+  const findings: string[] = []
+  for (const finding of renderReport.findings) {
+    if (finding.check === 'not-measured' || finding.advisory === true) continue
+    findings.push(`${finding.check}：${finding.message}`)
+  }
+  for (const finding of deliveryReview.findings) {
+    if (finding.severity === 'blocking') findings.push(`${finding.check}：${finding.message}`)
+  }
+  for (const finding of compliance.findings) {
+    if (finding.severity === 'blocking') findings.push(`${finding.check}：${finding.message}`)
+  }
+  return findings
+}
+
+/**
+ * 评估草稿定稿的三类检查：按草稿渲染判据重算渲染复核，并计算交付复核与形式合规。
+ *
+ * 定稿工具先用结果中的阻断级发现决定是否需要代理人审批，再把同一份结果写入验收
+ * 记录，保证准入判断与冻结证据来自同一次重算。
+ * @param input - 草稿、冻结页、法域、申请类型与渲染判据。
+ * @returns 图面事实、判据、三份检查报告与阻断级发现。
+ */
+export function evaluateDraftDelivery(input: DraftDeliveryEvaluationInput): DraftDeliveryEvaluation {
+  const draftFacts = deriveDraftFigureFacts({
+    figureNumber: input.draft.figureNumber,
+    typeId: input.draft.typeId,
+    applicationType: input.patentType,
+    figureInput: input.figureInput,
+    compliance: input.compliance,
+  })
+  const renderCriteria: DraftRenderCriteria = {
+    ...(input.renderCriteria?.textClearanceMm === undefined ? {} : { textClearanceMm: input.renderCriteria.textClearanceMm }),
+    ...(input.renderCriteria?.minFontMm === undefined ? {} : { minFontMm: input.renderCriteria.minFontMm }),
+    ...(input.renderCriteria?.labelGapMm === undefined ? {} : { labelGapMm: input.renderCriteria.labelGapMm }),
+    ...(input.renderCriteria?.labelGapToleranceMm === undefined
+      ? {}
+      : { labelGapToleranceMm: input.renderCriteria.labelGapToleranceMm }),
+  }
+  const renderReport = checkFigureRendering(input.pageSvg, renderCriteria)
+  const deliveryReview = buildFigureFormChecks(
+    checkFigureDelivery(input.pageSvg, { office: input.office, patentType: input.patentType }),
+    true,
+  ).deliveryReview
+  const compliance = draftComplianceReport({ svg: input.pageSvg, facts: draftFacts, office: input.office })
+  return {
+    draftFacts,
+    renderCriteria,
+    renderReport,
+    deliveryReview,
+    compliance,
+    blockingFindings: collectBlockingFindings(renderReport, deliveryReview, compliance),
+  }
 }
 
 /**
@@ -118,20 +222,13 @@ async function loadCaseArtifact(caseDir: string, ref: string): Promise<Versioned
  * @returns 引用、路径与验收文件。
  */
 export async function buildDraftPageEvidence(input: DraftDeliveryBuildInput): Promise<DraftDeliveryBuildResult> {
-  const { caseDir, draft, pageSvg, pageDigest, office, patentType } = input
+  const { caseDir, draft, pageSvg, pageDigest, office, patentType, evaluation } = input
   await mkdir(input.frozenDir, { recursive: true })
   const stem = `fig-${String(draft.figureNumber)}-rev-${String(draft.revision)}`
   const frozenPagePath = join(input.frozenDir, `${stem}.svg`)
   await writeFileAtomic(frozenPagePath, pageSvg, { mode: 0o644 })
 
-  const draftFacts = deriveDraftFigureFacts({
-    figureNumber: draft.figureNumber,
-    typeId: draft.typeId,
-    applicationType: patentType,
-    figureInput: input.figureInput,
-    compliance: input.compliance,
-  })
-  const legacyInputText = canonicalJson({ svg: pageSvg, draftFacts })
+  const legacyInputText = canonicalJson({ svg: pageSvg, draftFacts: evaluation.draftFacts })
   const inputPath = join(input.frozenDir, `${stem}.input.json`)
   await writeFileAtomic(inputPath, legacyInputText, { mode: 0o644 })
   const inputContent: SourceContentRef = {
@@ -165,14 +262,12 @@ export async function buildDraftPageEvidence(input: DraftDeliveryBuildInput): Pr
   })
   const serialized = serializeLegacyArtifact(artifact)
   const storedArtifact = await putContentAddressed(caseDir, 'drawing_artifact', serialized.text)
+  /* v8 ignore next 3 -- putContentAddressed 的引用与 serializeLegacyArtifact 同源计算，失配只来自实现缺陷。 */
   if (storedArtifact.ref !== serialized.ref) {
-    throw new Error(`制品引用不一致：${serialized.ref} / ${storedArtifact.ref}`)
+    throw new FigureCapabilityError('content-mismatch', `制品引用不一致：${serialized.ref} / ${storedArtifact.ref}`)
   }
 
-  const reviewCriteria = { render: {}, delivery: { office, patentType } } as const
-  const renderReport = checkFigureRendering(pageSvg, {})
-  const delivery = buildFigureFormChecks(checkFigureDelivery(pageSvg, { office, patentType }), true)
-  const compliance = draftComplianceReport({ svg: pageSvg, facts: draftFacts, office })
+  const reviewCriteria = { render: evaluation.renderCriteria, delivery: { office, patentType } } as const
 
   let parent: FigureAcceptanceFile | undefined
   if (input.parentAcceptanceRef !== undefined) {
@@ -194,15 +289,14 @@ export async function buildDraftPageEvidence(input: DraftDeliveryBuildInput): Pr
 
   const acceptance = buildFigureAcceptanceFile({
     artifact,
-    renderReport,
-    renderCheckOverride: draftRenderCheckReport(renderReport),
-    formChecks: { deliveryReview: delivery.deliveryReview, compliance },
+    renderReport: evaluation.renderReport,
+    formChecks: { deliveryReview: evaluation.deliveryReview, compliance: evaluation.compliance },
     generatedBy: { tool: 'finalize_patent_figure', version: '1' },
     reviewCriteria,
     evidenceGrade: 'draft',
     applicationType: patentType,
     caseChecks: computed.checks,
-    ...(computed.bindings.length === 0 ? {} : { claimBindings: computed.bindings }),
+    claimBindings: computed.bindings,
     ...(parent === undefined ? {} : { parent }),
   })
   const storedAcceptance = await putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(acceptance))

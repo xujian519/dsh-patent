@@ -95,3 +95,19 @@ export function aggregateFigureStatus(
   if (outcomes.every(outcome => outcome.status === 'not_applicable')) return 'not_applicable'
   return 'passed'
 }
+
+/**
+ * 判断一份检查报告是否只因 `not-measured` 未量测而降级为 `not_assessed`。
+ *
+ * draft 证据等级按「error 级发现为 0」放行：`not-measured` 是诚实降级而非图面缺陷，
+ * 因此只在报告没有阻断或人工确认发现、且全部评估缺口都是 `not-measured` 时返回 true。
+ * 该函数不改变报告本身的四态，调用方按证据等级显式套用。
+ * @param report - 检查报告。
+ * @returns 仅由 `not-measured` 造成的未评估时为 true。
+ */
+export function isNotMeasuredOnlyReport(report: FigureCheckReport): boolean {
+  return report.status === 'not_assessed'
+    && report.assessmentIssues.length > 0
+    && report.assessmentIssues.every(issue => issue.code === 'not-measured')
+    && report.findings.every(finding => finding.severity === 'advisory')
+}

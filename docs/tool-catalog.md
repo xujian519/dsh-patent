@@ -5043,6 +5043,10 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     "expected_revision": {
       "type": "integer",
       "description": "修改已有草稿时的基线修订号（上次返回的 revision）；新建草稿时省略。与当前修订号不一致按 file_stale_version 拒绝"
+    },
+    "figure_count": {
+      "type": "integer",
+      "description": "可选：全案附图总数（≥ figure_number）；多图案中图号写法与图号入图按它决定（缺省取 max(1, figure_number)），并随草稿保存供定稿合规复核"
     }
   },
   "required": [
@@ -5339,6 +5343,10 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     "expected_revision": {
       "type": "integer",
       "description": "基线修订号（上次 draft_patent_figure 返回的 revision）；与当前修订号不一致按 file_stale_version 拒绝"
+    },
+    "figure_count": {
+      "type": "integer",
+      "description": "可选：全案附图总数（≥ figure_number）；覆盖草稿保存的图数用于形式合规复核（例如多图案图 1 缺图号）"
     },
     "patent_type": {
       "type": "string",

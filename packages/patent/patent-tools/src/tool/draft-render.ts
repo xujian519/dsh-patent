@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { isRecord } from '@deepseek-ai/dsh-value'
 import { renderOcsDrawingSvg } from '../figure/cad-base-drawing-adapter-runtime.ts'
 import type { DrawingComplianceCheck } from '../figure/compliance.ts'
@@ -39,18 +40,16 @@ import { VectorFigureError, vectorFigureSvg } from '../figure/vector-figure.ts'
 import { toFigureType, vectorTitle } from './figure-input.ts'
 
 /** 草稿渲染输入不合法、图型尚未接入草稿路线，或渲染/环境失败。 */
-export class DraftRenderError extends Error {
+export class DraftRenderError extends HarnessError {
   /** 稳定错误分类。 */
-  readonly code: 'invalid-input' | 'setup-required' | 'render-failed' | 'aborted'
+  declare readonly code: 'invalid-input' | 'setup-required' | 'render-failed' | 'aborted'
 
   /**
    * @param code - 稳定错误分类。
    * @param message - 面向调用方的具体原因。
    */
   constructor(code: 'invalid-input' | 'setup-required' | 'render-failed' | 'aborted', message: string) {
-    super(message)
-    this.name = 'DraftRenderError'
-    this.code = code
+    super(message, code)
   }
 }
 

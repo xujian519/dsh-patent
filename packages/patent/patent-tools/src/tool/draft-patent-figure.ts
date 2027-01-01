@@ -24,7 +24,14 @@ import { isRecord } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import { drawingComplianceChecks, measureMinStrokeWidthMm } from '../figure/compliance.ts'
 import { createFigureDraft, reviseFigureDraft } from '../figure/draft.ts'
-import type { FigureDraft, FigureDraftFinding, FigureDraftInput, FigureDraftRender } from '../figure/draft.ts'
+import type {
+  FigureDraft,
+  FigureDraftFinding,
+  FigureDraftInput,
+  FigureDraftRender,
+  FigureDraftRenderContext,
+  FigureDraftRenderOptions,
+} from '../figure/draft.ts'
 import { figureDraftPath, publishFigureDraft } from '../figure/draft-store.ts'
 import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import { resolveFigureCaption } from '../figure/figure-caption.ts'
@@ -133,13 +140,10 @@ const FINDING_SCHEMA = {
  * @returns 带工具错误码的 `PatentToolError`。
  */
 function mapRenderError(error: DraftRenderError): PatentToolError {
-  const code = error.code === 'invalid-input'
-    ? 'invalid_tool_input'
-    : error.code === 'setup-required'
-      ? 'setup_required'
-      : error.code === 'aborted'
-        ? 'tool_aborted'
-        : 'tool_execution_failed'
+  let code: 'invalid_tool_input' | 'setup_required' | 'tool_aborted' | 'tool_execution_failed' = 'tool_execution_failed'
+  if (error.code === 'invalid-input') code = 'invalid_tool_input'
+  else if (error.code === 'setup-required') code = 'setup_required'
+  else if (error.code === 'aborted') code = 'tool_aborted'
   return new PatentToolError(code, error.message, { tool: TOOL })
 }
 
@@ -182,6 +186,10 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
       expected_revision: {
         type: 'integer',
         description: '修改已有草稿时的基线修订号（上次返回的 revision）；新建草稿时省略。与当前修订号不一致按 file_stale_version 拒绝',
+      },
+      figure_count: {
+        type: 'integer',
+        description: '可选：全案附图总数（≥ figure_number）；多图案中图号写法与图号入图按它决定（缺省取 max(1, figure_number)），并随草稿保存供定稿合规复核',
       },
     },
     output: {
@@ -274,8 +282,16 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
 
       const office = deps.targetOffice ?? 'cnipa'
       const profile = officeProfile(office)
-      // 草稿不知道全案附图总数：按图号作为下限，保证图号写法与编号规则按多图口径核对。
-      const figureCount = Math.max(1, figureNumber)
+      const requestedFigureCount = args.figure_count
+      if (requestedFigureCount !== undefined
+        && (!Number.isInteger(requestedFigureCount) || requestedFigureCount < figureNumber)) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `figure_count 必须是不小于图号 ${figureNumber} 的整数：${String(requestedFigureCount)}`,
+          { tool: TOOL },
+        )
+      }
+      const figureCount = requestedFigureCount ?? Math.max(1, figureNumber)
       const caption = resolveFigureCaption(
         { figure_number: figureNumber, figure_count: figureCount },
         { profile, suffix: '', tool: 'draft_patent_figure' },
@@ -331,14 +347,15 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
         pageSvg = rendered.svg
       }
 
+      const renderOptions: FigureDraftRenderOptions = {
+        textClearanceMm: clearanceMmForFigure(draftVectorLegacyType(typeId) ?? typeId),
+        ...(deps.minFontMm === undefined ? {} : { minFontMm: deps.minFontMm }),
+        ...(deps.leaderLabelGapMm === undefined ? {} : { labelGapMm: deps.leaderLabelGapMm }),
+        ...(deps.leaderLabelGapToleranceMm === undefined ? {} : { labelGapToleranceMm: deps.leaderLabelGapToleranceMm }),
+      }
       let report
       try {
-        report = checkFigureRendering(pageSvg, {
-          textClearanceMm: clearanceMmForFigure(draftVectorLegacyType(typeId) ?? typeId),
-          ...(deps.minFontMm === undefined ? {} : { minFontMm: deps.minFontMm }),
-          ...(deps.leaderLabelGapMm === undefined ? {} : { labelGapMm: deps.leaderLabelGapMm }),
-          ...(deps.leaderLabelGapToleranceMm === undefined ? {} : { labelGapToleranceMm: deps.leaderLabelGapToleranceMm }),
-        })
+        report = checkFigureRendering(pageSvg, renderOptions)
       } catch (error) {
         if (error instanceof SvgAnnotateError) {
           throw new PatentToolError('invalid_tool_input', `附图复核被拒：${error.message}`, { tool: TOOL })
@@ -352,6 +369,19 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
         drawingHeightMm: report.heightMm ?? 0,
         placedWidthMm: report.widthMm ?? 0,
         placedHeightMm: report.heightMm ?? 0,
+      }
+      const renderContext: FigureDraftRenderContext = {
+        figureCount,
+        hasCaption: caption !== undefined,
+        metrics: {
+          pageScale: metrics.pageScale,
+          ...(metrics.charHeightMm === undefined ? {} : { charHeightMm: metrics.charHeightMm }),
+          drawingWidthMm: metrics.drawingWidthMm,
+          drawingHeightMm: metrics.drawingHeightMm,
+          placedWidthMm: metrics.placedWidthMm,
+          placedHeightMm: metrics.placedHeightMm,
+        },
+        renderOptions,
       }
       const minStrokeWidthMm = measureMinStrokeWidthMm(rendered.kind === 'figure' ? rendered.svg : pageSvg)
       const compliance = drawingComplianceChecks({
@@ -395,6 +425,7 @@ export function createDraftPatentFigureTool(deps: DraftPatentFigureDeps = {}): T
         svgDigest: sha256Hex(pageSvg),
         previewPath,
         findings,
+        renderContext,
       }
       let next: FigureDraft
       try {

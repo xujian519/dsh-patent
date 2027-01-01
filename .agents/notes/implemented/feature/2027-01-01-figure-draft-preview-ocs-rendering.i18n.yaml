@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2027-01-01-figure-draft-preview-ocs-rendering.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2027-01-01-figure-draft-preview-ocs-rendering.md
+/agent-note-lightweight-figure-draft-preview-path-with-open-cad-studio-rendering:
+  en: 6047a2f9c4af5974
+  zh: 069540a5c77268aa
+/agent-note-lightweight-figure-draft-preview-path-with-open-cad-studio-rendering/problem:
+  en: f85768ab09663bc0
+  zh: a488644e13366769
+/agent-note-lightweight-figure-draft-preview-path-with-open-cad-studio-rendering/decision:
+  en: 17ea4e8fa449d9c7
+  zh: 287601e0c8929b7a
+/agent-note-lightweight-figure-draft-preview-path-with-open-cad-studio-rendering/alternatives-considered:
+  en: 5e35327f2c5a1d7c
+  zh: 141f531f6cd75be9
+/agent-note-lightweight-figure-draft-preview-path-with-open-cad-studio-rendering/consequences:
+  en: 6811120f027e5fda
+  zh: 570fc0e3a4e300b2

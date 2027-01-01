@@ -9,6 +9,7 @@
  */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { canonicalJson } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { errorMessage, isRecord } from '@deepseek-ai/dsh-value'
@@ -38,6 +39,46 @@ export type FigureDraftFinding = {
   readonly notAssessed?: boolean
 }
 
+/** 草稿渲染复核使用的判据快照；定稿与成文复核据此复现同一渲染检查。 */
+export type FigureDraftRenderOptions = {
+  /** 文字与图线净距（毫米）。 */
+  readonly textClearanceMm?: number
+  /** 字高下限（毫米）。 */
+  readonly minFontMm?: number
+  /** 源图标号净距目标（毫米）。 */
+  readonly labelGapMm?: number
+  /** 源图标号净距容差（毫米）。 */
+  readonly labelGapToleranceMm?: number
+}
+
+/** 草稿落版指标快照；供形式合规在定稿与成文复核时重算字高与缩放判据。 */
+export type FigureDraftPageMetrics = {
+  /** 源图到页面的缩放比。 */
+  readonly pageScale: number
+  /** 落版后的图面字高（毫米）；未声明或未量测时缺省。 */
+  readonly charHeightMm?: number
+  /** 图形宽度（毫米）。 */
+  readonly drawingWidthMm: number
+  /** 图形高度（毫米）。 */
+  readonly drawingHeightMm: number
+  /** 落版后的图形宽度（毫米）。 */
+  readonly placedWidthMm: number
+  /** 落版后的图形高度（毫米）。 */
+  readonly placedHeightMm: number
+}
+
+/** 草稿渲染时的合规上下文快照；随草稿状态持久化并写入定稿事实。 */
+export type FigureDraftRenderContext = {
+  /** 渲染时采用的全案附图总数。 */
+  readonly figureCount: number
+  /** 草稿页是否实际绘有图号。 */
+  readonly hasCaption: boolean
+  /** 落版指标。 */
+  readonly metrics: FigureDraftPageMetrics
+  /** 渲染复核判据。 */
+  readonly renderOptions: FigureDraftRenderOptions
+}
+
 /** 一个修订号的渲染产物引用与检查结果。 */
 export type FigureDraftRender = {
   /** 草稿 SVG 的 sha256 摘要。 */
@@ -46,6 +87,8 @@ export type FigureDraftRender = {
   readonly previewPath: string
   /** 本次渲染的检查发现。 */
   readonly findings: readonly FigureDraftFinding[]
+  /** 本次渲染的合规上下文；定稿与成文复核据此复现检查。 */
+  readonly renderContext?: FigureDraftRenderContext
 }
 
 /** 一个已冻结修订号的附图页摘要。 */
@@ -80,6 +123,8 @@ export type FigureDraft = {
   readonly findings: readonly FigureDraftFinding[]
   /** 每个冻结修订号的附图页摘要，按修订号升序。 */
   readonly frozenRevisions: readonly FigureDraftFrozenRevision[]
+  /** 当前修订号渲染时的合规上下文快照；旧草稿缺省。 */
+  readonly renderContext?: FigureDraftRenderContext
 }
 
 /** 草稿失败分类。 */
@@ -91,18 +136,16 @@ export type FigureDraftErrorCode =
   | 'conflict'
 
 /** 草稿状态、存储或迁移不符合契约。 */
-export class FigureDraftError extends Error {
+export class FigureDraftError extends HarnessError {
   /** 稳定错误分类。 */
-  readonly code: FigureDraftErrorCode
+  declare readonly code: FigureDraftErrorCode
 
   /**
    * @param code - 稳定错误分类。
    * @param message - 面向调用方的具体原因。
    */
   constructor(code: FigureDraftErrorCode, message: string) {
-    super(message)
-    this.name = 'FigureDraftError'
-    this.code = code
+    super(message, code)
   }
 }
 
@@ -153,6 +196,7 @@ const DRAFT_KEYS: ReadonlySet<string> = new Set([
   'previewPath',
   'findings',
   'frozenRevisions',
+  'renderContext',
 ])
 
 /** 单条检查发现的字段。 */
@@ -160,6 +204,22 @@ const FINDING_KEYS: ReadonlySet<string> = new Set(['check', 'severity', 'message
 
 /** 单个冻结修订号的字段。 */
 const FROZEN_KEYS: ReadonlySet<string> = new Set(['revision', 'pageDigest'])
+
+/** 渲染判据快照的字段。 */
+const RENDER_OPTIONS_KEYS: ReadonlySet<string> = new Set(['textClearanceMm', 'minFontMm', 'labelGapMm', 'labelGapToleranceMm'])
+
+/** 落版指标快照的字段。 */
+const PAGE_METRICS_KEYS: ReadonlySet<string> = new Set([
+  'pageScale',
+  'charHeightMm',
+  'drawingWidthMm',
+  'drawingHeightMm',
+  'placedWidthMm',
+  'placedHeightMm',
+])
+
+/** 合规上下文快照的字段。 */
+const RENDER_CONTEXT_KEYS: ReadonlySet<string> = new Set(['figureCount', 'hasCaption', 'metrics', 'renderOptions'])
 
 /**
  * 创建修订号 1 的草稿。
@@ -180,6 +240,7 @@ export function createFigureDraft(init: FigureDraftInit): FigureDraft {
     previewPath: init.render.previewPath,
     findings: init.render.findings,
     frozenRevisions: [],
+    ...(init.render.renderContext === undefined ? {} : { renderContext: init.render.renderContext }),
   })
 }
 
@@ -205,6 +266,7 @@ export function reviseFigureDraft(draft: FigureDraft, change: FigureDraftRevisio
     previewPath: change.render.previewPath,
     findings: change.render.findings,
     frozenRevisions: current.frozenRevisions,
+    ...(change.render.renderContext === undefined ? {} : { renderContext: change.render.renderContext }),
   })
 }
 
@@ -256,6 +318,9 @@ export function readFigureDraft(value: unknown): FigureDraft {
   const previewPath = requireText(record['previewPath'], 'FigureDraft.previewPath')
   const findings = readFindings(record['findings'])
   const frozenRevisions = readFrozenRevisions(record['frozenRevisions'], revision, status)
+  const renderContext = record['renderContext'] === undefined
+    ? undefined
+    : readRenderContext(record['renderContext'])
   return {
     version: FIGURE_DRAFT_VERSION,
     caseId: brandString<CaseId>(caseId),
@@ -268,6 +333,7 @@ export function readFigureDraft(value: unknown): FigureDraft {
     previewPath,
     findings,
     frozenRevisions,
+    ...(renderContext === undefined ? {} : { renderContext }),
   }
 }
 
@@ -434,6 +500,106 @@ function readFinding(value: unknown, index: number): FigureDraftFinding {
     throw new FigureDraftError('shape-invalid', `${label}.notAssessed 必须是布尔值：${JSON.stringify(notAssessed)}`)
   }
   return notAssessed === undefined ? { check, severity, message } : { check, severity, message, notAssessed }
+}
+
+/**
+ * 读取渲染合规上下文快照。
+ * @param value - `renderContext` 字段。
+ * @returns 已校验的上下文快照。
+ * @throws FigureDraftError 字段不合法（`shape-invalid`）。
+ */
+function readRenderContext(value: unknown): FigureDraftRenderContext {
+  const record = requireRecord(value, 'FigureDraft.renderContext')
+  rejectUnknownKeys(record, RENDER_CONTEXT_KEYS, 'FigureDraft.renderContext')
+  const figureCount = requirePositiveInteger(record['figureCount'], 'FigureDraft.renderContext.figureCount')
+  const hasCaption = record['hasCaption']
+  if (typeof hasCaption !== 'boolean') {
+    throw new FigureDraftError('shape-invalid', 'FigureDraft.renderContext.hasCaption 必须是布尔值')
+  }
+  const metrics = readPageMetrics(record['metrics'])
+  const renderOptions = readRenderOptions(record['renderOptions'])
+  return { figureCount, hasCaption, metrics, renderOptions }
+}
+
+/**
+ * 读取落版指标快照。
+ * @param value - `metrics` 字段。
+ * @returns 已校验的落版指标。
+ * @throws FigureDraftError 字段不合法（`shape-invalid`）。
+ */
+function readPageMetrics(value: unknown): FigureDraftPageMetrics {
+  const label = 'FigureDraft.renderContext.metrics'
+  const record = requireRecord(value, label)
+  rejectUnknownKeys(record, PAGE_METRICS_KEYS, label)
+  const pageScale = requireNonNegativeNumber(record['pageScale'], `${label}.pageScale`)
+  if (pageScale <= 0) {
+    throw new FigureDraftError('shape-invalid', `${label}.pageScale 必须是正数：${String(pageScale)}`)
+  }
+  const charHeightMm = record['charHeightMm']
+  if (charHeightMm !== undefined && (typeof charHeightMm !== 'number' || !Number.isFinite(charHeightMm) || charHeightMm < 0)) {
+    throw new FigureDraftError('shape-invalid', `${label}.charHeightMm 必须是非负有限数字`)
+  }
+  return {
+    pageScale,
+    ...(charHeightMm === undefined ? {} : { charHeightMm }),
+    drawingWidthMm: requireNonNegativeNumber(record['drawingWidthMm'], `${label}.drawingWidthMm`),
+    drawingHeightMm: requireNonNegativeNumber(record['drawingHeightMm'], `${label}.drawingHeightMm`),
+    placedWidthMm: requireNonNegativeNumber(record['placedWidthMm'], `${label}.placedWidthMm`),
+    placedHeightMm: requireNonNegativeNumber(record['placedHeightMm'], `${label}.placedHeightMm`),
+  }
+}
+
+/**
+ * 读取渲染复核判据快照。
+ * @param value - `renderOptions` 字段。
+ * @returns 已校验的渲染判据。
+ * @throws FigureDraftError 字段不合法（`shape-invalid`）。
+ */
+function readRenderOptions(value: unknown): FigureDraftRenderOptions {
+  const label = 'FigureDraft.renderContext.renderOptions'
+  const record = requireRecord(value, label)
+  rejectUnknownKeys(record, RENDER_OPTIONS_KEYS, label)
+  const textClearanceMm = optionalDraftNumber(record['textClearanceMm'], `${label}.textClearanceMm`, false)
+  const minFontMm = optionalDraftNumber(record['minFontMm'], `${label}.minFontMm`, true)
+  const labelGapMm = optionalDraftNumber(record['labelGapMm'], `${label}.labelGapMm`, true)
+  const labelGapToleranceMm = optionalDraftNumber(record['labelGapToleranceMm'], `${label}.labelGapToleranceMm`, false)
+  return {
+    ...(textClearanceMm === undefined ? {} : { textClearanceMm }),
+    ...(minFontMm === undefined ? {} : { minFontMm }),
+    ...(labelGapMm === undefined ? {} : { labelGapMm }),
+    ...(labelGapToleranceMm === undefined ? {} : { labelGapToleranceMm }),
+  }
+}
+
+/**
+ * 读取非负有限数字。
+ * @param value - 候选值。
+ * @param label - 错误消息里的字段路径。
+ * @returns 原数值。
+ * @throws FigureDraftError 不是非负有限数字（`shape-invalid`）。
+ */
+function requireNonNegativeNumber(value: unknown, label: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new FigureDraftError('shape-invalid', `${label} 必须是非负有限数字：${String(value)}`)
+  }
+  return value
+}
+
+/**
+ * 读取可选的正数或非负数。
+ * @param value - 候选值。
+ * @param label - 错误消息里的字段路径。
+ * @param positive - 为 true 时要求大于 0，否则允许 0。
+ * @returns 数值或 undefined。
+ * @throws FigureDraftError 数值不合法（`shape-invalid`）。
+ */
+function optionalDraftNumber(value: unknown, label: string, positive: boolean): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isFinite(value) || (positive ? value <= 0 : value < 0)) {
+    const requirement = positive ? '正' : '非负'
+    throw new FigureDraftError('shape-invalid', `${label} 必须是${requirement}有限数字：${JSON.stringify(value)}`)
+  }
+  return value
 }
 
 /**

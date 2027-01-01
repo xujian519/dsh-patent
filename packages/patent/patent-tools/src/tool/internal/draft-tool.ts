@@ -20,11 +20,9 @@ import { readFigureDraftFile } from '../../figure/draft-store.ts'
  */
 export function mapFigureDraftError(error: unknown, tool: string): unknown {
   if (!(error instanceof FigureDraftError)) return error
-  const code = error.code === 'stale-revision'
-    ? 'file_stale_version'
-    : error.code === 'conflict' || error.code === 'invalid-transition'
-      ? 'file_conflict'
-      : 'tool_execution_failed'
+  let code: 'file_stale_version' | 'file_conflict' | 'tool_execution_failed' = 'tool_execution_failed'
+  if (error.code === 'stale-revision') code = 'file_stale_version'
+  else if (error.code === 'conflict' || error.code === 'invalid-transition') code = 'file_conflict'
   return new PatentToolError(code, error.message, { tool })
 }
 

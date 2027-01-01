@@ -84,11 +84,12 @@ const SCORE_ORDER: readonly QualityDomain[] = ['novelty', 'clarity', 'completene
  * @returns 清晰度维度的确定性评分。
  */
 export function computeClarityScore(claims: readonly string[]): QualityScore {
-  if (claims.length === 0) {
+  const texts = claims.filter(claim => claim.trim().length > 0)
+  if (texts.length === 0) {
     return { domain: 'clarity', score: 0, basis: 'deterministic', rationale: '缺少权利要求文本' }
   }
   const fuzzyFound = new Set<FuzzyTerm>()
-  for (const claim of claims) {
+  for (const claim of texts) {
     const hits: FuzzyHit[] = []
     for (const term of FUZZY_TERMS) {
       for (const match of claim.matchAll(FUZZY_TERM_PATTERNS[term])) {
@@ -116,13 +117,14 @@ export function computeClarityScore(claims: readonly string[]): QualityScore {
  * @returns 完整性维度的确定性评分。
  */
 export function computeCompletenessScore(claims: readonly string[], abstract?: string): QualityScore {
-  if (claims.length === 0) {
+  const texts = claims.filter(claim => claim.trim().length > 0)
+  if (texts.length === 0) {
     return { domain: 'completeness', score: 0, basis: 'deterministic', rationale: '缺少权利要求文本' }
   }
   let score = BASE_SCORE
   const notes: string[] = []
 
-  if (claims.length === 1) {
+  if (texts.length === 1) {
     score -= SINGLE_CLAIM_PENALTY
     notes.push('仅 1 条权利要求')
   }
@@ -130,8 +132,8 @@ export function computeCompletenessScore(claims: readonly string[], abstract?: s
     score -= MISSING_ABSTRACT_PENALTY
     notes.push('缺摘要')
   }
-  /* v8 ignore next -- claims.length was checked above. */
-  const independent = claims[0] ?? ''
+  /* v8 ignore next -- texts.length was checked above. */
+  const independent = texts[0] ?? ''
   if (independent.length < INDEPENDENT_MIN_LENGTH) {
     score -= NARROW_INDEPENDENT_PENALTY
     notes.push('独立权利要求特征不充分')

@@ -56,13 +56,16 @@ export function determineImportance(claimNo: number, text: string): FeatureImpor
  * @returns 按 claimNo 升序的特征列表。
  */
 export function extractTechnicalFeatures(claims: readonly string[]): ExtractedFeature[] {
-  return claims.map((text, index) => {
+  const features: ExtractedFeature[] = []
+  claims.forEach((text, index) => {
+    if (text.trim().length === 0) return
     const claimNo = index + 1
     const type = determineFeatureType(text)
     const importance = determineImportance(claimNo, text)
     const confidence = type === 'other' ? TYPE_FALLBACK_CONFIDENCE : TYPE_HIT_CONFIDENCE
-    return { claimNo, text, type, importance, confidence }
+    features.push({ claimNo, text, type, importance, confidence })
   })
+  return features
 }
 
 /**

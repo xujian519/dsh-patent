@@ -30,6 +30,8 @@ export type RuleOutputGateOptions = {
   blockMessage?: string
   /** 同义词表（synonym_match 检查用；缺省空表 = 纯关键词匹配）。 */
   synonyms?: SynonymMap
+  /** 规则资产加载或可选增强不可用的降级警告。 */
+  assetWarnings?: readonly string[]
 }
 
 /**
@@ -40,6 +42,7 @@ export class RuleOutputGate implements RuleOutputGateInterface {
   private readonly warnTitle: string
   private readonly blockMessage: string
   private readonly synonyms: SynonymMap
+  private readonly assetWarnings: readonly string[]
 
   constructor(
     private readonly ruleSet: RuleSet,
@@ -53,6 +56,7 @@ export class RuleOutputGate implements RuleOutputGateInterface {
     this.warnTitle = options?.warnTitle ?? '合规提示'
     this.blockMessage = options?.blockMessage ?? '输出命中强制拦截规则，须经人工审批后发布。'
     this.synonyms = options?.synonyms ?? new Map()
+    this.assetWarnings = options?.assetWarnings ?? []
   }
 
   /**
@@ -95,6 +99,7 @@ export class RuleOutputGate implements RuleOutputGateInterface {
       reviewHits,
       blockHits,
       evaluation,
+      ...(this.assetWarnings.length > 0 ? { assetWarnings: [...this.assetWarnings] } : {}),
     }
   }
 }

@@ -164,15 +164,31 @@ describe('patent_analysis_report', () => {
     expect(text).not.toContain('，大类 ')
     expect(text).not.toContain('- 关键词：')
     expect(text).toContain('## 检索策略')
+  })
 
-    const empty = (await tool.execute({ claims: [] }, exec)) as PatentAnalysisReportOutput
-    expect(empty.patentId).toBeUndefined()
-    expect(empty.title).toBeUndefined()
-    expect(empty.searchStrategy).toBeUndefined()
-    const emptyText = tool.output.render({}, empty as never)
-      .map(block => ('text' in block && typeof block.text === 'string' ? block.text : '')).join('')
-    expect(emptyText).toContain('# 专利分析报告')
-    expect(emptyText).not.toContain('## 检索策略')
+  it('renders a report value without optional sections', () => {
+    const tool = createPatentAnalysisReportTool()
+    const text = tool.output.render({}, {
+      ipc: [],
+      technicalFeatures: [],
+      featureStatistics: { total: 0 },
+      scores: [],
+      innovationInsights: [],
+      expertConsiderations: [],
+    }).map(block => ('text' in block && typeof block.text === 'string' ? block.text : '')).join('')
+    expect(text).toContain('# 专利分析报告')
+    expect(text).not.toContain('## 检索策略')
+  })
+
+  it('rejects empty claim lists and blank claim items with invalid_tool_input (F-PAT-493)', async () => {
+    const tool = createPatentAnalysisReportTool()
+    for (const claims of [[], [''], ['   '], ['\t\n'], ['1. 一种装置', '']]) {
+      await expect(tool.execute({ claims }, exec)).rejects.toMatchObject({
+        name: 'PatentToolError',
+        code: 'invalid_tool_input',
+      })
+    }
+    await expect(tool.execute({ claims: ['1. 一种装置', '  '] }, exec)).rejects.toThrow(/claims\[1\]/)
   })
 
   it('renders a checker verdict and a strategy without IPC or keywords', () => {

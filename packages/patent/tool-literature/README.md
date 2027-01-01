@@ -56,6 +56,8 @@ Schemastery configuration, every field optional.
 
 The connector factories accept a `fetchImpl` override used only by tests; it is not a `Config` field.
 
+The GET cache keys entries by a domain-separated digest of the URL and all effective request headers (header names normalized to lower case, order independent), so responses fetched under different credentials, Authorization, Accept-Language, Range, or custom headers never share an entry. A cached body is rechecked against the caller's `looksValid` predicate before reuse; the cache key holds no plaintext credential or URL.
+
 ## Model Experience
 
 ### Tools

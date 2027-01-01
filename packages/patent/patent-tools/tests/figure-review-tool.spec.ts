@@ -305,6 +305,49 @@ describe('record_figure_review', () => {
     }
   })
 
+  it('rejects blank approval signer settings and blank reviewers before signing (F-PAT-165)', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-blank-'))
+    try {
+      const blankIssuer = await ctxWith({ cwd: caseDir, issuer: ' \t', approvalKey: 'key', approval: () => approvalOf('allowed-once') })
+      const issuerResult = await executeToolFixture(blankIssuer, {
+        signal,
+        callId: ToolCallId('rf-blank-issuer'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'figure-semantic', semantic_digest: hex('a') },
+      })
+      expect(issuerResult.isError).toBe(true)
+      expect(text(issuerResult)).toContain('Config.figureApprovalIssuer')
+
+      for (const blankKey of [' ', '\t', '\n']) {
+        const blankKeyCtx = await ctxWith({ cwd: caseDir, issuer: 'dsh-host', approvalKey: blankKey, approval: () => approvalOf('allowed-once') })
+        const keyResult = await executeToolFixture(blankKeyCtx, {
+          signal,
+          callId: ToolCallId('rf-blank-key'),
+          name: 'record_figure_review',
+          agent,
+          arguments: { case_id: caseDir, scope: 'figure-semantic', semantic_digest: hex('a') },
+        })
+        expect(keyResult.isError).toBe(true)
+        expect(text(keyResult)).toContain('Config.figureApprovalKey')
+      }
+
+      const blankReviewer = await ctxWith({ cwd: caseDir, issuer: 'dsh-host', approval: () => approvalOf('allowed-once') })
+      const reviewerResult = await executeToolFixture(blankReviewer, {
+        signal,
+        callId: ToolCallId('rf-blank-reviewer'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'figure-semantic', semantic_digest: hex('a'), reviewer: '   ' },
+      })
+      expect(reviewerResult.isError).toBe(true)
+      expect(text(reviewerResult)).toContain('reviewer')
+      expect(readdirSync(caseDir)).not.toContain('artifacts')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('rejects digests that belong to another scope and short digests', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const ctx = await ctxWith({ cwd: caseDir, issuer: 'dsh-host', approval: () => approvalOf('allowed-once') })

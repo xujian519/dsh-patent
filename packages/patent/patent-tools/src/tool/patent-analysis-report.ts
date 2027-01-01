@@ -172,9 +172,9 @@ function renderReport(report: {
 }
 
 /** Derive a suggested standardized search strategy from the IPC classification. */
-function buildSuggestedSearchStrategy(combined: string, ipc: readonly IpcClassification[]): SearchStrategy | undefined {
-  const top = ipc[0]
-  if (top === undefined) return undefined
+function buildSuggestedSearchStrategy(combined: string, ipc: readonly IpcClassification[]): SearchStrategy {
+  // classifyIpc 恒返回至少一个分类（无匹配时为默认大类）。
+  const top = ipc[0] as IpcClassification
   const codes: string[] = []
   /* v8 ignore next -- every IPC section produced by classifyIpc is non-empty */
   if (top.section !== '') codes.push(top.section)
@@ -221,6 +221,21 @@ export function createPatentAnalysisReportTool(deps: PatentAnalysisReportDeps = 
       render: (_args, value) => [{ type: 'text', text: renderReport(value) }],
     },
     async execute(args, exec) {
+      if (args.claims.length === 0) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'patent_analysis_report: claims 不能为空数组；请提供至少一条权利要求文本。',
+          { tool: 'patent_analysis_report' },
+        )
+      }
+      const blankIndex = args.claims.findIndex(claim => claim.trim().length === 0)
+      if (blankIndex >= 0) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `patent_analysis_report: claims[${blankIndex}] 不能为空或仅含空白；请删除空项或补充权利要求文本。`,
+          { tool: 'patent_analysis_report', index: blankIndex },
+        )
+      }
       const input: PatentAnalysisReportInput = {
         claims: args.claims,
         ...(args.patent_id !== undefined ? { patent_id: args.patent_id } : {}),
@@ -228,7 +243,8 @@ export function createPatentAnalysisReportTool(deps: PatentAnalysisReportDeps = 
         ...(args.abstract !== undefined ? { abstract: args.abstract } : {}),
       }
       const combined = [input.title, input.abstract, ...input.claims].filter(s => s !== undefined && s !== '').join(' ')
-      const ipc = combined.trim().length > 0 ? classifyIpc(combined) : []
+      // 空数组与空白项已在上方拒绝，拼接后的 combined 必非空。
+      const ipc = classifyIpc(combined)
       const strategy = buildSuggestedSearchStrategy(combined, ipc)
       const model = loggedToolModel(exec, deps.model, { callSite: 'patent_analysis_report' })
       const modelScores = model !== undefined ? await scoreWithModel(model, input, exec.signal) : undefined
@@ -239,7 +255,7 @@ export function createPatentAnalysisReportTool(deps: PatentAnalysisReportDeps = 
         ...(input.abstract !== undefined ? { abstract: input.abstract } : {}),
         ipc,
         ...(modelScores !== undefined ? { modelScores } : {}),
-        ...(strategy !== undefined ? { searchStrategy: strategy } : {}),
+        searchStrategy: strategy,
       })
       return {
         ipc: toJsonValue(report.ipc),
@@ -252,7 +268,7 @@ export function createPatentAnalysisReportTool(deps: PatentAnalysisReportDeps = 
         ...(report.title !== undefined ? { title: report.title } : {}),
         /* v8 ignore next -- this tool never supplies checker failures, so the report has no verdict */
         ...(report.checkerVerdict !== undefined ? { checkerVerdict: report.checkerVerdict } : {}),
-        ...(report.searchStrategy !== undefined ? { searchStrategy: toJsonValue(report.searchStrategy) } : {}),
+        searchStrategy: toJsonValue(strategy),
       }
     },
   })

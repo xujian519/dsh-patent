@@ -20,11 +20,12 @@ import PatentCase, {
 } from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import PatentCasePolicy from '@deepseek-ai/dsh-patent-case-policy'
-import type { CaseToolProducer, CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
+import { putGateValidation, type CaseToolProducer, type CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
 import {
   approvalCaseId,
   signApprovalReceipt,
   type ApprovalReceipt,
+  type SpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import type { ManagedFilingScopeRequest } from '@deepseek-ai/dsh-patent-capabilities'
 import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
@@ -43,6 +44,7 @@ import {
   MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
   resolveManagedToolScope,
 } from '../src/managed-scope.ts'
+import { managedFilingInputRequirements } from '../src/managed-gate.ts'
 import { registerPatentTools } from '../src/wiring.ts'
 import { createMemoryFigurePort } from './managed-scope-fixture.ts'
 import { ApplicationProjectService } from '../src/application/project-service.ts'
@@ -799,6 +801,29 @@ describe('managed tool scope host wiring', () => {
       readonly bytes: string
     } | undefined
     let sawLegacy = false
+    let inputCheckRejection: unknown
+    let inputCheckResult: unknown
+    let inputChecksSeeded = false
+    const draft: SpecDraft = {
+      meta: {
+        caseNumber: 'CN2026100001',
+        title: '测试方法',
+        applicant: '申请人',
+        inventor: '发明人',
+        agent: '代理人',
+        date: '2027-01-01',
+      },
+      claims: ['一种测试方法。'],
+      abstract: ['一种测试方法。'],
+      figureFiles: [],
+      sections: {
+        technicalField: [{ kind: 'paragraph', text: '技术领域。' }],
+        background: [{ kind: 'paragraph', text: '背景技术。' }],
+        summary: [{ kind: 'paragraph', text: '发明内容。' }],
+        drawingDescriptions: [],
+        embodiment: [{ kind: 'paragraph', text: '具体实施方式。' }],
+      },
+    }
     ctx.tools.register(defineTool({
       name: 'managed_filing_probe',
       description: 'managed filing host probe',
@@ -821,6 +846,24 @@ describe('managed tool scope host wiring', () => {
           providerKeys: Object.keys(resolved.figureCapabilities).sort(),
           bytes: new TextDecoder().decode(revision.bytes),
         }
+        if (!inputChecksSeeded) {
+          inputChecksSeeded = true
+          try {
+            await resolved.inputChecks({ draft, profile: 'review' })
+          } catch (error) {
+            inputCheckRejection = error
+          }
+          for (const requirement of managedFilingInputRequirements(draft)) {
+            await putGateValidation(resolved.scope as CaseToolScope, {
+              capability: requirement.capability,
+              implementationVersion: requirement.implementationVersion,
+              ruleVersion: requirement.ruleVersion,
+              inputRefs: requirement.inputRefs,
+              outcome: 'passed',
+            })
+          }
+        }
+        inputCheckResult = await resolved.inputChecks({ draft, profile: 'review' })
         return { ok: true }
       },
     }))
@@ -858,6 +901,8 @@ describe('managed tool scope host wiring', () => {
         ],
         bytes: '{}',
       })
+      expect(String(inputCheckRejection)).toContain('受管成文缺少当前草案的有效检查记录')
+      expect(inputCheckResult).toMatchObject({ warnings: [] })
 
       observed = undefined
       payload = { request: { probe: 'head' } }
@@ -919,16 +964,17 @@ describe('managed approval verifier', () => {
       receiptRef: stored.receiptRef,
       expected: { scope: 'figure-semantic', semanticDigest: receipt.semanticDigest },
     })).resolves.toMatchObject({ issuer: 'dsh-patent', decision: 'approved' })
-    const unsigned = createManagedApprovalVerifier(scope, { issuer: 'dsh-patent' })
-    await expect(unsigned.verify({
+    expect(() => createManagedApprovalVerifier(scope, { issuer: 'dsh-patent' })).toThrow(/签名密钥/)
+    expect(() => createManagedApprovalVerifier(scope, { issuer: '  ', signingKey: 'secret' })).toThrow(/签发方/)
+    expect(() => createManagedApprovalVerifier(scope, { issuer: 'dsh-patent', signingKey: '' })).toThrow(/签名密钥/)
+    expect(createManagedApprovalVerifier(scope, {})).toBeDefined()
+    const normalized = createManagedApprovalVerifier(scope, { issuer: ' dsh-patent ', signingKey: 'secret' })
+    await expect(normalized.verify({
       caseDir: '/unused',
       caseId: receipt.caseId,
       receiptRef: stored.receiptRef,
       expected: { scope: 'figure-semantic', semanticDigest: receipt.semanticDigest },
-    })).rejects.toThrow()
-    expect(createManagedApprovalVerifier(scope, {})).toBeDefined()
-    expect(createManagedApprovalVerifier(scope, { issuer: '  ', signingKey: 'secret' })).toBeDefined()
-    expect(createManagedApprovalVerifier(scope, { issuer: 'dsh-patent', signingKey: '' })).toBeDefined()
+    })).resolves.toMatchObject({ issuer: 'dsh-patent', decision: 'approved' })
   })
 
 })

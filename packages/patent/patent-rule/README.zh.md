@@ -31,7 +31,7 @@ kind: "package-reference"
 
 检查族按语义分两类。`keyword_blocklist`、`pattern_analysis`、`citation_analysis`、`quote_repetition`、`empty_section`、`sentence_repetition` 是命中即违规族——命中一处即一条违规，对任意文本成立，部署可把 `gateCheckTypes` 扩到全部六族。`structural_analysis` 与 `synonym_match` 是缺失即违规族——缺失一个要素即一条违规，而工具结果的散文天然缺失大量期望要素，故它们不进结果门禁；在 `gateCheckTypes` 里点名该族会在加载期告警并拒绝，而不是装上一道海量误报的门禁。其执行点是下面的制品结构门禁。字面 `structural_analysis` 要素同时接受 `synonyms.yaml` 中登记的同义词；含正则元字符的 pattern 仍按正则判定，不做同义展开。
 
-已加载的门禁同时以 `ctx.get('patentRuleGate')` 暴露（Context merge，可选——仅在本插件挂载时存在），使 patent-teams 等团队消费者能以与 post-execute 路径一致的规则门禁任务完成。
+已加载的门禁同时以 `ctx.get('patentRuleGate')` 暴露（Context merge，可选——仅在本插件挂载时存在），使 patent-teams 等团队消费者能以与 post-execute 路径一致的规则门禁任务完成。规则资产加载警告随每次门禁结果以 `assetWarnings` 返回；patent-teams 会把规则加载降级判为任务门禁失败，而不是静默通过。
 
 <a id="artifact-structural-gate"></a>
 ### 制品结构门禁
@@ -84,9 +84,9 @@ kind: "package-reference"
 
 `current-law.yaml` 针对输出文本中已废止的法条口径：两年侵权诉讼时效、以已被替换的司法解释作为等同依据、把实用新型客体写成第 2 条第 2 款。其检查为 `pattern_analysis`，故默认输出门禁不取用（部署在 `gateCheckTypes` 里点名该族则取用）。`mady-gap-rules.yaml` 是上游规则转换到本引擎各类检查的子集——关键词为字面词串的禁令，与要素为字面词串的完整性检查——上游的 `block` 一律评审降为 `warn`（上游 `info` 级降为 `log`）。其中两条禁令是 `keyword_blocklist`，输出门禁与镜像规则一并取用。`oa-response-form.yaml` 是答复文书的**形式**检查：计数式论证 `PR-OA-005`、重复引证 `PR-OA-006`、答复必须论证的充分公开判准 `PR-OA-007`（`block`）、两条双输入规则 `PR-OA-008/009`（`warn`），以及篇幅纪律两条 `PR-OA-010`（空节）与 `PR-OA-011`（结论重复，均 `warn`）。`PR-OA-007` 在 `oa-response` 渲染前由制品结构门禁执行。`activation-overrides.yaml` 作用于合并结果，故评审结论可指向任一族的规则。
 
-`loadRuleSetDir` 在目录不可读取或任一已存在规则文件损坏时抛出 `RuleSetLoadError`；`loadPatentFullRuleSet` 对损坏的已存在包文件抛出 `PatentRuleAssetError` 而不是跳过。`activation-overrides.yaml` 按规则 id 打补丁。`action`、`premise` 与 `validity` 整字段替换；`addKeywords`、`negationContext`、`additionalNegationWords` 为 check 级**增补**，不重声明既有 check——评审结论因此不会造出生成物的第二份副本。`premise-vocab` 以 YAML 锚点集中维护各主题词表，同一主题只有一份。未命中的补丁（未知键、未知 id、空前提或非法正则前提、开了关闭开关却留着放行词、日期格式错误）在加载期告警，而不是静默不生效。显式声明的 `overrides` 容器不是映射、文件不可读、YAML 解析失败或顶层不是对象时抛 `PatentRuleAssetError` 并阻止插件挂载；容器缺省则告警并不加载补丁。项目清单在解析期拒绝空或空白 domain 项，以及非字符串或空白 `overrides` 值。
+`loadRuleSetDir` 在目录不可读取或任一已存在规则文件损坏时抛出 `RuleSetLoadError`；`loadPatentFullRuleSet` 对损坏的已存在包文件抛出 `PatentRuleAssetError` 而不是跳过，任一缺失的必需 `nuo-*.yaml` 或手写并入文件也会抛出 `PatentRuleAssetError`（列出缺失文件与候选目录）。显式声明的清单 domain、`additionalRuleDomains` 以及电学/领域 scope 层必须存在且至少加载一条规则；缺失或空层会在加载期失败，而不是用更小的规则集继续。缺少 `activation-overrides.yaml` 仍作为可选降级警告，经门禁结果的 `assetWarnings` 暴露。`activation-overrides.yaml` 按规则 id 打补丁。`action`、`premise` 与 `validity` 整字段替换；`addKeywords`、`negationContext`、`additionalNegationWords` 为 check 级**增补**，不重声明既有 check——评审结论因此不会造出生成物的第二份副本。`premise-vocab` 以 YAML 锚点集中维护各主题词表，同一主题只有一份。未命中的补丁（未知键、未知 id、空前提或非法正则前提、开了关闭开关却留着放行词、日期格式错误）在加载期告警，而不是静默不生效。显式声明的 `overrides` 容器不是映射、文件不可读、YAML 解析失败或顶层不是对象时抛 `PatentRuleAssetError` 并阻止插件挂载；容器缺省则告警并不加载补丁。项目清单在解析期拒绝空或空白 domain 项，以及非字符串或空白 `overrides` 值。
 
-`patent-electrical` 把 `electrical-section-h.yaml` 叠加在 `loadPatentFullRuleSet` 之上，与 `patent-mechanical` 等域 scope 叠加各自规则包的方式一致；`loadElectricalRuleSet` 只返回该文件，`loadPatentElectricalRuleSet` 仍提供「基础 + 电学」的组合。
+`patent-electrical` 把 `electrical-section-h.yaml` 叠加在 `loadPatentFullRuleSet` 之上，与 `patent-mechanical` 等域 scope 叠加各自规则包的方式一致；`loadElectricalRuleSet` 只返回该文件并在资产缺失时抛出 `PatentRuleAssetError`，`loadPatentElectricalRuleSet` 仍提供「基础 + 电学」的组合。
 
 <a id="validity"></a>
 ### 有效期
@@ -134,7 +134,7 @@ Schemastery 配置。
 
 - **资产定位与 Sati 不同** — 规则经 `import.meta.url` 从随包 `assets/rules/` 解析（可选 `rulesDir` 覆盖）；丢弃 `SATI_RULES_DIR` 环境变量、cwd/工作区根向上 walk 与项目 `.sati/rules.yaml` 自动发现。`loadRulePack` 仅接受显式 `manifestPath`。
 - **分层包默认仅 base** — 无清单时 `loadRulePack` 只加载随包的 base 包；domain 与 override 层需显式清单。
-- **基础合规资产缺失即失败。** `compliance.yaml` 缺失或无法解析时在加载期抛 `PatentRuleAssetError`；空规则集会让门禁静默放行。已存在但损坏的后续包文件（`nuo-*.yaml`、`current-law.yaml`、`mady-gap-rules.yaml`、`oa-response-form.yaml`）抛 `PatentRuleAssetError` 并阻断加载；自定义 `rulesDir` 中缺失的后续文件仍告警并跳过。
+- **基础合规资产缺失即失败。** `compliance.yaml` 缺失或无法解析时在加载期抛 `PatentRuleAssetError`；空规则集会让门禁静默放行。已存在但损坏或缺失的必需后续包文件（`nuo-*.yaml`、`current-law.yaml`、`mady-gap-rules.yaml`、`oa-response-form.yaml`）抛 `PatentRuleAssetError` 并阻断加载；缺少 `activation-overrides.yaml` 仍作为可选警告经门禁结果的 `assetWarnings` 暴露。
 - **并入资产只覆盖可机器判定的规则** — 载荷为正文表述（分析原则、法条条件、判例引用）的上游规则未转成检查，留在本包之外；转换清单、检查类型映射与边界见[并入边界说明](../../../.agents/notes/implemented/architecture/2026-09-21-mady-rule-asset-merge-boundary.zh.md)。
 - **规则按域与前提收窄，不按文书类型判定** — 作业 scope 只留本作业的域，规则的适用前提在文本未触及该主题时保持沉默，但没有任何环节判定文书类型：前提命中的规则（例如答复引述了权利要求文字）仍会报出它缺失的要素。
 - **随包制品门禁条目是模板专用的** — `patent` 预置在 `render_patent_document` 的 `template=oa-response` 上启用 `PR-OA-007`，判定 `draft` 中作者撰写的论证文本。其余缺失规则仍要求入参承载文书全文；模板生成的标题/权项固定措辞不是它们的安全目标。

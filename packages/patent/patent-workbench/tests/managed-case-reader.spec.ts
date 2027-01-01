@@ -999,6 +999,32 @@ describe('managed workbench reader', () => {
       .toMatchObject({ status: 'conflict' })
   }, 60_000)
 
+  it('rejects blank approval signer combinations before constructing managed readers or writers (F-PAT-165)', async () => {
+    const workspace = await tempRoot('dsh-managed-approval-config-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-approval-config-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    for (const [approvalIssuer, approvalKey] of [
+      [' ', 'key'],
+      ['issuer', ' \t'],
+      ['issuer', undefined],
+    ] as const) {
+      expect(() => new ManagedWorkbenchCaseReader({
+        patentCase: context.patentCase,
+        workspaceRoot: workspace,
+        approvalIssuer,
+        ...(approvalKey === undefined ? {} : { approvalKey }),
+      })).toThrow(/approvalIssuer|approvalKey/)
+    }
+    const validReader = new ManagedWorkbenchCaseReader({
+      patentCase: context.patentCase,
+      workspaceRoot: workspace,
+      approvalIssuer: ' dsh-patent ',
+      approvalKey: ' key ',
+    })
+    expect(() => managedWriterFor(context, workspace, validReader, { approvalIssuer: ' ', approvalKey: 'key' }))
+      .toThrow(/approvalIssuer|approvalKey/)
+  })
+
   it('rejects committed operations whose candidate or drawing artifact is missing', async () => {
     const workspace = await tempRoot('dsh-managed-corrupt-commit-workspace-')
     const deviceRoot = await tempRoot('dsh-managed-corrupt-commit-device-')

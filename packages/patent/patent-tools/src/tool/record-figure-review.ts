@@ -11,7 +11,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition, ToolRunContext, ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import type { CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
-import { approvalCaseId } from '@deepseek-ai/dsh-patent-core'
+import { approvalCaseId, resolveApprovalSignerSettings } from '@deepseek-ai/dsh-patent-core'
 import type { ApprovalReceipt, ApprovalScope } from '@deepseek-ai/dsh-patent-core'
 import {
   bindArtifactStore,
@@ -366,28 +366,34 @@ async function recordFigureReview(
   const planDigest = prepared.scope === 'figure-plan' ? prepared.planDigest : undefined
   const draftDigest = prepared.scope === 'filing-formal' ? prepared.draftDigest : undefined
   const waiverScope = prepared.scope === 'cad-admission-waiver'
-  const issuer = waiverScope ? deps.waiverIssuer : deps.issuer
-  const approvalKey = waiverScope ? deps.waiverApprovalKey : deps.approvalKey
+  const rawIssuer = waiverScope ? deps.waiverIssuer : deps.issuer
+  const rawApprovalKey = waiverScope ? deps.waiverApprovalKey : deps.approvalKey
   const issuerConfig = waiverScope ? 'Config.figureWaiverApprovalIssuer' : 'Config.figureApprovalIssuer'
   const keyConfig = waiverScope ? 'Config.figureWaiverApprovalKey' : 'Config.figureApprovalKey'
-  if (issuer === undefined || issuer.length === 0) {
+  const resolvedSigner = resolveApprovalSignerSettings({ issuer: rawIssuer, signingKey: rawApprovalKey })
+  if (resolvedSigner.kind !== 'configured') {
+    const issuerMissing = rawIssuer === undefined || rawIssuer.trim().length === 0
     throw new PatentToolError(
       'setup_required',
-      `本部署未配置当前审批范围的签发方（${issuerConfig}），record_figure_review 无法签发审批凭证。`,
+      issuerMissing
+        ? `本部署未配置当前审批范围的签发方（${issuerConfig}），record_figure_review 无法签发审批凭证。`
+        : `本部署配置的当前审批范围签名密钥无效或缺失（${keyConfig}）：未签名的 receipt 拦不住模型自造审批；请从模型不可读的部署环境注入非空密钥后再记录。`,
       { tool: 'record_figure_review' },
     )
   }
-  if (waiverScope && issuer === deps.issuer) {
+  const { issuer, signingKey: approvalKey } = resolvedSigner.signer
+  if (waiverScope && deps.issuer !== undefined && issuer === deps.issuer.trim()) {
     throw new PatentToolError(
       'setup_required',
       'CAD 准入豁免必须使用独立于普通附图审批的签发方，不能与 Config.figureApprovalIssuer 共用身份。',
       { tool: 'record_figure_review' },
     )
   }
-  if (approvalKey === undefined || approvalKey.length === 0) {
+  const reviewer = (args.reviewer === undefined || args.reviewer.length === 0 ? 'user' : args.reviewer).trim()
+  if (reviewer.length === 0) {
     throw new PatentToolError(
-      'setup_required',
-      `本部署配置了当前审批范围的签发方但没有签名密钥（${keyConfig}）：未签名的 receipt 拦不住模型自造审批；请从模型不可读的部署环境注入密钥后再记录。`,
+      'invalid_tool_input',
+      'reviewer 不能为空白；省略该参数或提供非空审批人名称。',
       { tool: 'record_figure_review' },
     )
   }
@@ -445,7 +451,6 @@ async function recordFigureReview(
   }
   if (outcome !== 'allowed-once') throw refusal(outcome, policy)
   const reviewedAt = (deps.now?.() ?? new Date()).toISOString()
-  const reviewer = args.reviewer === undefined || args.reviewer.length === 0 ? 'user' : args.reviewer
   const receipt = buildReceipt(args, prepared, issuer, reviewer, reviewedAt)
   let envelope: Awaited<ReturnType<typeof putApprovalReceiptInStore>>
   let acceptance: AcceptanceUpdateResult | undefined

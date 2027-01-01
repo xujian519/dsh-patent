@@ -599,11 +599,12 @@ describe('evaluate_evidence deeper paths', () => {
     expect(text(result)).toContain('相关性: 0 (low)')
   })
 
-  it('loads the default engine when only rule dirs are injected', async () => {
+  it('fails when configured rule dirs resolve no readable rule asset (F-PAT-682)', async () => {
     const tool = createEvaluateEvidenceTool({ ruleDirs: [] })
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'evaluate_evidence', { snippet: 's' }, 'ev-4')
-    expect(result.isError).toBe(false)
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('证据规则资产不可用')
   })
 
   it('loads the default engine with no deps at all', async () => {
@@ -611,6 +612,7 @@ describe('evaluate_evidence deeper paths', () => {
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'evaluate_evidence', { snippet: 's' }, 'ev-5')
     expect(result.isError).toBe(false)
+    expect(text(result)).toContain('证据规则资产: 未加载')
   })
 })
 

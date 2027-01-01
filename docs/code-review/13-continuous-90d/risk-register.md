@@ -12,7 +12,7 @@
 | 4 | F-PAT-162 | PAT-D | Medium | 多宿主恢复稿写入可让旧 editSequence 覆盖较新草稿 | 待批准 |
 | 5 | F-PAT-163 | PAT-E | Medium | 提交存在但结果引用缺失时，重放不会修复完成操作日志 | 待批准 |
 | 6 | F-PAT-164 | PAT-F | Medium | 受管成文未执行已声明的返回记录联合校验，相关校验模块在生产路径无消费者 | 已修复（PR #1305） |
-| 7 | F-PAT-165 | PAT-G | Medium | 专利工具与工作台接受空白审批密钥，部分直接读取路径还会在无密钥时信任签发方 | 待批准 |
+| 7 | F-PAT-165 | PAT-G | Medium | 专利工具与工作台接受空白审批密钥，部分直接读取路径还会在无密钥时信任签发方 | 已修复（分支 `fix/review-90d-p2-pat-gates-b2`；PR 待开） |
 | 8 | F-PAT-166 | PAT-H | Medium | 共享兼容案件的操作编号未包含案件身份，相同 requestId 可跨案触发全局操作冲突 | 待批准 |
 | 9 | F-PAT-167 | PAT-I | Medium | 权利要求中的畸形或过宽引用被解析为空，整项被误分类为独立权利要求 | 待批准 |
 | 10 | F-DOC-023 | DOC-A | Medium | 超过 80 字符或含花括号/换行的变量名与 `{{…}}` 同时逃过模板替换、残留报告与交付门禁 | 已修复（分支 `fix/review-90d-p2-doc-remaining`；PR #1352） |
@@ -75,7 +75,7 @@
 | 67 | F-PAT-201 | PAT-AR | Medium | 附图形式缺字高量测时静默略过 PCT/USPTO 法定下限，空 findings 仍可读成通过 | 待批准 |
 | 68 | F-PAT-202 | PAT-AS | Medium | 申请审核附图 finding schema 拒绝 advisory/未评估标记，真实复核输出不能无损传入 | 待批准 |
 | 69 | F-PAT-203 | PAT-AT | Medium | 项目规则包清单静默忽略非法 overrides 并接受空 domain，私有门禁可能少加载 | 已修复（PR #1319） |
-| 70 | F-PAT-204 | PAT-AU | Medium | 显式规则域、内置规则文件或电学 scope 缺失损坏时，门禁以较少规则继续且可能无反例告警 | 待批准 |
+| 70 | F-PAT-204 | PAT-AU | Medium | 显式规则域、内置规则文件或电学 scope 缺失损坏时，门禁以较少规则继续且可能无反例告警 | 已修复（分支 `fix/review-90d-p2-pat-gates-b2`；PR 待开） |
 | 71 | F-PAT-205 | PAT-AV | Medium | 激活覆盖的 overrides 容器类型错误时被静默当成空表，整份评审补丁不生效 | 已修复（PR #1319） |
 | 72 | F-PAT-206 | PAT-AW | Low | Unicode 大小写折叠改变长度后复用下标，窗口边界的否定命中会被误判为肯定 | 待批准 |
 | 73 | F-PAT-207 | PAT-AX | Medium | “非显而易见”被计为显而易见，创造性反向结论可通过三步法与互斥否定路径 | 待批准 |
@@ -314,7 +314,7 @@
 | 306 | F-PAT-419 | PAT-JB | Low | 工作流证据账本接受重复 citationId，多份不同来源都登记为 D1，查找键不唯一 | 待批准 |
 | 307 | F-PAT-420 | PAT-JC | Low | ClaimBinding 接受空串/纯空白 claimId/spanId，空白占位可消除无证据结论 | 待批准 |
 | 308 | F-PAT-421 | PAT-JD | Low | legal_knowledge_search 不归一 court/caseType，前后空格或纯空白使真实判例零命中 | 待批准 |
-| 309 | F-PAT-422 | PAT-JE | Medium | citation-check 专利号双向包含，短前缀 CN1/CN12345 被真实公开号误判为接地 | 待批准 |
+| 309 | F-PAT-422 | PAT-JE | Medium | citation-check 专利号双向包含，短前缀 CN1/CN12345 被真实公开号误判为接地 | 已修复（分支 `fix/review-90d-p2-pat-gates-b2`；PR 待开） |
 | 310 | F-PAT-423 | PAT-JF | Low | normalizeClaimSubject 原型同名值穿过客体校验，__proto__ 在策略 JSON 中变成空对象 | 待批准 |
 | 311 | F-PAT-424 | PAT-JG | Low | evaluate_legal_evidence 把未填写的佐证/资质等输入当已确认失败，缺少 notAssessed | 待批准 |
 | 312 | F-PAT-425 | PAT-JH | Low | 视听资料仅凭自报 contentHash 就加真实性分，未核验或 hashVerified=false 也无提示 | 待批准 |
@@ -385,7 +385,7 @@
 | 377 | F-PAT-490 | PAT-LU | Medium | 换位复核把年份等四位数字当对比文件引用，只写申请年份也跳过证据缺口 | 已修复（PR #1341） |
 | 378 | F-PAT-491 | PAT-LV | Low | 换位复核关键词表原型键 constructor/toString/__proto__ 令检测函数抛 TypeError | 已修复（PR #1341） |
 | 379 | F-PAT-492 | PAT-LW | Medium | patent_metadata 的 timeout 只传给第一通道，CNIPR 回退改用默认长期限 | 待批准 |
-| 380 | F-PAT-493 | PAT-LX | Medium | patent_analysis_report 接受空串/纯空白权项，空文本仍得清晰度 100 分和已识别特征洞察 | 待批准 |
+| 380 | F-PAT-493 | PAT-LX | Medium | patent_analysis_report 接受空串/纯空白权项，空文本仍得清晰度 100 分和已识别特征洞察 | 已修复（分支 `fix/review-90d-p2-pat-gates-b2`；PR 待开） |
 | 381 | F-PAT-494 | PAT-LY | Low | 草稿复核账本不校验轮次顺序/唯一性，倒序或重复轮次翻转末轮销账结论 | 待批准 |
 | 382 | F-PAT-495 | PAT-LZ | Low | patent_metadata.timeout 不校验取值，负数/0 立即超时，超大值溢出后 1ms 超时 | 待批准 |
 | 383 | F-PAT-496 | PAT-MA | Medium | 所级体例 types 接受已登记图型别名却按原键保存，flowchart/cross_section 等覆盖静默不生效 | 待批准 |
@@ -596,7 +596,7 @@
 | 588 | F-PAT-679 | PAT-TX | Medium | evaluate_evidence 模型可见文本只给四要件总览，缺失要件、逐项原因和 dateDetermination 不可见 | 待批准 |
 | 589 | F-PAT-680 | PAT-TY | Medium | assessProofStandard 忽略 public_use 四要件缺失，关键要件未满足仍达到优势证据与高度盖然性 | 已修复（PR #1317） |
 | 590 | F-PAT-681 | PAT-TZ | Medium | 证据规则把畸形 conditions 静默过滤为空数组，坏掉的 block 规则反而被判为全部满足 | 已修复（PR #1317） |
-| 591 | F-PAT-682 | PAT-UA | Medium | evaluate_evidence 丢弃规则加载警告，规则资产缺失或损坏时模型只看到正常成功与空规则列表 | 待批准 |
+| 591 | F-PAT-682 | PAT-UA | Medium | evaluate_evidence 丢弃规则加载警告，规则资产缺失或损坏时模型只看到正常成功与空规则列表 | 已修复（分支 `fix/review-90d-p2-pat-gates-b2`；PR 待开） |
 | 592 | F-PAT-683 | PAT-UB | Low | law-core 文本重合按 UTF-16 码元生成二元组，补充平面文字产生伪 gram 并误给仅共享一字的命题非零支撑分 | 待批准 |
 | 593 | F-PAT-684 | PAT-UC | Low | patent-case-policy 自动绑定把同目录物化文件当作整案命中，精确属于 A 的文件因 B 同目录而被判多案歧义 | 待批准 |
 | 594 | F-PAT-685 | PAT-UD | Low | evaluate_legal_evidence 摘要把 0.4975 显示为 0.50，却仍按未舍入原值提示评分偏低 | 待批准 |
@@ -801,7 +801,7 @@
 | 793 | F-PAT-733 | PAT-ABU | Low | 共享 callLlm 解构 provider.callLLM 后裸调用丢失 this，方法型合法端口全部降级 | 待批准 |
 | 794 | F-PAT-734 | PAT-ABV | Low | node-policy 正常到期的重试退避不移除 abort 监听，每次重试永久累积闭包 | 待批准 |
 | 795 | F-PAT-735 | PAT-ABW | Low | LiteratureHttpClient 并发队列漏掉 microtask 间隙 abort，已取消 waiter 继续 pending 到槽位释放 | 待批准 |
-| 796 | F-PAT-736 | PAT-ABX | Medium | LiteratureHttpClient GET 缓存忽略 headers，不同 x-api-key 请求复用同一响应并可跨租户泄漏 | 待批准 |
+| 796 | F-PAT-736 | PAT-ABX | Medium | LiteratureHttpClient GET 缓存忽略 headers，不同 x-api-key 请求复用同一响应并可跨租户泄漏 | 已修复（分支 `fix/review-90d-p2-pat-gates-b2`；PR 待开） |
 | 797 | F-PAT-737 | PAT-ABY | Low | 公开 networkFetch 不校验 maxRetries/baseDelayMs/maxDelayMs，可无限重试或把负数/NaN/超大退避压成约1ms并产生 Node 警告 | 待批准 |
 | 798 | F-PAT-738 | PAT-ABZ | Low | 公开 networkFetch 不校验 timeoutMs，负值禁用超时且 Infinity/溢出值被压成约1ms假超时 | 待批准 |
 | 799 | F-PAT-739 | PAT-ACA | Low | OpenAlex 反转摘要接受不安全位置，相邻大整数折叠后词语互相覆盖并从摘要消失 | 待批准 |

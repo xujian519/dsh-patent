@@ -159,6 +159,52 @@ describe('Config CAD 豁免独立授权', () => {
     expect(configured.figureWaiverApprovalKey).toBe('waiver-key')
   })
 
+  it('rejects blank, single-sided, and invalid waiver approval configs (F-PAT-165)', () => {
+    for (const config of [
+      { figureApprovalIssuer: ' ', figureApprovalKey: 'figure-key' },
+      { figureApprovalIssuer: '\t', figureApprovalKey: 'figure-key' },
+      { figureApprovalIssuer: 'figure-authority', figureApprovalKey: ' ' },
+      { figureApprovalIssuer: 'figure-authority', figureApprovalKey: '\n' },
+      { figureApprovalIssuer: 'figure-authority' },
+      { figureApprovalKey: 'figure-key' },
+    ]) {
+      expect(
+        () => figureCapabilityProviderOptions(Config(config)),
+        JSON.stringify(config),
+      ).toThrow(/Config\.figureApprovalIssuer|Config\.figureApprovalKey/)
+    }
+    for (const config of [
+      {
+        figureApprovalIssuer: 'figure-authority',
+        figureApprovalKey: 'figure-key',
+        figureWaiverApprovalIssuer: ' ',
+        figureWaiverApprovalKey: 'waiver-key',
+      },
+      {
+        figureApprovalIssuer: 'figure-authority',
+        figureApprovalKey: 'figure-key',
+        figureWaiverApprovalIssuer: 'waiver-authority',
+        figureWaiverApprovalKey: ' ',
+      },
+      {
+        figureApprovalIssuer: 'figure-authority',
+        figureApprovalKey: 'figure-key',
+        figureWaiverApprovalKey: 'waiver-key',
+      },
+    ]) {
+      expect(
+        () => figureCapabilityProviderOptions(Config(config)),
+        JSON.stringify(config),
+      ).toThrow(/Config\.figureWaiverApprovalIssuer|Config\.figureWaiverApprovalKey/)
+    }
+    const normalized = figureCapabilityProviderOptions(Config({
+      figureApprovalIssuer: ' figure-authority ',
+      figureApprovalKey: ' figure-key ',
+    }))
+    expect(normalized.trustedIssuers).toEqual(['figure-authority'])
+    expect(normalized.signatureKey).toBe(' figure-key ')
+  })
+
   it('does not trust a waiver issuer reused from the general figure approval identity', () => {
     const reused = figureCapabilityProviderOptions(Config({
       figureApprovalIssuer: 'shared-authority',

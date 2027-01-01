@@ -343,6 +343,8 @@ export interface RuleOutputGateResult {
   blockHits: string[]
   /** 完整评估（含 log 分组）。 */
   evaluation: RuleEvaluation
+  /** 规则资产加载/降级警告；为空或未提供表示规则层完整加载。 */
+  assetWarnings?: string[]
 }
 
 /**

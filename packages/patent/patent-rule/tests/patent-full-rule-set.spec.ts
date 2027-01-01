@@ -124,7 +124,7 @@ describe('patent full rule set', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'dsh-dup-rules-'))
     const patentDir = join(tmp, 'patent')
     try {
-      mkdirSync(patentDir)
+      cpSync(patentAssetDir(), patentDir, { recursive: true })
       writeFileSync(
         join(patentDir, 'compliance.yaml'),
         'rules:\n  - id: PAT-X\n    name: x\n    severity: minor\n    action: warn\n    check: { type: keyword_blocklist, keywords: ["x"] }\n',
@@ -141,6 +141,43 @@ describe('patent full rule set', () => {
       expect(loaded.warnings.some(w => w.includes('DUP-1') && w.includes('id 重复'))).toBe(true)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('fails loud when any bundled nuo or merged rule file is missing or corrupt (F-PAT-204)', () => {
+    const required = [
+      'nuo-compliance-enforceable.yaml',
+      'nuo-patent-core-rules.yaml',
+      'nuo-patent-examination-rules.yaml',
+      'nuo-patent-ipc-rules.yaml',
+      'nuo-patent-judgment-rules.yaml',
+      'nuo-patent-law.yaml',
+      'nuo-patent-practice-rules.yaml',
+      'current-law.yaml',
+      'mady-gap-rules.yaml',
+      'oa-response-form.yaml',
+    ]
+    for (const file of required) {
+      const tmp = mkdtempSync(join(tmpdir(), 'dsh-missing-rule-file-'))
+      const patentDir = join(tmp, 'patent')
+      try {
+        cpSync(patentAssetDir(), patentDir, { recursive: true })
+        rmSync(join(patentDir, file))
+        expect(() => loadPatentFullRuleSet(tmp), file).toThrow(/缺少必需的内置规则文件/u)
+        expect(() => loadPatentFullRuleSet(tmp), file).toThrow(new RegExp(file.replace('.', '\\.')))
+      } finally {
+        rmSync(tmp, { recursive: true, force: true })
+      }
+    }
+    const corrupt = mkdtempSync(join(tmpdir(), 'dsh-corrupt-merged-'))
+    const corruptDir = join(corrupt, 'patent')
+    try {
+      cpSync(patentAssetDir(), corruptDir, { recursive: true })
+      writeFileSync(join(corruptDir, 'current-law.yaml'), 'rules: [ { id: 坏\n', 'utf8')
+      expect(() => loadPatentFullRuleSet(corrupt)).toThrow(/current-law\.yaml/u)
+      expect(() => loadPatentFullRuleSet(corrupt)).toThrow(/规则资产加载失败/u)
+    } finally {
+      rmSync(corrupt, { recursive: true, force: true })
     }
   })
 

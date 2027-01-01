@@ -105,7 +105,7 @@ None; this package neither assembles nor sends a provider request.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Edits require opt-in and signer config** — `restrictedEdit`, `approvalIssuer`, and `approvalKey` must be configured explicitly; defaults keep the service read-only.
+- **Edits require opt-in and signer config** — `restrictedEdit`, `approvalIssuer`, and `approvalKey` must be configured explicitly; defaults keep the service read-only. A single-sided, empty-within-pair, or whitespace-only signer configuration is rejected when constructing the service, reader, or writer instead of trusting an unsigned issuer.
 - **No delivery approval or CAD editing** — the workbench issues only `figure-semantic` re-approval; it never writes delivery receipts, edits SVG paths directly, or offers CAD geometry editing.
 - **Narrow revisions stay ineligible** — narrow-mode edits create a shadow revision that cannot be approved for delivery qualification.
 - **Required manifest** — directories without `workbench-case.json` are ignored, and the reader does not guess a legacy case layout.

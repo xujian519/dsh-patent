@@ -121,6 +121,26 @@ describe('deterministic quality scores', () => {
   it('returns a zero score when no claim text is available', () => {
     expect(computeClarityScore([])).toMatchObject({ score: 0, rationale: '缺少权利要求文本' })
     expect(computeCompletenessScore([])).toMatchObject({ score: 0, rationale: '缺少权利要求文本' })
+    for (const blanks of [[''], ['   '], ['\t\n', ' ']]) {
+      expect(computeClarityScore(blanks)).toMatchObject({ score: 0, rationale: '缺少权利要求文本' })
+      expect(computeCompletenessScore(blanks, ABSTRACT)).toMatchObject({ score: 0, rationale: '缺少权利要求文本' })
+    }
+  })
+
+  it('drops blank claim items from features and insights without renumbering the rest (F-PAT-493)', () => {
+    expect(extractTechnicalFeatures(['', '  ', '一种装置'])).toEqual([
+      expect.objectContaining({ claimNo: 3, text: '一种装置' }),
+    ])
+    const report = buildAnalysisReport({ claims: ['', '   '], abstract: ABSTRACT })
+    expect(report.technicalFeatures).toEqual([])
+    expect(report.featureStatistics.total).toBe(0)
+    expect(report.scores.find(s => s.domain === 'clarity')).toMatchObject({ score: 0 })
+    expect(report.scores.find(s => s.domain === 'completeness')).toMatchObject({ score: 0 })
+    expect(report.innovationInsights.some(item => item.includes('可区别技术特征'))).toBe(false)
+    const mixed = buildAnalysisReport({ claims: ['一种厚度大约10mm的壳体', '   '] })
+    expect(mixed.technicalFeatures).toHaveLength(1)
+    expect(mixed.technicalFeatures[0]?.claimNo).toBe(1)
+    expect(mixed.technicalFeatures[0]?.text).toBe('一种厚度大约10mm的壳体')
   })
 
   it('penalizes missing abstract and single claim for completeness', () => {

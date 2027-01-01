@@ -29,6 +29,36 @@ function makeRulesFixture(): string {
   const root = mkdtempSync(join(tmpdir(), 'patent-rule-structural-'))
   const patentDir = join(root, 'patent')
   mkdirSync(patentDir)
+  const required = [
+    'nuo-compliance-enforceable.yaml',
+    'nuo-patent-core-rules.yaml',
+    'nuo-patent-examination-rules.yaml',
+    'nuo-patent-ipc-rules.yaml',
+    'nuo-patent-judgment-rules.yaml',
+    'nuo-patent-law.yaml',
+    'nuo-patent-practice-rules.yaml',
+    'current-law.yaml',
+    'mady-gap-rules.yaml',
+    'oa-response-form.yaml',
+  ]
+  for (const [index, file] of required.entries()) {
+    writeFileSync(
+      join(patentDir, file),
+      [
+        'rules:',
+        `  - id: FIXTURE-PLACEHOLDER-${index}`,
+        '    name: 夹具占位',
+        '    severity: minor',
+        '    action: log',
+        '    check:',
+        '      type: keyword_blocklist',
+        `      keywords: ["__PATENT_RULE_FIXTURE_${index}__"]`,
+        '',
+      ].join('\n'),
+      'utf8',
+    )
+  }
+  writeFileSync(join(patentDir, 'activation-overrides.yaml'), 'overrides: {}\n', 'utf8')
   writeFileSync(
     join(patentDir, 'compliance.yaml'),
     [
@@ -449,9 +479,10 @@ describe('structural gate apply', () => {
 describe('selectGateRules 检查族', () => {
   it('默认只保留 keyword_blocklist，选中结构族时保留结构规则', () => {
     const ruleSet = PatentRule.loadPatentFullRuleSet(makeRulesFixture()).ruleSet
-    expect(PatentRule.selectGateRules(ruleSet).rules.map(rule => rule.id)).toEqual(['TEST-KEYWORD'])
+    const custom = (rules: readonly { id: string }[]) => rules.filter(rule => rule.id.startsWith('TEST-')).map(rule => rule.id)
+    expect(custom(PatentRule.selectGateRules(ruleSet).rules)).toEqual(['TEST-KEYWORD'])
     expect(
-      PatentRule.selectGateRules(ruleSet, ['structural_analysis']).rules.map(rule => rule.id),
+      custom(PatentRule.selectGateRules(ruleSet, ['structural_analysis']).rules),
     ).toEqual(['TEST-LAYOUT', 'TEST-EFFECT', 'TEST-SOFT'])
   })
 

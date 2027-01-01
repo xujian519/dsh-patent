@@ -551,7 +551,7 @@ it('checkCitations: 非对象检索条目不参与标号推导', () => {
   expect(result.grounded).toBe(true)
 })
 
-it('checkCitations: isGrounded 三种接地方式（相等/包含/被包含）', () => {
+it('checkCitations: isGrounded 按国家代码与完整数字主体比较（容忍公开/授权后缀差异）', () => {
   const exact = checkCitations({ refTexts: ['引用 US12345678'], docs: [{ patent: 'US12345678' }] })
   expect(exact.grounded).toBe(true)
   expect(exact.report).toContain('引用全部接地')
@@ -561,6 +561,26 @@ it('checkCitations: isGrounded 三种接地方式（相等/包含/被包含）',
 
   const refContainsDoc = checkCitations({ refTexts: ['引用 CN201910000000A'], docs: [{ patent: 'CN201910000000' }] })
   expect(refContainsDoc.grounded).toBe(true)
+})
+
+it('checkCitations: 短前缀、截断号、国家代码不同与号内额外字符都不接地 (F-PAT-422)', () => {
+  const short = checkCitations({ refTexts: ['引用 CN1 和 CN12345'], docs: [{ patent: 'CN123456789A' }] })
+  expect(short.status).not.toBe('passed')
+  expect(short.grounded).toBe(true)
+  expect(short.uncited).toEqual([])
+
+  const truncated = checkCitations({ refTexts: ['引用 CN123456'], docs: [{ patent: 'CN123456789A' }] })
+  expect(truncated).toMatchObject({ grounded: false, status: 'failed', uncited: ['CN123456'] })
+
+  const otherCountry = checkCitations({ refTexts: ['引用 US123456789A'], docs: [{ patent: 'CN123456789A' }] })
+  expect(otherCountry).toMatchObject({ grounded: false, status: 'failed', uncited: ['US123456789A'] })
+
+  const family = checkCitations({ refTexts: ['引用 CN123456789A'], docs: [{ patent: 'CN123456789B' }] })
+  expect(family).toMatchObject({ grounded: true, status: 'passed', uncited: [] })
+
+  expect(extractCitationIds('引用 CN123456789AX 与 CN-123456789A')).toEqual([])
+  const extraChars = checkCitations({ refTexts: ['引用 CN123456789AX'], docs: [{ patent: 'CN123456789A' }] })
+  expect(extraChars.status).not.toBe('passed')
 })
 
 it('checkCitations: D 标号精确匹配（D10 不被 D1 前缀误接受）', () => {

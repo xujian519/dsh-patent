@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import * as PatentRule from '../src/index.ts'
 import { loadActivationOverrides, PatentRuleAssetError } from '../src/runtime/patent-compliance.ts'
 import { parseRulePackManifest } from '../src/runtime/rule-pack.ts'
+import { patentAssetDir } from '../src/asset-location.ts'
 
 const roots: string[] = []
 afterEach(() => {
@@ -70,10 +71,9 @@ describe('F-PAT-205 activation overrides container validation', () => {
   })
 
   it('fails plugin mount when the overrides container is invalid', async () => {
-    const root = fixture({
-      'patent/compliance.yaml': 'rules:\n  - id: C1\n    name: n\n    severity: minor\n    action: warn\n    check: { type: keyword_blocklist, keywords: ["x"] }\n',
-      'patent/activation-overrides.yaml': 'overrides: 42\n',
-    })
+    const root = fixture({})
+    cpSync(patentAssetDir(), join(root, 'patent'), { recursive: true })
+    writeFileSync(join(root, 'patent', 'activation-overrides.yaml'), 'overrides: 42\n')
     const ctx = new Context()
     ctx.provide('tools', {} as never)
     await expect(ctx.use(PatentRule, {

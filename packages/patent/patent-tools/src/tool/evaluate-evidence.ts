@@ -162,6 +162,14 @@ const EVALUATE_EVIDENCE_OUTPUT_SCHEMA = {
     rulesMatched: { type: 'array', required: true, items: RULE_MATCHED_SCHEMA },
     /** Rules awaiting external inputs. */
     rulesPending: { type: 'array', required: true, items: RULE_PENDING_SCHEMA },
+    /** Whether a non-empty evidence rule set was evaluated (false falls back to default weights). */
+    rulesEvaluated: { type: 'boolean', required: true },
+    /** Whether rule loading produced degradation warnings. */
+    rulesDegraded: { type: 'boolean', required: true },
+    /** Loaded evidence-rules asset path when the tool loaded it. */
+    ruleSource: { type: 'string' },
+    /** Rule asset loading warnings, visible even when rules still loaded partially. */
+    ruleWarnings: { type: 'array', required: true, items: { type: 'string' } },
   },
 } as const
 
@@ -219,6 +227,15 @@ function renderEvidence(value: EvaluateEvidenceOutput): string {
   if (issues.length > 0) {
     lines.push('', '问题:', ...issues.map(issue => `- [${issue.severity}] ${issue.type}: ${issue.description}`))
   }
+  if (value.rulesEvaluated) {
+    const degradedSuffix = value.rulesDegraded ? '，存在加载警告' : ''
+    lines.push('', `证据规则资产: ${value.ruleSource ?? '调用方注入引擎'}（规则评估已启用${degradedSuffix}）`)
+  } else {
+    lines.push('', '证据规则资产: 未加载（仅使用默认权重，证据规则未评估）')
+  }
+  if (value.ruleWarnings.length > 0) {
+    lines.push('规则加载警告:', ...value.ruleWarnings.map(warning => `- ${warning}`))
+  }
   return lines.join('\n')
 }
 
@@ -228,10 +245,42 @@ function renderEvidence(value: EvaluateEvidenceOutput): string {
  * @returns a registry-ready tool definition.
  */
 export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): ToolDefinition {
-  let loadedEngine: EvidenceEngine | undefined = deps.engine
-  const resolveEngine = (): EvidenceEngine => {
-    loadedEngine ??= loadEvidenceRulesEngine(deps.ruleDirs ?? []).engine
-    return loadedEngine
+  type EngineResolution = {
+    readonly engine: EvidenceEngine
+    readonly rulesEvaluated: boolean
+    readonly rulesDegraded: boolean
+    readonly ruleSource?: string
+    readonly ruleWarnings: readonly string[]
+  }
+  let loaded: EngineResolution | undefined
+  const resolveEngine = (): EngineResolution => {
+    if (loaded !== undefined) return loaded
+    if (deps.engine !== undefined) {
+      loaded = {
+        engine: deps.engine,
+        rulesEvaluated: true,
+        rulesDegraded: false,
+        ruleWarnings: [],
+      }
+      return loaded
+    }
+    const result = loadEvidenceRulesEngine(deps.ruleDirs ?? [])
+    const ruleCount = result.engine.getRules().length
+    if (deps.ruleDirs !== undefined && (result.source === null || ruleCount === 0)) {
+      throw new PatentToolError(
+        'setup_required',
+        `evaluate_evidence: 证据规则资产不可用（配置的 ruleDirs 未命中可解析规则，规则数 ${ruleCount}）：${result.warnings.join('；')}`,
+        { tool: 'evaluate_evidence' },
+      )
+    }
+    loaded = {
+      engine: result.engine,
+      rulesEvaluated: ruleCount > 0,
+      rulesDegraded: result.warnings.length > 0,
+      ...(result.source === null ? {} : { ruleSource: result.source }),
+      ruleWarnings: result.warnings,
+    }
+    return loaded
   }
   return defineTool({
     name: 'evaluate_evidence',
@@ -268,7 +317,8 @@ export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): Too
     },
     // oxlint-disable-next-line typescript/require-await -- tool contract requires async execute
     async execute(args) {
-      const engine = resolveEngine()
+      const resolved = resolveEngine()
+      const engine = resolved.engine
       const span = createSpan({
         snippet: args.snippet,
         ...(args.sourceUri !== undefined ? { sourceUri: args.sourceUri } : {}),
@@ -324,6 +374,10 @@ export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): Too
         rulesPending: toJsonArray(judgment.rulesApplied
           .filter(r => r.pendingInputs.length > 0)
           .map(r => ({ ruleId: r.ruleId, name: r.name, pendingInputs: r.pendingInputs }))),
+        rulesEvaluated: resolved.rulesEvaluated,
+        rulesDegraded: resolved.rulesDegraded,
+        ...(resolved.ruleSource === undefined ? {} : { ruleSource: resolved.ruleSource }),
+        ruleWarnings: [...resolved.ruleWarnings],
       }
     },
   })

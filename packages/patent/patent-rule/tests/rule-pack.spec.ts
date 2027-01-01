@@ -204,7 +204,7 @@ describe('rule pack', () => {
     expect(() => loadRulePack({ manifestPath })).toThrow(/not-exist/u)
   })
 
-  it('loadRulePack warns on an empty non-base layer and keeps loading', () => {
+  it('loadRulePack fails loud on an empty non-base layer (F-PAT-204)', () => {
     const root = mkdtempSync(join(tmpdir(), 'sati-rule-pack-empty-domain-'))
     const base = join(root, 'base-pack')
     const emptyDomain = join(root, 'empty-domain')
@@ -229,10 +229,8 @@ describe('rule pack', () => {
     const manifestPath = join(root, 'rules.yaml')
     writeFileSync(manifestPath, [`base: ${base}`, 'domains:', `  - ${emptyDomain}`].join('\n'))
 
-    const result = loadRulePack({ manifestPath })
-
-    expect(result.ruleSet.rules.map(r => r.id)).toEqual(['BASE-ONLY'])
-    expect(result.warnings.some(w => w.includes('domain:') && w.includes('无可加载规则文件'))).toBe(true)
+    expect(() => loadRulePack({ manifestPath })).toThrow(/规则包 domain:.* 无可加载规则文件/u)
+    expect(() => loadRulePack({ manifestPath })).toThrow(emptyDomain)
   })
 
   it('loadRulePack forwards non-fatal rule warnings from a layer', () => {
@@ -449,9 +447,8 @@ describe('rule pack', () => {
     expect(() => loadRulePack({ manifestPath })).toThrow('规则包清单加载失败')
 
     writeFileSync(manifestPath, 'base: base\ndomains:\n  - missing-domain-pack\n', 'utf8')
-    const missingDomain = loadRulePack({ manifestPath })
-    expect(missingDomain.warnings.some(w => w.includes('规则包 domain:missing-domain-pack 未找到'))).toBe(true)
-    expect(missingDomain.ruleSet.rules.length).toBeGreaterThan(0)
+    expect(() => loadRulePack({ manifestPath })).toThrow(/规则包 domain:missing-domain-pack 未找到/u)
+    expect(() => loadRulePack({ manifestPath })).toThrow(/候选目录/u)
   })
 
   it('loadRulePack warns on unparsable, invalid, or unreadable pack.yaml manifests', () => {

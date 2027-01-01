@@ -105,7 +105,7 @@ Typert 生成由 `./typert` 与 `./remote` 导出的 Host 和 Client Remote 产�
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **编辑按需启用并需签发配置** —— 必须显式配置 `restrictedEdit`、`approvalIssuer` 与 `approvalKey`；默认保持只读。
+- **编辑按需启用并需签发配置** —— 必须显式配置 `restrictedEdit`、`approvalIssuer` 与 `approvalKey`；默认保持只读。单向、成对中的空值或仅含空白的签发配置会在构造服务、读取器或写入器时拒绝，而不是信任未签名签发方。
 - **不含交付审批或 CAD 编辑** —— 工作台只签发 `figure-semantic` 重新审批；不写交付 receipt、不直接改 SVG 路径，也不提供 CAD 几何编辑。
 - **窄模式修订无交付资格** —— 窄模式编辑生成影子版本，但不能取得交付资格。
 - **必需清单** —— 没有 `workbench-case.json` 的目录会被忽略，读取器不会猜测旧案卷布局。

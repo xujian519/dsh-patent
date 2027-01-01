@@ -18,9 +18,9 @@
 import { GraphBuilder } from '../engine.ts'
 import type { GraphNode, GraphState } from '../types.ts'
 import { getStateArray, getStateString } from '../state.ts'
-import { extractCitationIds, extractDocIds } from '../../citation-ids.ts'
+import { extractCitationIds, extractDocIds, parsePatentIdentity } from '../../citation-ids.ts'
 
-export { PATENT_NUMBER_RE, extractCitationIds, extractDocIds } from '../../citation-ids.ts'
+export { PATENT_NUMBER_RE, extractCitationIds, extractDocIds, parsePatentIdentity } from '../../citation-ids.ts'
 
 /** 读取 prior-art-filter 保留的原始检索位次（D1、D2……）。 */
 function originalDocLabel(doc: Record<string, unknown>): string | undefined {
@@ -43,10 +43,15 @@ type CitationCheckResult = {
   report: string
 }
 
-/** 引用是否接地：D 标号精确匹配（防 D10 被 D1 前缀误接受）；专利号允许互相包含（同族/后缀变体）。 */
+/** 引用是否接地：D 标号精确匹配（防 D10 被 D1 前缀误接受）；专利号按国家代码与完整数字主体比较，容忍公开/授权类型后缀差异。 */
 function isGrounded(refId: string, docIds: string[]): boolean {
   if (/^D\d+$/.test(refId)) return docIds.includes(refId)
-  return docIds.some(d => d === refId || d.includes(refId) || refId.includes(d))
+  // refId 来自 extractCitationIds：非 D 标号即匹配 patent 正则，身份解析必有值。
+  const ref = parsePatentIdentity(refId) as NonNullable<ReturnType<typeof parsePatentIdentity>>
+  return docIds.some((doc) => {
+    const identity = parsePatentIdentity(doc)
+    return identity !== undefined && identity.country === ref.country && identity.body === ref.body
+  })
 }
 
 /** 校验引用真实性：refTexts 中提取的引用标识须全部在 docs 中接地。

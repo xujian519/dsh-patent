@@ -7,6 +7,7 @@ import {
   assertApprovalReceiptEnvelope,
   parseApprovalReceiptEnvelopeJson,
   readApprovalReceiptVersion,
+  resolveApprovalSignerSettings,
   signApprovalReceipt,
   verifyApprovalReceiptSignature,
 } from '../src/figure/approval.ts'
@@ -92,6 +93,8 @@ describe('approval receipts', () => {
     expect(() => parse({ caseId: 42 })).toThrow(/caseId/)
     expect(() => parse({ semanticDigest: 'abc' })).toThrow(/semanticDigest/)
     expect(() => parse({ reviewer: '' })).toThrow(/reviewer/)
+    expect(() => parse({ reviewer: ' \t' })).toThrow(/reviewer/)
+    expect(() => parse({ issuer: ' \n' })).toThrow(/issuer/)
     expect(() => parse({ reviewedAt: 'not-a-time' })).toThrow(/reviewedAt/)
   })
 
@@ -152,5 +155,34 @@ describe('approval receipts', () => {
     expect(() => signApprovalReceipt(receipt(), '')).toThrow(/密钥不能为空/)
     expect(() => verifyApprovalReceiptSignature(receipt(), '')).toThrow(/密钥不能为空/)
     expect(() => verifyApprovalReceiptSignature(signApprovalReceipt(receipt(), 'key'), '')).toThrow(/密钥不能为空/)
+    for (const blank of [' ', '\t', '\n']) {
+      expect(() => approvalReceiptSignature(receipt(), blank)).toThrow(/密钥不能为空/)
+      expect(() => verifyApprovalReceiptSignature(signApprovalReceipt(receipt(), 'key'), blank)).toThrow(/密钥不能为空/)
+    }
+    const padded = ' padded-key '
+    const signed = signApprovalReceipt(receipt(), padded)
+    expect(verifyApprovalReceiptSignature(signed, padded)).toBe(true)
+    expect(verifyApprovalReceiptSignature(signed, 'padded-key')).toBe(false)
+  })
+
+  it('resolves approval signer settings consistently and rejects blank singles (F-PAT-165)', () => {
+    expect(resolveApprovalSignerSettings({})).toEqual({ kind: 'disabled' })
+    expect(resolveApprovalSignerSettings({}, { allowEmptyStringPair: true })).toEqual({ kind: 'disabled' })
+    expect(resolveApprovalSignerSettings({ issuer: '', signingKey: '' }, { allowEmptyStringPair: true })).toEqual({ kind: 'disabled' })
+    expect(resolveApprovalSignerSettings({ issuer: '', signingKey: '' })).toMatchObject({ kind: 'invalid' })
+    expect(resolveApprovalSignerSettings({ issuer: ' host ', signingKey: ' key ' })).toEqual({
+      kind: 'configured',
+      signer: { issuer: 'host', signingKey: ' key ' },
+    })
+    for (const input of [
+      { issuer: ' ', signingKey: 'key' },
+      { issuer: '\t', signingKey: 'key' },
+      { issuer: 'host', signingKey: ' ' },
+      { issuer: 'host', signingKey: '\n' },
+      { issuer: 'host' },
+      { signingKey: 'key' },
+    ]) {
+      expect(resolveApprovalSignerSettings(input), JSON.stringify(input)).toMatchObject({ kind: 'invalid' })
+    }
   })
 })

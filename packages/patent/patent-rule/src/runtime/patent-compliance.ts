@@ -158,7 +158,14 @@ export function loadPatentElectricalRuleSet(rulesDir?: string): PatentCompliance
  * @returns 加载结果（仅电学增强规则、来源、警告）。
  */
 export function loadElectricalRuleSet(rulesDir?: string): PatentComplianceLoadResult {
-  return loadFirstExistingRuleSet(ELECTRICAL_FILE, rulesDir)
+  const result = loadFirstExistingRuleSet(ELECTRICAL_FILE, rulesDir)
+  if (result.source === null) {
+    throw new PatentRuleAssetError(
+      `未找到可解析的电学增强规则资产（${ELECTRICAL_FILE}，候选目录：${candidateRuleDirs(rulesDir).join('、')}）；`
+      + '显式选择 patent-electrical 或电学领域 scope 时不能以缺少电学规则的规则集继续',
+    )
+  }
+  return result
 }
 
 /** 激活评审覆盖补丁：id → 字段级补丁（action 整替换 + check 级增补，见 ActivationRulePatch）。 */
@@ -430,14 +437,21 @@ export function loadPatentFullRuleSet(rulesDir?: string): PatentComplianceLoadRe
   const base = loadBaseCompliance(rulesDir)
   const mergedSets: RuleSet[] = []
   const warnings = [...base.warnings]
+  const missingFiles: string[] = []
   for (const file of [...NUO_RULE_FILES, ...MERGED_RULE_FILES]) {
     const loaded = loadFirstExistingRuleSet(file, rulesDir)
     if (loaded.source === null) {
-      warnings.push(`规则文件未找到: ${file}`)
+      missingFiles.push(file)
       continue
     }
     mergedSets.push(loaded.ruleSet)
     warnings.push(...loaded.warnings)
+  }
+  if (missingFiles.length > 0) {
+    throw new PatentRuleAssetError(
+      `专利全量规则集缺少必需的内置规则文件：${missingFiles.join('、')}（候选目录：${candidateRuleDirs(rulesDir).join('、')}）；`
+      + '显式选择全量或作业 scope 时不能以缺少内置规则文件的规则集继续',
+    )
   }
   const mergeIssues: RuleSetValidationIssue[] = []
   const mergedRuleSet = mergeRuleSets(mergedSets, mergeIssues)

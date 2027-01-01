@@ -277,6 +277,92 @@ describe('LiteratureHttpClient.request', () => {
     await new LiteratureHttpClient().request(url, opts)
     expect(calls).toBe(2)
   })
+
+  it('separates cached responses by credential and representation headers (F-PAT-736)', async () => {
+    const client = new LiteratureHttpClient()
+    let calls = 0
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      calls += 1
+      const headers = new Headers(init?.headers)
+      return jsonResponse({
+        key: headers.get('x-api-key'),
+        auth: headers.get('authorization'),
+        lang: headers.get('accept-language'),
+        range: headers.get('range'),
+        custom: headers.get('x-tenant'),
+      })
+    }
+    const url = 'https://variant.test/search?q=x'
+    const base = { fetchImpl, retry: { maxRetries: 0 } as const }
+    const first = await client.request(url, { ...base, headers: { 'x-api-key': 'tenant-A', 'X-Tenant': 'alpha' } })
+    expect((JSON.parse(first.body) as { key: string }).key).toBe('tenant-A')
+    const second = await client.request(url, { ...base, headers: { 'x-api-key': 'tenant-B', 'X-Tenant': 'alpha' } })
+    expect((JSON.parse(second.body) as { key: string }).key).toBe('tenant-B')
+    expect(calls).toBe(2)
+
+    const cases: Array<Record<string, string>> = [
+      { authorization: 'Bearer a' },
+      { 'accept-language': 'en' },
+      { range: 'bytes=0-10' },
+      { 'x-tenant': 'beta' },
+    ]
+    for (const headers of cases) {
+      await client.request(url, { ...base, headers: { 'x-api-key': 'tenant-A', 'X-Tenant': 'alpha', ...headers } })
+    }
+    expect(calls).toBe(6)
+
+    const repeated = await client.request(url, { ...base, headers: { 'x-api-key': 'tenant-A', 'X-Tenant': 'alpha' } })
+    expect((JSON.parse(repeated.body) as { key: string }).key).toBe('tenant-A')
+    expect(calls).toBe(6)
+  })
+
+  it('normalizes header name case and object order in the cache identity (F-PAT-736)', async () => {
+    const client = new LiteratureHttpClient()
+    let calls = 0
+    const fetchImpl: typeof fetch = async () => {
+      calls += 1
+      return jsonResponse({ ok: 1 })
+    }
+    const url = 'https://header-order.test/api'
+    const base = { fetchImpl, retry: { maxRetries: 0 } as const }
+    await client.request(url, { ...base, headers: { 'X-Api-Key': 'A', 'X-Tenant': 't' } })
+    await client.request(url, { ...base, headers: { 'x-tenant': 't', 'x-api-key': 'A' } })
+    expect(calls).toBe(1)
+  })
+
+  it('rejects a cached body under a stricter looksValid predicate (F-PAT-736)', async () => {
+    const client = new LiteratureHttpClient()
+    let calls = 0
+    const fetchImpl: typeof fetch = async () => {
+      calls += 1
+      return new Response('{"ok":1}', { status: 200 })
+    }
+    const url = 'https://valid-variant.test/api'
+    const base = { fetchImpl, retry: { maxRetries: 0 } as const }
+    await client.request(url, base)
+    expect(calls).toBe(1)
+    await client.request(url, { ...base, looksValid: body => body.startsWith('<feed') })
+    expect(calls).toBe(2)
+    await client.request(url, { ...base, looksValid: body => body.startsWith('<feed') })
+    expect(calls).toBe(3)
+  })
+
+  it('hashes request headers into cache keys without storing plaintext credentials (F-PAT-736)', async () => {
+    const client = new LiteratureHttpClient()
+    const fetchImpl: typeof fetch = async () => jsonResponse({ ok: 1 })
+    await client.request('https://secret-key.test/api', {
+      fetchImpl,
+      headers: { authorization: 'Bearer top-secret-token', 'x-api-key': 'secret-key' },
+      retry: { maxRetries: 0 },
+    })
+    const cache: unknown = Reflect.get(client, 'cache')
+    expect(cache).toBeInstanceOf(Map)
+    const keys = cache instanceof Map ? [...cache.keys()].map(String) : []
+    expect(keys).toHaveLength(1)
+    expect(keys.join('|')).not.toContain('top-secret-token')
+    expect(keys.join('|')).not.toContain('secret-key')
+    expect(keys.join('|')).not.toContain('https://secret-key.test')
+  })
 })
 
 describe('getJSON / getText', () => {

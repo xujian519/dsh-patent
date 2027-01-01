@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   loadActivationOverrides,
+  loadElectricalRuleSet,
   loadPatentComplianceRuleSet,
   loadPatentElectricalRuleSet,
   loadPatentFullRuleSet,
@@ -76,6 +77,12 @@ describe('patent compliance loading', () => {
     expect(loaded.ruleSet.rules.map(r => r.id)).toEqual(['C1'])
     expect(loaded.source).toContain(COMPLIANCE)
     expect(loaded.source).not.toContain(ELECTRICAL)
+  })
+
+  it('loadElectricalRuleSet fails loud when the explicitly selected electrical asset is missing (F-PAT-204)', () => {
+    const root = makeFixture({ [COMPLIANCE]: 'rules:\n' + GOOD_RULE })
+    expect(() => loadElectricalRuleSet(root)).toThrow(/电学增强规则资产/u)
+    expect(() => loadElectricalRuleSet(root)).toThrow(new RegExp(ELECTRICAL))
   })
 
   it('loadPatentElectricalRuleSet fails loud when compliance is missing', () => {

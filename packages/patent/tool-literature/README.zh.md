@@ -58,6 +58,8 @@ Schemastery 配置，所有字段均可选。
 
 连接器工厂接受一个仅测试使用的 `fetchImpl` 覆盖；它不是 `Config` 字段。
 
+GET 缓存以 URL 与全部生效请求头的域分隔摘要作键（头名归一小写、与顺序无关），因此不同凭据、Authorization、Accept-Language、Range 或自定义头取得的响应永不共享条目。命中缓存前会按调用方的 `looksValid` 谓词复检正文；缓存键不保存明文凭据或 URL。
+
 <a id="model-experience"></a>
 ## 模型体验
 

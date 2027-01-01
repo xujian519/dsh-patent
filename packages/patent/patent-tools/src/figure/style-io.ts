@@ -226,7 +226,7 @@ export async function resolveConfiguredLeaderStyle(request: {
  */
 export function styleErrorToolError(
   error: StyleError,
-  tool: 'generate_patent_figure' | 'generate_structure_figure' | 'add_patent_figure_references',
+  tool: 'generate_patent_figure' | 'generate_structure_figure' | 'add_patent_figure_references' | 'draft_patent_figure',
 ): PatentToolError {
   const code = error.code === 'style_invalid_document' ? 'setup_required' : 'invalid_tool_input'
   return new PatentToolError(code, `体例解析失败：${error.message}`, { tool })
@@ -244,7 +244,7 @@ export function styleErrorToolError(
  */
 export async function resolveToolFigureStyle(
   request: ConfiguredFigureStyleRequest,
-  tool: 'generate_patent_figure' | 'generate_structure_figure' | 'add_patent_figure_references',
+  tool: 'generate_patent_figure' | 'generate_structure_figure' | 'add_patent_figure_references' | 'draft_patent_figure',
 ): Promise<ResolvedStyle> {
   try {
     return await resolveConfiguredFigureStyle(request)

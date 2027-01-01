@@ -579,11 +579,11 @@ describe('registerPatentTools 缺省配置', () => {
   it('注册的模型可见工具集合等于包清单，且不含 render_patent_document', async () => {
     const ctx = await mount({})
     // 与服务接线无关的分支（知识库缺席、渲染端口缺省）都必须仍注册同名工具：
-    // 无知识服务时精确集合为 45 个（patent_case_anchors 随 patentKnowledge 挂载才加入）。
+    // 无知识服务时精确集合为 46 个（patent_case_anchors 随 patentKnowledge 挂载才加入）。
     const expected = [
       'add_patent_figure_references', 'analyze_patent_figure', 'assemble_patent_figures', 'build_pdir_figure_artifact',
       'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build', 'claim_lint',
-      'compare_patent_figure_analysis', 'domain_check', 'draft_claims', 'draft_specification',
+      'compare_patent_figure_analysis', 'domain_check', 'draft_claims', 'draft_patent_figure', 'draft_specification',
       'evaluate_evidence', 'flexible_plan', 'generate_patent_figure', 'generate_structure_figure',
       'knowledge_note_save', 'law_search', 'matter_log_append', 'parse_office_action',
       'patent_analysis_report', 'patent_case_search', 'patent_corpus_status', 'patent_eval',
@@ -594,7 +594,7 @@ describe('registerPatentTools 缺省配置', () => {
       'review_patent_application', 'rule_check', 'search_patent_figure', 'triz_contradiction_analysis',
       'validate_specification', 'verify_patent_figure', 'workbench_link_patent_case',
     ]
-    expect(expected).toHaveLength(45)
+    expect(expected).toHaveLength(46)
     expect(ctx.tools.getAll().map(schema => schema.name).sort()).toEqual([...expected].sort())
     expect(ctx.tools.get('render_patent_document')).toBeUndefined()
   })
@@ -1008,7 +1008,7 @@ describe('registerPatentTools 知识服务接线', () => {
     expect(hits?.every(hit => hit.topic === '创造性')).toBe(true)
     await expect.poll(() => ctx.tools.get('patent_case_anchors')).toBeDefined()
     const names = ctx.tools.getAll().map(schema => schema.name).sort()
-    expect(names).toHaveLength(46)
+    expect(names).toHaveLength(47)
     expect(names).toContain('patent_case_anchors')
     await ctx.fiber.dispose()
   })

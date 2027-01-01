@@ -81,6 +81,8 @@ export type OpenCadStudioPlotRequest = {
   readonly plot_style: string
   /** 仅 SVG 输出携带：是否把文字转为字形轮廓。 */
   readonly text_as_outlines?: boolean
+  /** 仅 SVG 输出携带：是否给绘制项加 `data-layer` 图层分组属性。 */
+  readonly layer_attributes?: boolean
 }
 
 /** 构造 `plot` 请求的输入。 */

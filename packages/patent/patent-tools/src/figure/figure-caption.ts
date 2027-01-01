@@ -18,7 +18,7 @@ import type { OfficeProfile } from './office-profile.ts'
  */
 export function resolveFigureCaption(
   input: { caption?: string | undefined; figure_number?: number | undefined; figure_count?: number | undefined },
-  options: { profile: OfficeProfile; suffix?: string | undefined; tool: 'generate_patent_figure' | 'generate_structure_figure' },
+  options: { profile: OfficeProfile; suffix?: string | undefined; tool: 'generate_patent_figure' | 'generate_structure_figure' | 'draft_patent_figure' },
 ): string | undefined {
   const figureNumber = input.figure_number ?? 1
   // 总数缺省取图号：图 4 不可能属于只有 1 幅的案卷；旧默认值让合法的多图调用报错。

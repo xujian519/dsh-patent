@@ -159,7 +159,7 @@ E2 版本复核位于 `reviewFigureVersion`。它按 PDIR-S、PDIR-G 与摘要�
 
 ## 附图草稿状态
 
-PDIR 之外的草稿路线是 `figure/draft.ts` 中的一个小状态对象，由 `figure/draft-store.ts` 按图号存放在 `<caseDir>/figure-drafts/fig-<N>.json`。草稿记录案卷 id、图号、规范图型 id、当前结构化输入、当前修订号、渲染的 SVG 摘要、预览路径与检查发现，以及每个冻结修订号的附图页摘要；它不写 PDIR 文档、验收记录或 receipt。每次渲染生成下一个修订号，携带过期基线修订号的修改以 `stale-revision` 失败；`finalizeFigureDraft` 冻结当前修订号与其附图页摘要，之后的修改把草稿重开为下一个修订号，冻结记录保持不变。发布在文件锁内比较磁盘上的修订号并原子写入规范 JSON。
+PDIR 之外的草稿路线是 `figure/draft.ts` 中的一个小状态对象，由 `figure/draft-store.ts` 按图号存放在 `<caseDir>/figure-drafts/fig-<N>.json`。草稿记录案卷 id、图号、规范图型 id、当前结构化输入、当前修订号、渲染的 SVG 摘要、预览路径与检查发现，以及每个冻结修订号的附图页摘要；它不写 PDIR 文档、验收记录或 receipt。每次渲染生成下一个修订号，携带过期基线修订号的修改以 `stale-revision` 失败；`finalizeFigureDraft` 冻结当前修订号与其附图页摘要，之后的修改把草稿重开为下一个修订号，冻结记录保持不变。发布在文件锁内比较磁盘上的修订号并原子写入规范 JSON。`draft_patent_figure` 工具经草稿渲染器注册表渲染直绘图型，落版成附图页，把 `checkFigureRendering` 与 `drawingComplianceChecks` 的结果转为草稿发现，经 Inkscape 端口导出预览 PNG，并以修订号守卫写入草稿。Open CAD Studio 绘制端口（`figure/ocs-drawing-port.ts` 与 `figure/cad-base-drawing-adapter-runtime.ts`）把草稿绘制图元下降为 `DSH-` 角色图层（`DSH-INK`、`DSH-LEADER`、`DSH-NUMERAL`、`DSH-CENTERLINE`、`DSH-HATCH`、`DSH-ANNOTATION`）上的 `entities_create` 调用，经 `--serve` 保存中间 DXF 并以 `layer_attributes` 出 SVG，钉住版本 `2026.53`，只在出图保留每个用到的角色图层且通过底图出图校验时接受产物；它不改写客户底图自己的图层。草稿工具按输入形状选择渲染器：矢量字段（`sections`/`circuit`/`plot`/`sequence`/`appearance_views`）走矢量渲染器，`{entities, base_drawing_path?}` 走 `mechanical.section`、`electrical.circuit`、`mechanical.plot` 的 Open CAD Studio 渲染器并按图型裁剪角色；图号追加在 `DSH-CAPTION`，输出包含 `dxf_path`，渲染复核的 `not-measured` 发现映射为 `info` 并标 `notAssessed`。
 
 ## CAD 来源绑定、映射快照与来源门禁
 

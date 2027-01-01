@@ -211,6 +211,7 @@ export function patentToolDeclarations(config: Config): readonly ManagedToolDecl
 
     // Explicitly denied legacy writers and model-backed paths until adapted.
     denied('generate_patent_figure', '旧路径直接写附图文件与索引，未接入受管案件作用域', 'write'),
+    denied('draft_patent_figure', '写本地草图文件与预览，未接入受管案件作用域', 'write'),
     denied('generate_structure_figure', '旧路径直接写结构附图文件，未接入受管案件作用域', 'write'),
     denied('add_patent_figure_references', '直接改写 SVG 文件，未接入受管案件作用域', 'write'),
     denied('assemble_patent_figures', '直接写拼版输出文件，未接入受管案件作用域', 'write'),

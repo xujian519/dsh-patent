@@ -118,6 +118,32 @@ describe('session snapshot identity redaction', () => {
     expect(redactSessionSnapshotIds([redacted!])).toEqual([redacted])
   })
 
+  it('redacts the patent-teams dispatch capability stated in plugin prose', () => {
+    const attemptId = '2c4328da-de4c-45d4-a236-85ce5e38d206'
+    const source = [
+      JSON.stringify({ type: 'session', id: parentId }),
+      JSON.stringify({
+        type: 'user/message',
+        data: { role: 'user', content: [{ type: 'text', text: `PatentTeams automatic task assignment.\n\nAttempt id: ${attemptId}\n\nInclude attempt_id=${attemptId} in every call.` }] },
+      }),
+      JSON.stringify({
+        type: 'tool/result',
+        data: { message: { content: [{ type: 'text', text: `Task t1 claimed (attempt 2, attempt_id ${attemptId}).` }] } },
+      }),
+      '',
+    ].join('\n')
+
+    const [redacted] = redactSessionSnapshotIds([source])
+    // One capability, one token: the prompt prose (two spellings) and the
+    // keyed tool-result echo share it.
+    expect(redacted?.match(/\{\{id:1\}\}/g)).toHaveLength(3)
+    expect(redacted).toContain('Attempt id: {{id:1}}')
+    expect(redacted).toContain('attempt_id={{id:1}}')
+    expect(redacted).toContain('attempt_id {{id:1}}')
+    expect(redacted).not.toContain(attemptId)
+    expect(redactSessionSnapshotIds([redacted!])).toEqual([redacted])
+  })
+
   it('keeps a canonical token first seen through a generic id key', () => {
     const canonical = '{{message:7}}'
     const nextMessage = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'

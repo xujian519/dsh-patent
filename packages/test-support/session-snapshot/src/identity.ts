@@ -78,6 +78,13 @@ export function redactSessionSnapshotIds(logs: readonly string[]): string[] {
     if (typeof value === 'string') {
       for (const match of value.matchAll(/\bas message ([0-9a-f-]{36})\b/gi)) claim(match[1], 'message')
       for (const match of value.matchAll(/\bAnonymous user: ([0-9a-f-]{36})\b/gi)) claim(match[1], 'id')
+      // The patent-teams dispatch prompt states the attempt capability twice in
+      // plugin-generated prose (`Attempt id: <uuid>` and `attempt_id=<uuid>`).
+      // The capability is volatile per run, so both spellings claim it; a
+      // keyed claim-result occurrence already claims the same value and the
+      // substring replacement propagates it into the prompt.
+      for (const match of value.matchAll(/\bAttempt id: ([0-9a-f-]{36})\b/gu)) claim(match[1], 'id')
+      for (const match of value.matchAll(/\battempt_id=([0-9a-f-]{36})\b/gu)) claim(match[1], 'id')
       // A tool result or summary can echo the opaque id it received. Claim the
       // whole prefixed token so both the echo and its source record redact
       // identically; bare UUIDs in prose stay regression-visible on purpose.

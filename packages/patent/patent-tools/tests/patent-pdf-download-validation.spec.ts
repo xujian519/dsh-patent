@@ -113,6 +113,66 @@ describe('patent_pdf_download runner result validation', () => {
     expect(JSON.stringify(rendered)).toContain('- US1A: ok')
   })
 
+  it('F-PAT-752：renders per-item retrieval times and exact retry diagnostics on single lines', () => {
+    const tool = createPatentPdfDownloadTool({
+      runEgo: async () => ({ items: [] }),
+      resolveOutputDir: () => '/tmp',
+    })
+    const rendered = tool.output.render?.(
+      { patents: ['US1A', 'US2A', 'US3A', 'US4A', 'US5A', 'US6A'] },
+      {
+        results: [
+          {
+            patent: 'US1A', status: 'ok', path: '/out/US1A.pdf', channel: GOOGLE_PATENTS_CHANNEL,
+            method: 'browser', retrievedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            patent: 'US2A', status: 'ok', path: '/out/US2A.pdf', channel: '',
+            method: 'skip', retrievedAt: '2025-12-31T23:59:59.000Z',
+          },
+          {
+            patent: 'US3A', status: 'ok', path: '/out/US3A.pdf', channel: GOOGLE_PATENTS_CHANNEL,
+            method: 'http',
+          },
+          {
+            patent: 'US4A', status: 'failed', error: '限流', channel: GOOGLE_PATENTS_CHANNEL,
+            pdfUrl: 'https://cdn/US4A.pdf', networkErrorCode: 'network_rate_limited', retryAfterMs: 5000,
+          },
+          {
+            patent: 'US5A', status: 'failed', error: '超时', channel: '', networkErrorCode: 'network_timeout',
+          },
+          {
+            patent: 'US6A', status: 'failed', error: '普通失败', channel: '', retryAfterMs: 0,
+          },
+        ],
+        summary: { total: 6, ok: 3, failed: 3 },
+        outputDir: '/out\n主目录',
+        recorded: '证据\n文件',
+        warnings: ['告警\n第二行'],
+      },
+    )
+    const out = (rendered ?? []).map(block => block.type === 'text' ? block.text : '').join('')
+    const lines = out.split('\n')
+    const lineFor = (patent: string): string => lines.find(line => line.startsWith(`- ${patent}:`)) ?? ''
+    expect(out).toContain('输出目录：/out\\n主目录')
+    expect(out).toContain('截图留证：证据\\n文件')
+    expect(out).toContain('- 告警\\n第二行')
+    expect(out).not.toContain('\n主目录')
+    expect(out).not.toContain('\n第二行')
+    expect(lineFor('US1A')).toContain('取数：2026-01-01T00:00:00.000Z')
+    expect(lineFor('US2A')).toContain('取数：2025-12-31T23:59:59.000Z')
+    expect(lineFor('US2A')).not.toContain('2026-01-01')
+    expect(lineFor('US3A')).not.toContain('取数：')
+    expect(lineFor('US4A')).toContain('限流')
+    expect(lineFor('US4A')).toContain('网络错误：network_rate_limited')
+    expect(lineFor('US4A')).toContain('建议等待：5000ms')
+    expect(lineFor('US5A')).toContain('网络错误：network_timeout')
+    expect(lineFor('US5A')).not.toContain('建议等待')
+    expect(lineFor('US6A')).toContain('建议等待：0ms')
+    expect(lineFor('US6A')).not.toContain('网络错误')
+    expect(lineFor('US4A')).toContain('通道：Google Patents（nuo 引擎）')
+  })
+
   it('normalizes duplicate and missing rows into per-patent failures and keeps summary invariant', async () => {
     const dir = await tempDir()
     await writeFile(join(dir, 'US2A.pdf'), PDF)

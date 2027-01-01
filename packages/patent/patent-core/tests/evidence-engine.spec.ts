@@ -328,6 +328,15 @@ it('举证责任：无效宣告请求人 / 侵权权利人 / 新产品举证倒�
   const productMethod = engine.assessBurdenOfProof('new_product_method')
   expect(productMethod.hasShifted).toBe(true)
   expect(productMethod.shiftReason!.includes('倒置')).toBeTruthy()
+
+  const padded = engine.assessBurdenOfProof('  INFRINGEMENT  ')
+  expect(padded.standard).toBe(STANDARD_CLEAR_CONVINCING)
+  expect(padded.reasoning).toContain('侵权诉讼')
+  const fullWidth = engine.assessBurdenOfProof('ｉｎｆｒｉｎｇｅｍｅｎｔ')
+  expect(fullWidth.standard).toBe(STANDARD_CLEAR_CONVINCING)
+  const unknown = engine.assessBurdenOfProof('unknown-case')
+  expect(unknown.burdenHolder).toBe('unknown')
+  expect(unknown.standard).toBe('unknown')
 })
 
 it('证明标准：优势证据 — 支持多于矛盾且置信度 ≥0.5', () => {
@@ -788,11 +797,23 @@ rules:
     expect(r.failedConditions).toEqual([])
   }
 
+  // 归一后的案件类型（大小写/空白/全半角）同样满足 EVI-020
+  const normalizedCase = engine.judge(span({ snippet: 'x' }), undefined, undefined, { caseType: '  INFRINGEMENT  ' })
+  const e020Normalized = normalizedCase.rulesApplied.find(r => r.ruleId === 'EVI-020')!
+  expect(e020Normalized.satisfied).toBe(true)
+
   // caseType 空串视为未识别（pending）
   const emptyCase = engine.judge(span({ snippet: 'x' }), undefined, undefined, { caseType: '  ' })
   const e020 = emptyCase.rulesApplied.find(r => r.ruleId === 'EVI-020')!
   expect(e020.satisfied).toBe(false)
   expect(e020.pendingInputs).toEqual(['case_type_identified'])
+
+  // 非空但未知的案件类型不得被当作已识别（failed，非 pending）
+  const unknownCase = engine.judge(span({ snippet: 'x' }), undefined, undefined, { caseType: 'unknown-case' })
+  const e020Unknown = unknownCase.rulesApplied.find(r => r.ruleId === 'EVI-020')!
+  expect(e020Unknown.satisfied).toBe(false)
+  expect(e020Unknown.pendingInputs).toEqual([])
+  expect(e020Unknown.failedConditions).toEqual(['case_type_identified'])
 })
 
 it('parseRuleSet：evidenceAssessment 的 platformCredibility/conditions 保留有效值并过滤无效项（S-PAT-010 分支覆盖）', () => {

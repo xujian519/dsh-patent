@@ -81,6 +81,28 @@ describe('findEquivalenceContradictions', () => {
       [triplet('1a', { sameMeans: false, sameFunction: false, sameEffect: false })],
     )
     expect(contradictions.map(item => item.kind)).toEqual(['doe-without-common-element'])
+    expect(contradictions[0]?.detail).toContain('手段、功能、效果未认定基本相同')
+  })
+
+  it('F-PAT-417：任一项基本要件不同却认定等同仍报矛盾并点名失败要件', () => {
+    const cases: Array<{ readonly overrides: Partial<EquivalenceTriplet>; readonly failed: string }> = [
+      { overrides: { sameMeans: false }, failed: '手段未认定基本相同' },
+      { overrides: { sameFunction: false }, failed: '功能未认定基本相同' },
+      { overrides: { sameEffect: false }, failed: '效果未认定基本相同' },
+      { overrides: { sameMeans: false, sameEffect: false }, failed: '手段、效果未认定基本相同' },
+    ]
+    for (const testCase of cases) {
+      const contradictions = findEquivalenceContradictions(
+        [row('1a', 'doe')],
+        [triplet('1a', testCase.overrides)],
+      )
+      expect(contradictions.map(item => item.kind)).toEqual(['doe-without-common-element'])
+      expect(contradictions[0]?.detail).toContain(testCase.failed)
+    }
+    expect(findEquivalenceContradictions(
+      [row('1a', 'doe')],
+      [triplet('1a', { sameMeans: true, sameFunction: true, sameEffect: true, inventiveEffortRequired: false })],
+    )).toEqual([])
   })
 
   it('认定等同同时认定需要创造性劳动时报矛盾', () => {

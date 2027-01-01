@@ -13,13 +13,15 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { toJsonArray, toJsonValue } from './internal/json-value.ts'
+import { isDataRecord, recordNumberOr, recordText } from './internal/json-read.ts'
 import {
   createSpan,
   isMonthOnlyDate,
+  normalizeCaseType,
   parseDateFlexible,
 } from '@deepseek-ai/dsh-patent-core'
 import { loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core-host'
-import type { EvidenceDirection, EvidenceType } from '@deepseek-ai/dsh-patent-core'
+import type { CaseType, EvidenceDirection, EvidenceType } from '@deepseek-ai/dsh-patent-core'
 import { EvidenceEngine } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 
@@ -196,11 +198,85 @@ function validateBasisDate(value: string | undefined, label: string): string | u
   return value
 }
 
+/** Validate and normalize an explicit case type against the supported closed set. */
+function resolveCaseType(value: string | undefined): CaseType | undefined {
+  if (value === undefined) return undefined
+  const normalized = normalizeCaseType(value)
+  if (normalized === undefined) {
+    const shown = value.trim() === '' ? '空值' : value
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `evaluate_evidence: caseType 无法识别（${shown}）；请使用 invalidation / infringement / new_product_method 或其受支持别名`,
+      { tool: 'evaluate_evidence' },
+    )
+  }
+  return normalized
+}
+
 const DESCRIPTION = '对专利证据做确定性三性判定（相关性/合法性/真实性）与类型特定检查（电子证据/互联网公开/使用公开四要件/域外证据/公知常识），输出综合评分、举证责任分配与实际适用的证据规则。在 OA 答复、无效宣告论证引用证据前调用，可提前发现证据缺陷。'
 
 /** Render the canonical evidence judgment into model-facing prose. */
 function scoreLine(label: string, value: { score: number; level: string }): string {
   return `- ${label}: ${value.score} (${value.level})`
+}
+
+/** Render one public-use four-elements result with per-element reasons and a supplement list. */
+function renderFourElements(raw: unknown): string[] {
+  if (!isDataRecord(raw)) return []
+  const entries: Array<[string, unknown]> = [
+    ['时间', raw['timeElement']],
+    ['地点', raw['placeElement']],
+    ['方式', raw['methodElement']],
+    ['可获取性', raw['accessibility']],
+  ]
+  const lines = ['', '使用公开四要件:']
+  const missing: string[] = []
+  for (const [label, item] of entries) {
+    if (!isDataRecord(item)) {
+      lines.push(`- ${label}: 未评估`)
+      missing.push(`${label}：未评估`)
+      continue
+    }
+    const met = item['met'] === true
+    const score = recordNumberOr(item, 'score', 0)
+    const detail = recordText(item, 'detail')
+    const detailSuffix = detail === '' ? '' : ` · ${detail}`
+    lines.push(`- ${label}: ${met ? '满足' : '未满足'} · 分数 ${score}${detailSuffix}`)
+    if (!met) missing.push(`${label}：${detail === '' ? '缺少满足依据' : detail}`)
+  }
+  const overall = recordNumberOr(raw, 'overallScore', 0)
+  lines.push(`- 四要件总分: ${overall} · 全部满足: ${raw['allMet'] === true ? '是' : '否'}`)
+  if (missing.length > 0) lines.push('补证清单:', ...missing.map(item => `- ${item}`))
+  return lines
+}
+
+/** Render date determination details visible to the model. */
+function renderDateDetermination(raw: unknown): string[] {
+  if (!isDataRecord(raw)) return []
+  const referenceDate = recordText(raw, 'referenceDate')
+  const referenceLabel = referenceDate === '' ? '未提供' : referenceDate
+  const sourceDate = recordText(raw, 'sourceDate')
+  const method = recordText(raw, 'method')
+  const reliability = recordText(raw, 'reliability')
+  return [
+    '',
+    `日期认定: 认定日期 ${recordText(raw, 'determined') || 'unknown'} · 构成现有技术 ${raw['isPriorArt'] === true ? '是' : '否'} · 基准日 ${referenceLabel}`
+      + ` · 来源日期 ${sourceDate === '' ? 'N/A' : sourceDate} · 方法 ${method === '' ? 'N/A' : method} · 可靠性 ${reliability === '' ? 'N/A' : reliability}`,
+  ]
+}
+
+/** Render type-specific evidence checks stored in the canonical JSON field. */
+function renderTypeSpecific(raw: unknown): string[] {
+  if (!isDataRecord(raw)) return []
+  const lines = [
+    ...renderDateDetermination(raw['dateDetermination']),
+    ...renderFourElements(raw['fourElementsCheck']),
+  ]
+  const burdenDifficulty = recordText(raw, 'burdenDifficulty')
+  if (burdenDifficulty !== '') lines.push(`- 举证难度: ${burdenDifficulty}`)
+  const chainIntegrity = recordText(raw, 'chainIntegrity')
+  if (chainIntegrity !== '') lines.push(`- 证据链完整性: ${chainIntegrity}`)
+  return lines
 }
 
 function renderEvidence(value: EvaluateEvidenceOutput): string {
@@ -212,6 +288,7 @@ function renderEvidence(value: EvaluateEvidenceOutput): string {
     scoreLine('真实性', judgment.authenticity),
     '',
     judgment.reasoning,
+    ...renderTypeSpecific(judgment.typeSpecific),
   ]
   const burden = value.burden
   if (burden !== undefined) {
@@ -327,6 +404,7 @@ export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): Too
         direction: args.direction ?? 'neutral',
         ...(args.claimRefs !== undefined ? { claimRefs: args.claimRefs } : {}),
       })
+      const caseType = resolveCaseType(args.caseType)
       const external = {
         ...(args.notarized !== undefined ? { notarized: args.notarized } : {}),
         ...(args.legalized !== undefined ? { legalized: args.legalized } : {}),
@@ -338,7 +416,7 @@ export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): Too
         ...(args.deadlineDefined !== undefined ? { deadlineDefined: args.deadlineDefined } : {}),
         ...(args.submissionWithinDeadline !== undefined ? { submissionWithinDeadline: args.submissionWithinDeadline } : {}),
         ...(args.collectionLegal !== undefined ? { collectionLegal: args.collectionLegal } : {}),
-        ...(args.caseType !== undefined ? { caseType: args.caseType } : {}),
+        ...(caseType !== undefined ? { caseType } : {}),
         ...(args.supportingCount !== undefined ? { supportingCount: args.supportingCount } : {}),
         ...(args.contradictingCount !== undefined ? { contradictingCount: args.contradictingCount } : {}),
         ...(args.custodyChainTraceable !== undefined ? { custodyChainTraceable: args.custodyChainTraceable } : {}),
@@ -351,7 +429,7 @@ export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): Too
         ...(priorityDate !== undefined ? { priorityDate } : {}),
       }
       const judgment = engine.judge(span, basis, args.evidenceType, external)
-      const burden = args.caseType !== undefined ? engine.assessBurdenOfProof(args.caseType) : undefined
+      const burden = caseType !== undefined ? engine.assessBurdenOfProof(caseType) : undefined
 
       return {
         judgment: toJsonValue({

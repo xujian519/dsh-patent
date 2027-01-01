@@ -432,6 +432,94 @@ describe('evaluate_evidence', () => {
     expect(text(result)).toContain('EVI-011')
     expect(seenExternal).toMatchObject({ notarized: true, translated: true, language: 'zh' })
   })
+
+  it('F-PAT-414：normalizes padded caseType before recording the external input', async () => {
+    const tool = createEvaluateEvidenceTool({ engine })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'evaluate_evidence', { snippet: 's', caseType: '  INFRINGEMENT  ' }, 'ev-case')
+    expect(result.isError).toBe(false)
+    expect(seenExternal).toMatchObject({ caseType: 'infringement' })
+  })
+
+  it('F-PAT-679：renders public-use elements, date determination, burden and supplement list through tool content', async () => {
+    const tool = createEvaluateEvidenceTool({ engine: new EvidenceEngine() })
+    const ctx = await ctxWith(tool)
+    const full = await execute(ctx, 'evaluate_evidence', {
+      snippet: '2023年1月10日，该产品在北京公开销售，现场对公众开放。',
+      sourceUri: 'pub_use:x',
+      filingDate: '2023-06-01',
+    }, 'ev-render-full')
+    expect(full.isError).toBe(false)
+    const fullText = text(full)
+    for (const piece of [
+      '使用公开四要件:', '- 时间:', '- 地点:', '- 方式:', '- 可获取性:',
+      '四要件总分:', '日期认定:', '认定日期', '构成现有技术 是', '基准日 2023-06-01',
+      '举证难度:', '证据链完整性:',
+    ]) expect(fullText).toContain(piece)
+
+    const missing = await execute(ctx, 'evaluate_evidence', {
+      snippet: '2023年12月1日，该产品在上海销售。',
+      sourceUri: 'pub_use:x',
+      filingDate: '2023-06-01',
+    }, 'ev-render-missing')
+    expect(missing.isError).toBe(false)
+    const missingText = text(missing)
+    expect(missingText).toContain('补证清单:')
+    expect(missingText).toContain('时间：')
+    expect(missingText).toContain('不早于现有技术截止日')
+    expect(missingText).toContain('可获取性：')
+    expect(missingText).toContain('构成现有技术 否')
+  })
+
+  it('F-PAT-679：renders malformed type-specific records safely without throwing', () => {
+    const tool = createEvaluateEvidenceTool({ engine })
+    const rendered = tool.output.render?.({ snippet: 's' }, {
+      judgment: {
+        spanId: 'span-x',
+        overallScore: 0.5,
+        confidence: 0.6,
+        relevance: { score: 0.5, level: 'medium' },
+        legality: { score: 0.5, level: 'medium' },
+        authenticity: { score: 0.5, level: 'medium' },
+        typeSpecific: {
+          dateDetermination: {
+            determined: '', isPriorArt: false, referenceDate: '',
+            sourceDate: '', method: '', reliability: '',
+          },
+          fourElementsCheck: {
+            timeElement: { met: true, score: 0.9, detail: '' },
+            placeElement: { met: false, score: 0.2, detail: '' },
+            methodElement: null,
+            accessibility: { met: true, score: 0.7, detail: '开放' },
+            allMet: false,
+            overallScore: 0.5,
+          },
+          burdenDifficulty: '',
+        },
+        flaggedIssues: [],
+        reasoning: 'r',
+      },
+      rulesMatched: [],
+      rulesPending: [],
+      rulesEvaluated: true,
+      rulesDegraded: false,
+      ruleWarnings: [],
+    })
+    const out = (rendered ?? []).map(block => block.type === 'text' ? block.text : '').join('')
+    expect(out).toContain('基准日 未提供')
+    expect(out).toContain('认定日期 unknown')
+    expect(out).toContain('来源日期 N/A · 方法 N/A · 可靠性 N/A')
+    expect(out).toContain('- 时间: 满足 · 分数 0.9')
+    expect(out).not.toContain('- 时间: 满足 · 分数 0.9 ·')
+    expect(out).toContain('- 地点: 未满足 · 分数 0.2')
+    expect(out).toContain('地点：缺少满足依据')
+    expect(out).toContain('- 方式: 未评估')
+    expect(out).toContain('方式：未评估')
+    expect(out).toContain('- 可获取性: 满足 · 分数 0.7 · 开放')
+    expect(out).toContain('全部满足: 否')
+    expect(out).not.toContain('举证难度:')
+    expect(out).not.toContain('证据链完整性:')
+  })
 })
 
 describe('claim_chart_build', () => {

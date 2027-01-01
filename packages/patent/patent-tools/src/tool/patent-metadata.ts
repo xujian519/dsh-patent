@@ -18,7 +18,7 @@ import { PatentToolError } from '../error.ts'
 import { retryBounded, type RetryBoundedOutcome } from './internal/bounded-retry.ts'
 import { CHANNEL_CONSULT_SCHEMA, CNIPR_CHANNEL, GOOGLE_PATENTS_CHANNEL, appendSecondChannel, renderChannelConsult, renderUpstreamFailure, throwIfAborted, upstreamFailureCode } from './internal/upstream-channel.ts'
 import type { ChannelConsult } from './internal/upstream-channel.ts'
-import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
+import { WARNINGS_SCHEMA, singleLine, warningSection } from './internal/tool-output.ts'
 
 /** Input for the patent_metadata tool. */
 export type PatentMetadataInput = {
@@ -298,6 +298,45 @@ export function renderMetadata(value: PatentMetadataOutput): string {
   return lines.join('\n')
 }
 
+/** Maximum citation rows listed per direction before an explicit truncation note. */
+const MAX_RENDERED_CITATIONS = 10
+
+function metadataFieldOrNA(data: unknown, key: string): string {
+  const value = recordText(data, key)
+  return value === '' ? 'N/A' : singleLine(value)
+}
+
+function citationItemLine(citation: unknown): string {
+  const number = recordText(citation, 'patent_number')
+  const pubDate = recordText(citation, 'pub_date')
+  const priorityDate = recordText(citation, 'priority_date')
+  return `  - ${number === '' ? 'N/A' : singleLine(number)}`
+    + ` · pub ${pubDate === '' ? 'N/A' : singleLine(pubDate)}`
+    + ` · priority ${priorityDate === '' ? 'N/A' : singleLine(priorityDate)}`
+}
+
+function citationGroupLines(label: string, citations: readonly unknown[]): string[] {
+  if (citations.length === 0) return [`- ${label} 引证: 0 条`]
+  const shown = citations.slice(0, MAX_RENDERED_CITATIONS)
+  const heading = citations.length > shown.length
+    ? `- ${label} 引证（共 ${citations.length} 条，仅列前 ${shown.length} 条）:`
+    : `- ${label} 引证（共 ${citations.length} 条）:`
+  return [heading, ...shown.map(citationItemLine)]
+}
+
+function citationLines(data: unknown, channel: string): string[] {
+  const backward = recordList(data, 'backwardCites')
+  const forward = recordList(data, 'forwardCites')
+  if (channel === CNIPR_CHANNEL && backward.length === 0 && forward.length === 0) {
+    return [`**citations**: 未提供（${CNIPR_CHANNEL}不返回引证明细）`]
+  }
+  return [
+    `**citations**: ${backward.length} backward · ${forward.length} forward`,
+    ...citationGroupLines('backward', backward),
+    ...citationGroupLines('forward', forward),
+  ]
+}
+
 /**
  * Render the metadata fields of a successful lookup.
  * @param d - the mapped structured patent data.
@@ -306,22 +345,31 @@ export function renderMetadata(value: PatentMetadataOutput): string {
  */
 function metadataBodyLines(data: unknown, channel: string): string[] {
   const urlText = recordText(data, 'url')
-  const url = urlText === '' ? '' : ` · **url**: ${urlText}`
+  const url = urlText === '' ? '' : ` · **url**: ${singleLine(urlText)}`
   const expiration = recordText(data, 'estimatedExpiration')
+  const priority = recordText(data, 'priorityDate')
+  let priorityLabel = 'N/A'
+  if (priority !== '') priorityLabel = singleLine(priority)
+  else if (channel === CNIPR_CHANNEL) priorityLabel = '未提供'
   const lines = [
-    `## ${recordText(data, 'title')}`,
-    `**patent**: ${recordText(data, 'patent')}${url} · **channel**: ${channel}`,
-    `**inventors**: ${textList(recordValue(data, 'inventors')).join(', ') || 'N/A'}`,
-    `**assignees**: ${textList(recordValue(data, 'assigneesCurrent')).join(', ') || 'N/A'}`,
-    `**dates**: filing ${recordText(data, 'filingDate') || 'N/A'} · grant ${recordText(data, 'grantDate') || 'N/A'} · pub ${recordText(data, 'pubDate') || 'N/A'}`,
-    `**legal status**: ${recordText(data, 'legalStatus') || 'N/A'}${expiration ? ` · est. expiration ${expiration}` : ''}`,
-    `**classifications**: ${textList(recordValue(data, 'classifications')).join(', ') || 'N/A'}`,
-    `**citations**: ${recordList(data, 'backwardCites').length} backward · ${recordList(data, 'forwardCites').length} forward`,
+    `## ${singleLine(recordText(data, 'title'))}`,
+    `**patent**: ${singleLine(recordText(data, 'patent'))}${url} · **channel**: ${channel}`,
+    `**application**: ${metadataFieldOrNA(data, 'applicationNumber')}`,
+    `**inventors**: ${textList(recordValue(data, 'inventors')).map(singleLine).join(', ') || 'N/A'}`,
+    `**assignees**: current ${textList(recordValue(data, 'assigneesCurrent')).map(singleLine).join(', ') || 'N/A'}`
+      + ` · original ${textList(recordValue(data, 'assigneesOriginal')).map(singleLine).join(', ') || 'N/A'}`,
+    `**dates**: filing ${metadataFieldOrNA(data, 'filingDate')} · priority ${priorityLabel}`
+      + ` · grant ${metadataFieldOrNA(data, 'grantDate')} · pub ${metadataFieldOrNA(data, 'pubDate')}`
+      + ` · expiration ${metadataFieldOrNA(data, 'expirationDate')}`,
+    `**legal status**: ${metadataFieldOrNA(data, 'legalStatus')} · **IFI status**: ${metadataFieldOrNA(data, 'ifiStatus')}`
+      + (expiration ? ` · est. expiration ${singleLine(expiration)}` : ''),
+    `**classifications**: ${textList(recordValue(data, 'classifications')).map(singleLine).join(', ') || 'N/A'}`,
+    ...citationLines(data, channel),
   ]
   const pdfUrl = recordText(data, 'pdfUrl')
-  if (pdfUrl) lines.push(`**pdf**: ${pdfUrl}`)
+  if (pdfUrl) lines.push(`**pdf**: ${singleLine(pdfUrl)}`)
   const abstractText = recordText(data, 'abstractText')
-  if (abstractText) lines.push('', abstractText)
+  if (abstractText) lines.push('', singleLine(abstractText))
   return lines
 }
 

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/patent-evaluate-evidence-case-type-and-render/guide.md
+/:
+  en: 07955d8f439e5b28
+  zh: 7c3e89df3f177d0c
+/evidence-case-types-are-validated-and-evidence-details-are-rendered:
+  en: ef0143e994c15a0b
+  zh: 42010852c77ea8bb
+/evidence-case-types-are-validated-and-evidence-details-are-rendered/change:
+  en: d54ce24ffe2995c8
+  zh: dcca5290d79c81ad
+/evidence-case-types-are-validated-and-evidence-details-are-rendered/migration:
+  en: ad86906bc4ec07eb
+  zh: 95090cd5b58f7939

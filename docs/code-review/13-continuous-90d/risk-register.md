@@ -306,10 +306,10 @@
 | 298 | F-PAT-411 | PAT-IT | Low | loadClaimChart 只验两个顶层数组，坏行或 targets=null 被接收并在下游抛 TypeError | 待批准 |
 | 299 | F-PAT-412 | PAT-IU | Medium | 英文日期分支把非法月份按首三字母猜值，并把 0001–0099 年错映成 19xx 高可靠现有技术 | 已修复（PR #1317） |
 | 300 | F-PAT-413 | PAT-IV | Low | evaluate_evidence 把负数/小数证据计数当作已计数并匹配 EVI-030 | 待批准 |
-| 301 | F-PAT-414 | PAT-IW | Medium | evaluate_evidence 的 caseType 不归一/校验，空格或拼错会把侵权举证标准降级且仍匹配 EVI-020 | 待批准 |
+| 301 | F-PAT-414 | PAT-IW | Medium | evaluate_evidence 的 caseType 不归一/校验，空格或拼错会把侵权举证标准降级且仍匹配 EVI-020 | 已修复（分支 `fix/review-90d-p2-pat-evidence`；PR 待开） |
 | 302 | F-PAT-415 | PAT-IX | Low | evaluate_evidence 把空串/纯空白 claimRefs 当作已绑定，相关性升到 high 并消除告警 | 待批准 |
 | 303 | F-PAT-416 | PAT-IY | Low | assessProofStandard 的原型同名标准绕过 unknown-standard，报告成已评估未达标 | 待批准 |
-| 304 | F-PAT-417 | PAT-IZ | Medium | 等同三要素只拒绝三项全否，部分要件不同却认定等同仍被评分计为已核验覆盖 | 待批准 |
+| 304 | F-PAT-417 | PAT-IZ | Medium | 等同三要素只拒绝三项全否，部分要件不同却认定等同仍被评分计为已核验覆盖 | 已修复（分支 `fix/review-90d-p2-pat-evidence`；PR 待开） |
 | 305 | F-PAT-418 | PAT-JA | Low | evaluatePublicIntent 漏认 IPv6、末尾带点 localhost 与多类非公网 IPv4，受限来源降为 unknown | 待批准 |
 | 306 | F-PAT-419 | PAT-JB | Low | 工作流证据账本接受重复 citationId，多份不同来源都登记为 D1，查找键不唯一 | 待批准 |
 | 307 | F-PAT-420 | PAT-JC | Low | ClaimBinding 接受空串/纯空白 claimId/spanId，空白占位可消除无证据结论 | 待批准 |
@@ -394,8 +394,8 @@
 | 386 | F-PAT-499 | PAT-MD | Medium | 多权项仅拆出部分权项时 validateElements 仍通过，未拆权项在无效结论与区别特征中静默消失 | 待批准 |
 | 387 | F-PAT-500 | PAT-ME | Low | 无行首编号的单条权利要求回退全文校验时接受 0/9 等虚构 claimNo | 待批准 |
 | 388 | F-PAT-501 | PAT-MF | Low | draft-review 的 featureId 只验非空，换行可伪造下一轮复核清单、报告条目与账本编号 | 待批准 |
-| 389 | F-PAT-502 | PAT-MG | Medium | GroundednessHandler 不校验评分覆盖与取值，空分数/漏评/字符串分数均回报全部特征依据充分 | 待批准 |
-| 390 | F-PAT-503 | PAT-MH | Medium | GroundednessHandler 特征列表明文拼入指令区且绕过 prompt_char_limit，可注入打分指令并放大提示词 | 待批准 |
+| 389 | F-PAT-502 | PAT-MG | Medium | GroundednessHandler 不校验评分覆盖与取值，空分数/漏评/字符串分数均回报全部特征依据充分 | 已修复（分支 `fix/review-90d-p2-pat-evidence`；PR 待开） |
+| 390 | F-PAT-503 | PAT-MH | Medium | GroundednessHandler 特征列表明文拼入指令区且绕过 prompt_char_limit，可注入打分指令并放大提示词 | 已修复（分支 `fix/review-90d-p2-pat-evidence`；PR 待开） |
 | 391 | F-PAT-504 | PAT-MI | Low | findMalformedKey 数组分支只验 Array.isArray，非字符串项被丢弃后 ProblemCheckHandler 仍返回通过 | 待批准 |
 | 392 | F-PAT-505 | PAT-MJ | Medium | resolveInventionTitle 把首个 Markdown 标题行当作发明名称，标题可落成技术领域/背景技术 | 待批准 |
 | 393 | F-PAT-506 | PAT-MK | Low | 章节扫描把代码围栏内 # 行与无空格 #include 当标题，正文截断或技术方案串入下一节 | 待批准 |
@@ -593,7 +593,7 @@
 | 585 | F-PAT-676 | PAT-TU | Medium | public-use 对已解除或到期的保密义务仍按当前保密认定，覆盖明示公众开放 | 已修复（PR #1320） |
 | 586 | F-PAT-677 | PAT-TV | Medium | public-use 地点仅识别少数城市且国内词优先，杭州公开销售判缺失、在华申请加德国销售误归国内 | 已修复（PR #1320） |
 | 587 | F-PAT-678 | PAT-TW | Low | public-use 从片段提取精确日期仍称精度不足并给 0.7，低于同值 docVersion 的 0.9 | 待批准 |
-| 588 | F-PAT-679 | PAT-TX | Medium | evaluate_evidence 模型可见文本只给四要件总览，缺失要件、逐项原因和 dateDetermination 不可见 | 待批准 |
+| 588 | F-PAT-679 | PAT-TX | Medium | evaluate_evidence 模型可见文本只给四要件总览，缺失要件、逐项原因和 dateDetermination 不可见 | 已修复（分支 `fix/review-90d-p2-pat-evidence`；PR 待开） |
 | 589 | F-PAT-680 | PAT-TY | Medium | assessProofStandard 忽略 public_use 四要件缺失，关键要件未满足仍达到优势证据与高度盖然性 | 已修复（PR #1317） |
 | 590 | F-PAT-681 | PAT-TZ | Medium | 证据规则把畸形 conditions 静默过滤为空数组，坏掉的 block 规则反而被判为全部满足 | 已修复（PR #1317） |
 | 591 | F-PAT-682 | PAT-UA | Medium | evaluate_evidence 丢弃规则加载警告，规则资产缺失或损坏时模型只看到正常成功与空规则列表 | 已修复（分支 `fix/review-90d-p2-pat-gates-b2`；PR #1354） |
@@ -817,8 +817,8 @@
 | 809 | F-PAT-749 | PAT-ACK | Low | patent_legal_status 归一化后未去重，重复别名触发重复上游调用并可挤掉 20 条上限内的真实号码 | 待批准 |
 | 810 | F-PAT-750 | PAT-ACL | Low | CniprChannel 不校验构造/逐调用 timeoutMs，负数和 NaN 变约1ms假超时并触发 Node 警告，Infinity 被静默钳到上限 | 待批准 |
 | 811 | F-PAT-751 | PAT-ACM | Low | 法律状态/元数据/检索/PDF下载渲染未隔离动态换行，字段、路径、摘要、查询、错误与告警可伪造额外结果或章节 | 待批准 |
-| 812 | F-PAT-752 | PAT-ACN | Medium | patent_pdf_download 模型 renderer 省略逐篇 retrievedAt、networkErrorCode 与精确 retryAfterMs，来源时间与重试诊断不可见 | 待批准 |
-| 813 | F-PAT-753 | PAT-ACO | Medium | patent_metadata renderer 只展示引证数量，省略引证号/日期及优先权日、申请号等结构化信息，模型无法追溯现有技术 | 待批准 |
+| 812 | F-PAT-752 | PAT-ACN | Medium | patent_pdf_download 模型 renderer 省略逐篇 retrievedAt、networkErrorCode 与精确 retryAfterMs，来源时间与重试诊断不可见 | 已修复（分支 `fix/review-90d-p2-pat-evidence`；PR 待开） |
+| 813 | F-PAT-753 | PAT-ACO | Medium | patent_metadata renderer 只展示引证数量，省略引证号/日期及优先权日、申请号等结构化信息，模型无法追溯现有技术 | 已修复（分支 `fix/review-90d-p2-pat-evidence`；PR 待开） |
 | 814 | F-PAT-754 | PAT-ACP | Low | AsyncResultCache 不校验 ttlMs，负数/NaN 静默禁用缓存，Infinity/1e20 被接受并永久复用旧检索或元数据 | 待批准 |
 | 815 | F-PAT-755 | PAT-ACQ | Low | parseRetryAfterHeader 秒转毫秒可溢出 Infinity 或非安全整数，downloadPdfFromUrl 输出“约 Infinitys”且 JSON retryAfterMs 变 null | 待批准 |
 

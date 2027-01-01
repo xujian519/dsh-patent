@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/patent-groundedness-strict-scores/guide.md
+/:
+  en: aab2a9bb8fc7dceb
+  zh: e5b1853c8bbbd7ee
+/groundedness-validates-scores-and-isolates-feature-data:
+  en: 29c69d713e26049d
+  zh: 7e9f13e447ba07fa
+/groundedness-validates-scores-and-isolates-feature-data/change:
+  en: 0d98851dac27756f
+  zh: fbb42c2377d4961f
+/groundedness-validates-scores-and-isolates-feature-data/migration:
+  en: c741edb825368c23
+  zh: 8fdeef117cdabccb

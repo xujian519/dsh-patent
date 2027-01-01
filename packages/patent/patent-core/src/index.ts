@@ -489,6 +489,7 @@ export type {
   WorkflowEvidenceReceipt,
   EvidenceExternalInputs,
   EvidenceType,
+  CaseType,
 } from './evidence/index.ts'
 export {
   EvidenceEngine,
@@ -498,6 +499,7 @@ export {
   isChineseEvidenceLanguage,
   isMonthOnlyDate,
   isWorkflowEvidenceSource,
+  normalizeCaseType,
   parseDateFlexible,
 } from './evidence/index.ts'
 

@@ -118,6 +118,24 @@ describe('scoreInfringement', () => {
     expect(score.composite).toBeCloseTo(0.8, 10)
   })
 
+  it('F-PAT-417：任一基本要件不成立或需创造性劳动的认定不计入覆盖', () => {
+    for (const overrides of [
+      { sameMeans: false },
+      { sameFunction: false },
+      { sameEffect: false },
+      { inventiveEffortRequired: true },
+    ]) {
+      const input: InfringementScoreInput = {
+        ...baseInput([row('1a', 'literal'), row('1b', 'doe')], [element('1a'), element('1b')]),
+        triplets: [{ ...triplet('1b'), ...overrides }],
+      }
+      const score = scoreInfringement(input)
+      expect(score.equivalentElements).toEqual([])
+      expect(score.dimensions.elementsCovered).toBe(0.5)
+      expect(score.riskLevel).toBe('medium')
+    }
+  })
+
   it('等同认定被矛盾否定的要素不计入覆盖', () => {
     const input: InfringementScoreInput = {
       ...baseInput([row('1a', 'literal'), row('1b', 'doe')], [element('1a'), element('1b')]),

@@ -14,44 +14,73 @@ export const STANDARD_PREPONDERANCE = 'preponderance'
 /** 高度盖然性（清晰且令人信服）证明标准标识。 */
 export const STANDARD_CLEAR_CONVINCING = 'clear_and_convincing'
 
+/** 受支持的案件类型（归一后的闭集）。 */
+export const CASE_TYPES = ['invalidation', 'infringement', 'new_product_method'] as const
+/** 受支持的案件类型标识。 */
+export type CaseType = (typeof CASE_TYPES)[number]
+
+const CASE_TYPE_ALIASES = new Map<string, CaseType>([
+  ['invalidation', 'invalidation'],
+  ['invalidity', 'invalidation'],
+  ['无效', 'invalidation'],
+  ['无效宣告', 'invalidation'],
+  ['infringement', 'infringement'],
+  ['侵权', 'infringement'],
+  ['专利侵权', 'infringement'],
+  ['new_product_method', 'new_product_method'],
+  ['新产品制造方法', 'new_product_method'],
+])
+
+/**
+ * 归一案件类型：全半角归一、去除首尾空白、大小写折叠并解析受支持别名。
+ * @param value - 调用方或模型给出的案件类型文本。
+ * @returns 闭集内的规范标识；空值或未知值返回 undefined。
+ */
+export function normalizeCaseType(value: string): CaseType | undefined {
+  return CASE_TYPE_ALIASES.get(value.normalize('NFKC').trim().toLowerCase())
+}
+
 /**
  * 举证责任分配（caseType: invalidation / infringement / new_product_method 等）。
+ * 案件类型先经 {@link normalizeCaseType} 归一；未知值不默认按普通优势证据分配，
+ * 而是返回 standard/burdenHolder 均为 `unknown` 的待核结果。
  * 新产品制造方法按举证责任倒置返回 `defendant`，并标记 `hasShifted`。
  * @param caseType - 案件类型标识或中文名。
  * @param context - 调用方显式覆盖的举证方。
  * @returns 举证责任判定。
  */
 export function assessBurdenOfProof(caseType: string, context?: Record<string, string>): BurdenDetermination {
+  const normalized = normalizeCaseType(caseType)
+  if (normalized === undefined) {
+    return {
+      burdenHolder: 'unknown',
+      standard: 'unknown',
+      hasShifted: false,
+      reasoning: `无法识别的案件类型：${caseType.trim() === '' ? '未提供' : caseType}；不能推定举证责任或证明标准`,
+    }
+  }
   const det: BurdenDetermination = {
     burdenHolder: 'claimant',
     standard: STANDARD_PREPONDERANCE,
     hasShifted: false,
     reasoning: '适用谁主张谁举证原则',
   }
-  switch (caseType.toLowerCase()) {
+  switch (normalized) {
     case 'invalidation':
-    case 'invalidity':
-    case '无效':
       det.burdenHolder = 'claimant'
       det.reasoning = '无效宣告程序中，请求人对其主张承担举证责任'
       break
     case 'infringement':
-    case '侵权':
       det.burdenHolder = 'claimant'
       det.standard = STANDARD_CLEAR_CONVINCING
       det.reasoning = '侵权诉讼中，权利人对其主张承担举证责任'
       break
     case 'new_product_method':
-    case '新产品制造方法':
       det.burdenHolder = 'defendant'
       det.hasShifted = true
       det.shiftReason = '新产品制造方法举证责任倒置'
       det.reasoning =
         '新产品制造方法举证责任倒置：权利人先证明产品为新产品且被诉产品与依专利方法制造的产品为同样产品，随后由被诉侵权人证明其产品制造方法不同于专利方法'
-      break
-    default:
-      det.burdenHolder = 'claimant'
-      det.reasoning = '适用谁主张谁举证原则'
       break
   }
   if (context?.burden_holder !== undefined) det.burdenHolder = context.burden_holder

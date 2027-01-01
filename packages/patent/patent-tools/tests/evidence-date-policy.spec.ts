@@ -54,5 +54,21 @@ it('F-PAT-673：evaluate_evidence 从英文公开使用片段提取月份名日�
   }
   expect(value.judgment.typeSpecific?.dateDetermination?.determined).toBe('January 15, 2023')
   expect(value.judgment.typeSpecific?.dateDetermination?.isPriorArt).toBe(true)
-  expect(value.judgment.typeSpecific?.fourElementsCheck?.timeElement.met).toBe(true)
+  expect(value.judgment.typeSpecific?.fourElementsCheck?.timeElement?.met).toBe(true)
+})
+
+it('F-PAT-414：evaluate_evidence 归一案件类型并拒绝未知值', async () => {
+  const tool = createEvaluateEvidenceTool({ engine: new EvidenceEngine() })
+  for (const caseType of [' infringement ', 'INFRINGEMENT', 'ｉｎｆｒｉｎｇｅｍｅｎｔ', '侵权']) {
+    const value = await tool.execute({ snippet: 'x', caseType }, { signal } as never) as {
+      burden: { standard: string }
+    }
+    expect(value.burden.standard).toBe('clear_and_convincing')
+  }
+  for (const caseType of ['infringement_x', '   ', 'constructor']) {
+    await expect(tool.execute({ snippet: 'x', caseType }, { signal } as never)).rejects.toMatchObject({
+      name: 'PatentToolError',
+      code: 'invalid_tool_input',
+    })
+  }
 })

@@ -24,7 +24,7 @@ import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import { normalizePatentNumber } from '@deepseek-ai/dsh-patent-data'
 import type { NetworkRetryOptions } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
-import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
+import { WARNINGS_SCHEMA, singleLine, warningSection } from './internal/tool-output.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { GOOGLE_PATENTS_CHANNEL } from './internal/upstream-channel.ts'
 import { downloadPdfFromUrl, runFallback } from './patent-pdf-download-transfer.ts'
@@ -563,23 +563,27 @@ const METHOD_LABELS: Record<string, string> = {
 function renderPdfDownload(value: PatentPdfDownloadOutput): string {
   const lines: string[] = [
     `下载完成：${value.summary.ok}/${value.summary.total} 成功，${value.summary.failed} 失败`,
-    `输出目录：${value.outputDir}`,
+    `输出目录：${singleLine(value.outputDir)}`,
   ]
-  if (value.recorded) lines.push(`截图留证：${value.recorded}`)
+  if (value.recorded) lines.push(`截图留证：${singleLine(value.recorded)}`)
   for (const r of value.results) {
+    const patent = singleLine(r.patent)
     // 通道未知只发生在旧 MANIFEST 的续传条目上：那时省略该子句，不编一个通道名。
-    const channelNote = r.channel === '' ? '' : ` · 通道：${r.channel}`
+    const channelNote = r.channel === '' ? '' : ` · 通道：${singleLine(r.channel)}`
     if (r.status === 'failed') {
-      const retry = r.pdfUrl ? `；可手动重试：${r.pdfUrl}` : ''
-      lines.push(`- ${r.patent}: 失败（${r.error ?? 'unknown'}${retry}）${channelNote}`)
+      const retry = r.pdfUrl ? `；可手动重试：${singleLine(r.pdfUrl)}` : ''
+      const networkCode = r.networkErrorCode === undefined ? '' : ` · 网络错误：${singleLine(r.networkErrorCode)}`
+      const retryAfter = r.retryAfterMs === undefined ? '' : ` · 建议等待：${r.retryAfterMs}ms`
+      lines.push(`- ${patent}: 失败（${singleLine(r.error ?? 'unknown')}${retry}）${channelNote}${networkCode}${retryAfter}`)
     } else {
       /* v8 ignore next -- fallback results always carry a method for ok items. */
       const method = METHOD_LABELS[r.method ?? ''] ?? ''
-      const resolved = r.resolvedNumber === undefined ? '' : ` · 同族替代：${r.resolvedNumber}`
-      lines.push(`- ${r.patent}: ${r.path ?? 'ok'}${method}${channelNote}${resolved}`)
+      const resolved = r.resolvedNumber === undefined ? '' : ` · 同族替代：${singleLine(r.resolvedNumber)}`
+      const retrieved = r.retrievedAt === undefined ? '' : ` · 取数：${singleLine(r.retrievedAt)}`
+      lines.push(`- ${patent}: ${singleLine(r.path ?? 'ok')}${method}${channelNote}${resolved}${retrieved}`)
     }
   }
-  const warningLines = warningSection(value.warnings, '通道告警')
+  const warningLines = warningSection(value.warnings.map(singleLine), '通道告警')
   return [...lines, ...warningLines].join('\n')
 }
 

@@ -8,6 +8,7 @@
 
 import { determinePublicationDate, type PriorArtReference } from './date.ts'
 import { evaluateFourElements } from './public-use.ts'
+import { normalizeCaseType } from './proof-standard.ts'
 import { hasText } from './signals.ts'
 import type { EvidenceSpan } from './span.ts'
 import type {
@@ -107,8 +108,11 @@ function evaluateCondition(name: string, ctx: ConditionContext): boolean | undef
     case 'evidence_collection_legal':
       return ctx.external.collectionLegal
     // ── EVI-020 举证责任：案件类型已识别（外部输入；未提供时 pending）──
-    case 'case_type_identified':
-      return typeof ctx.external.caseType === 'string' && ctx.external.caseType.trim().length > 0 ? true : undefined
+    case 'case_type_identified': {
+      const raw = ctx.external.caseType
+      if (typeof raw !== 'string' || raw.trim() === '') return undefined
+      return normalizeCaseType(raw) !== undefined
+    }
     // ── EVI-030 证明标准：支持/矛盾证据已计数（外部输入；未提供时 pending）──
     case 'supporting_evidence_counted':
       return typeof ctx.external.supportingCount === 'number' ? true : undefined

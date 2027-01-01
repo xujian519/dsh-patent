@@ -157,6 +157,10 @@ E2 版本复核位于 `reviewFigureVersion`。它按 PDIR-S、PDIR-G 与摘要�
 
 `dsh-patent-filing` 的 `verifyElectronicFilingPackage` 按已确认的 20240120 标准档案读取官方 WORD 转 XML 案卷包（目录或 zip），校验可选的 `List.xml`（声明文件数、DTDVersion、文件名/路径一致与包内 XML 完整性）、`100001`–`100004` 与可选的 `110101`/`120101` 摘要附图指定，按官方问答问题 28 拒绝跨文件夹同名图片，并把权利要求、发明名称、说明书五部分、段落、表格、列表、公式对象、摘要与附图同已批准草案逐项对照，问题定位到文件、节点与行；PNG 参考图按字节或像素身份比较，JPG/TIF 重编码使用随包 Pillow 比较器按部署容差判定，缺少比较证据时保持 `not_assessed`。标准档案记录 2026-12-19 从官网取得的材料（数据标准、批量接口、编辑器安装包与手册、五书模板、常见问题解答、格式指导与 2023 电子申请指引）；对官方编辑器的静态核对确认编辑器案卷包不含 `List.xml`，输出带 DOCTYPE/stylesheet 处理指令、根元素 `lang="zh" country="CN"`、`p`/`img` 属性与 `<code>_<n>.jpg` 图片，不宣称已完成 Windows 实际导出。`verify_patent_electronic_delivery` 与 `buildElectronicDeliveryReport` 绑定标准、转换工具、正式 DOCX 与 v3 交付记录摘要、案卷包摘要、逐图映射、官方核对视图与人工结论，分别报告「正式成文完成」「电子文件核对通过」「待人工提交」，允许已接受并绑定当前案卷包的人工 `abstractFigureNumber` 只补足缺少请求书的摘要附图指定缺口，重新转换后要求新的人工结论，并只在真实 `official-system` 回执下记录已提交。官方导出样例、核对视图、真实回执与 C4 原生 XML 输出在本机保持阻塞。
 
+## 附图草稿状态
+
+PDIR 之外的草稿路线是 `figure/draft.ts` 中的一个小状态对象，由 `figure/draft-store.ts` 按图号存放在 `<caseDir>/figure-drafts/fig-<N>.json`。草稿记录案卷 id、图号、规范图型 id、当前结构化输入、当前修订号、渲染的 SVG 摘要、预览路径与检查发现，以及每个冻结修订号的附图页摘要；它不写 PDIR 文档、验收记录或 receipt。每次渲染生成下一个修订号，携带过期基线修订号的修改以 `stale-revision` 失败；`finalizeFigureDraft` 冻结当前修订号与其附图页摘要，之后的修改把草稿重开为下一个修订号，冻结记录保持不变。发布在文件锁内比较磁盘上的修订号并原子写入规范 JSON。
+
 ## CAD 来源绑定、映射快照与来源门禁
 
 CAD 来源统一经宿主导入操作进入（`import_cad_source`、`importCadSource`，或由桥接适配器产出同样的原始输入）。宿主对原始字节计算 SHA-256，调用方不能提供摘要。JSON 清单、部件登记、映射表、解析快照、状态清单与豁免写入独立 `cad-resources/scopes/<scope-hash>/`，不改变旧 `artifacts/index.json`；建模源与 STEP/IGES/BREP 导出字节在 legacy 案卷中写入 `figure-sources/<sha256>.<ext>`，在受管案件中写入 `CaseToolScope` 对象。独立插件仓库的 `dsh-cad-studio/patent-bridge` v0.50 参考适配器通过 CAD Studio 公开运行时导出真实 STEP，并解析带模型修订号的特征/场景对象，再在同一服务领域经 `patentCadSources` 注册 `cad-studio` 提供方；它的共享 fixture 由同一宿主导入操作生成引用，fake provider 只作为测试替身。

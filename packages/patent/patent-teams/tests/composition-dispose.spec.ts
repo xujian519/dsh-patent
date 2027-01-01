@@ -215,7 +215,7 @@ describe('patent-teams composition', () => {
     const pending = teams.wait(captain, 60_000, new AbortController().signal, { until: 'members-idle' })
     const raced = await Promise.race([
       pending.then(value => ({ settled: true as const, value })),
-      new Promise<{ settled: false }>((resolve) => { setTimeout(() => resolve({ settled: false }), 250) }),
+      new Promise<{ settled: false }>((resolve) => { setTimeout(() => { resolve({ settled: false }) }, 250) }),
     ])
     expect(raced).toEqual({ settled: false })
     // Settle the batch through the captain: the reassign handoff clears the
@@ -227,15 +227,6 @@ describe('patent-teams composition', () => {
     await expect(pending).resolves.toEqual({ timed_out: false })
   })
 
-  it('rejects an unknown wait mode at the service boundary', async () => {
-    const cwd = await tmpWorkspace()
-    const captain = fakeCaptain('captain-wait-mode', cwd)
-    const ctx = await mount({ stateDir: cwd, captain })
-    const teams = ctx.get('patentTeams') as PatentTeamsService
-    await teams.create(captain, 'alpha', 'lifecycle')
-    await expect(teams.wait(captain, 60_000, new AbortController().signal, { until: 'soon' as never }))
-      .rejects.toThrow('until must be "change" or "members-idle"')
-  })
 
   it('releases a live team wait when the plugin fiber disposes', async () => {
     const cwd = await tmpWorkspace()

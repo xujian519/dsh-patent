@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/patent-negated-claim-relations/guide.md
+/:
+  en: 11efbba1f0c4f29b
+  zh: 7b12075f7ee1c17b
+/negated-claim-relations-are-not-positive-bindings:
+  en: 9133a3dbc333633e
+  zh: 41d59654fe88a2e9
+/negated-claim-relations-are-not-positive-bindings/change:
+  en: 2d7547856e8623ac
+  zh: 2ad444467b7c3003
+/negated-claim-relations-are-not-positive-bindings/migration:
+  en: bf2cf7474e1de614
+  zh: 88cb7154e178c5fc

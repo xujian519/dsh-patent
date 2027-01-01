@@ -10242,7 +10242,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ClaimNoveltyCoverage',
-    declaration: 'export type ClaimNoveltyCoverage = {\n    claimNo: number;\n    covered: boolean;\n    missing: string[];\n    includesReferredClaims: boolean;\n    referredClaimNos: number[];\n    missingReferredClaims?: number[];\n    alternatives?: ClaimAlternative[];\n};',
+    declaration: 'export type ClaimNoveltyCoverage = {\n    claimNo: number;\n    covered: boolean;\n    missing: string[];\n    includesReferredClaims: boolean;\n    referredClaimNos: number[];\n    missingReferredClaims?: number[];\n    unassessed?: true;\n    alternatives?: ClaimAlternative[];\n};',
   },
   {
     name: 'ClaimOutcome',
@@ -11170,7 +11170,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DocumentAnalysis',
-    declaration: 'export interface DocumentAnalysis {\n    sections: DocumentSection[];\n    claims: DocumentClaim[];\n    numberingIssues: DocumentNumberIssue[];\n}',
+    declaration: 'export interface DocumentAnalysis {\n    sections: DocumentSection[];\n    claims: DocumentClaim[];\n    numberingIssues: DocumentNumberIssue[];\n    referenceIssues: DocumentReferenceIssue[];\n}',
   },
   {
     name: 'DocumentAnalysisResult',
@@ -11191,6 +11191,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DocumentNumberIssue',
     declaration: 'export interface DocumentNumberIssue {\n    kind: \'duplicate\' | \'out-of-order\' | \'gap\' | \'malformed\';\n    target: \'claim\' | \'paragraph\';\n    value: string;\n    offset: number;\n    message: string;\n}',
+  },
+  {
+    name: 'DocumentReferenceIssue',
+    declaration: 'export interface DocumentReferenceIssue {\n    kind: \'reversed-range\' | \'range-too-wide\' | \'unresolved-reference\';\n    claimNumber: number;\n    offset: number;\n    raw: string;\n    references: number[];\n    message: string;\n}',
   },
   {
     name: 'DocumentRenderer',
@@ -12998,7 +13002,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'InvalidityConclusion',
-    declaration: 'export type InvalidityConclusion = {\n    primaryTargetId?: string;\n    novelty: {\n        targetId: string;\n        title?: string;\n        claims: ClaimNoveltyCoverage[];\n    }[];\n    distinguishing: {\n        claimNo: number;\n        elementIds: string[];\n        alternatives?: {\n            referredClaimNos: number[];\n            elementIds: string[];\n        }[];\n    }[];\n    dependentClaimIssues: DependentClaimPathIssue[];\n    claimRefIssues: ClaimRefIssue[];\n};',
+    declaration: 'export type InvalidityConclusion = {\n    primaryTargetId?: string;\n    novelty: {\n        targetId: string;\n        title?: string;\n        claims: ClaimNoveltyCoverage[];\n    }[];\n    distinguishing: {\n        claimNo: number;\n        elementIds: string[];\n        unassessed?: true;\n        alternatives?: {\n            referredClaimNos: number[];\n            elementIds: string[];\n        }[];\n    }[];\n    dependentClaimIssues: DependentClaimPathIssue[];\n    claimRefIssues: ClaimRefIssue[];\n};',
   },
   {
     name: 'InvocationDescriptor',

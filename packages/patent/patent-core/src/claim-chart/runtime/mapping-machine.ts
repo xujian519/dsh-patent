@@ -95,9 +95,19 @@ export function deriveNoveltyCoverageByClaim(
 ): ClaimNoveltyCoverage[] {
   const coveredIds = new Set(mappedElementIds(rows, targetId, COVERED_MAPPINGS))
   const claimNosWithElements = new Set(elements.map(el => el.claimNo))
-  const claimNos = [...claimNosWithElements].sort((a, b) => a - b)
+  const claimNos = [...new Set([...claimNosWithElements, ...claims.map(ref => ref.claimNo)])].sort((a, b) => a - b)
   return claimNos.map((claimNo) => {
     const referredClaimNos = referencedClosure(claims, claimNo)
+    if (!claimNosWithElements.has(claimNo)) {
+      return {
+        claimNo,
+        covered: false,
+        missing: [],
+        includesReferredClaims: referredClaimNos.length > 0,
+        referredClaimNos,
+        unassessed: true,
+      }
+    }
     const paths = referenceAlternatives(claims, claimNo)
     const alternatives = (paths.length === 0 ? [[claimNo]] : paths.map(path => [claimNo, ...path]))
       .map((scope) => {

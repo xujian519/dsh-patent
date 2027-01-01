@@ -190,6 +190,12 @@ export function validateElements(elements: ClaimElement[], claimText: string): E
     }
   }
 
+  for (const claimNo of segments.keys()) {
+    if (!byClaim.has(claimNo)) {
+      errors.push(`权利要求 ${claimNo} 缺少要素（原文含该权项但未拆分其要素）`)
+    }
+  }
+
   for (const [claimNo, letters] of byClaim) {
     // 按双射 26 进制序号排序（而非字典序），使 aa 排在 z 之后；第 27 个要素为 aa 而非非法跳号。
     letters.sort((left, right) => lettersToIndex(left) - lettersToIndex(right))

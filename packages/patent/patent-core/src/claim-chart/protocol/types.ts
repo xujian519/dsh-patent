@@ -210,6 +210,8 @@ export type ClaimNoveltyCoverage = {
   referredClaimNos: number[]
   /** 引用链中没有任何要素的权项号；存在时 covered 必为 false。 */
   missingReferredClaims?: number[]
+  /** 该权项在 claims 中声明但图表未拆分其要素；此时 covered 为 false，不表示已完成覆盖判定。 */
+  unassessed?: true
   /** 多项从属权项（引用两项以上）的逐替代方案结果；单一引用或无引用时省略。 */
   alternatives?: ClaimAlternative[]
 }
@@ -262,8 +264,10 @@ export type InvalidityConclusion = {
   /** 相对主对比文件的区别特征，逐权利要求；无主对比文件时为空数组。 */
   distinguishing: {
     claimNo: number
-    /** 各替代方案区别特征的并集。 */
+    /** 各替代方案区别特征的并集；未拆出要素时为空数组。 */
     elementIds: string[]
+    /** 该权项在 claims 中声明但图表未拆分其要素；此时 elementIds 为空且结论未评估。 */
+    unassessed?: true
     /** 多项从属权项（引用两项以上）的逐替代方案区别特征；单一引用或无引用时省略。 */
     alternatives?: { referredClaimNos: number[]; elementIds: string[] }[]
   }[]

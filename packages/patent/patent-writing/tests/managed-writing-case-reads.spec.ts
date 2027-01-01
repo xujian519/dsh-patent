@@ -106,6 +106,31 @@ describe('PatentWritingService managed case reads', () => {
     expect(analysis.claims.map(claim => claim.number)).toEqual([1])
   })
 
+  it('F-PAT-167：analyzeDocument 随确切修订返回引用诊断字段', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('复核')
+    const seeded = await seeder.seedDocument({
+      projectId,
+      relativePath: 'claims.md',
+      documentType: 'claims',
+      content: '权利要求书\n1. 一种装置。\n2. 根据权利要求1所述的装置。\n3. 根据权利要求2至1所述的装置。',
+    })
+    const analysis = await ctx.patentWriting.analyzeDocument(
+      seeder.matterId,
+      seeded.resourceId,
+      seeded.revisionId,
+      signal(),
+    )
+    expect(analysis.claims.map(claim => claim.type)).toEqual(['independent', 'dependent', 'dependent'])
+    expect(analysis.claims[2]?.references).toEqual([1, 2])
+    expect(analysis.referenceIssues).toEqual([
+      expect.objectContaining({
+        kind: 'reversed-range', claimNumber: 3, raw: '2至1', references: [1, 2],
+      }),
+    ])
+    expect(analysis.referenceIssues[0]?.offset).toBeGreaterThanOrEqual(0)
+  })
+
   it('rejects invalid UTF-8 document bytes', async () => {
     const { ctx, seeder } = await setup()
     const projectId = await seeder.seedProject('Alpha')

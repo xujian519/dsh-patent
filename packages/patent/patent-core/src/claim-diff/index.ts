@@ -40,7 +40,9 @@ export type ClaimDiffEntry = {
 
 /** 一次权利要求比对的完整结果。 */
 export type ClaimDiffReport = {
-  /** 是否存在非 `unchanged` 的变化。 */
+  /** 两侧是否具备可比文本：每侧要么为空，要么解析出了至少一项权利要求。 */
+  comparable: boolean
+  /** 是否存在非 `unchanged` 的变化；不可比较时恒为 true，不能读作"未修改"。 */
   changed: boolean
   /** 逐项变化，按本轮权项号升序；删除项按上一轮权项号参与排序。 */
   diffs: ClaimDiffEntry[]
@@ -219,16 +221,22 @@ export function diffClaims(previous: string, next: string): ClaimDiffReport {
 
   entries.sort((left, right) => left.claimNo - right.claimNo || KIND_ORDER[left.kind] - KIND_ORDER[right.kind])
   const count = (kind: ClaimDiffKind): number => entries.filter(entry => entry.kind === kind).length
+  const previousBlank = previous.trim().length === 0
+  const nextBlank = next.trim().length === 0
+  const previousParsed = previousDocument.claims.length > 0
+  const nextParsed = nextDocument.claims.length > 0
+  const comparable = (previousParsed || previousBlank) && (nextParsed || nextBlank)
   return {
-    changed: entries.some(entry => entry.kind !== 'unchanged'),
+    comparable,
+    changed: !comparable || entries.some(entry => entry.kind !== 'unchanged'),
     diffs: entries,
     added: count('added'),
     removed: count('removed'),
     amended: count('amended'),
     renumbered: count('renumbered'),
     unchanged: count('unchanged'),
-    previousParsed: previousDocument.claims.length > 0,
-    nextParsed: nextDocument.claims.length > 0,
+    previousParsed,
+    nextParsed,
     warnings,
   }
 }
@@ -252,11 +260,20 @@ function preview(text: string | undefined): string {
  * @returns 逐项变化与计数；无变化时明示两轮一致。
  */
 export function formatClaimDiffReport(report: ClaimDiffReport): string {
-  const header = `response_diff: 新增 ${report.added}、删除 ${report.removed}、修改 ${report.amended}、编号调整 ${report.renumbered}、未改 ${report.unchanged}${report.changed ? '' : '（两版权项文本一致）'}。`
+  const sameParsedClaims = report.comparable && report.previousParsed && report.nextParsed && !report.changed
+  const header = `response_diff: 新增 ${report.added}、删除 ${report.removed}、修改 ${report.amended}、编号调整 ${report.renumbered}、未改 ${report.unchanged}${sameParsedClaims ? '（两版权项文本一致）' : ''}。`
   const lines = [header]
   for (const warning of report.warnings) lines.push(`- 警告：${warning}`)
+  if (!report.comparable) {
+    lines.push('两侧权项文本无法比较（至少一侧未解析出权利要求），不能判定是否修改权利要求。')
+    return lines.join('\n')
+  }
   if (!report.changed) {
-    lines.push('两版权项文本一致，本次未修改权利要求。')
+    lines.push(
+      report.previousParsed && report.nextParsed
+        ? '两版权项文本一致，本次未修改权利要求。'
+        : '两侧均为空，没有可比较的权利要求。',
+    )
     return lines.join('\n')
   }
   for (const entry of report.diffs) {

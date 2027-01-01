@@ -63,11 +63,16 @@ export function deriveInvalidityConclusion(
   const primaryTargetId = targets.some(target => target.id === requested) ? requested : undefined
   // 区别特征与覆盖判定同口径：从属权项的技术方案含所引用权项的全部技术特征，故其区别特征
   // 也在同一要素并集上取补集（否则同一权项的新颖性结论与区别特征清单会互相矛盾）。
+  const chartClaimNos = new Set(chart.elements.map(element => element.claimNo))
+  for (const ref of chart.claims) chartClaimNos.add(ref.claimNo)
   const distinguishing = primaryTargetId === undefined
     ? []
-    : [...new Set(chart.elements.map(element => element.claimNo))]
+    : [...chartClaimNos]
       .sort((a, b) => a - b)
       .map((claimNo) => {
+        if (!chart.elements.some(element => element.claimNo === claimNo)) {
+          return { claimNo, elementIds: [], unassessed: true as const }
+        }
         const paths = referenceAlternatives(chart.claims, claimNo)
         const alternatives = (paths.length === 0 ? [[claimNo]] : paths.map(path => [claimNo, ...path]))
           .map(scope => ({
@@ -250,6 +255,10 @@ export function renderInvalidityConclusion(
       continue
     }
     for (const claim of entry.claims) {
+      if (claim.unassessed === true) {
+        lines.push(`- 权利要求 ${claim.claimNo}: 未评估（图表未拆分该权项的要素）`)
+        continue
+      }
       // "多项从属"只看本项直接引用的权项数：只引用一项的从属权项经择一传接后也会有
       // 多条替代路径，但本项本身仍是单项从属。
       const directRefCount = chart.claims.find(ref => ref.claimNo === claim.claimNo)?.refersTo.length ?? 0
@@ -274,6 +283,10 @@ export function renderInvalidityConclusion(
     lines.push('- 未计算（图表无对比文件目标）')
   } else {
     for (const entry of conclusion.distinguishing) {
+      if (entry.unassessed === true) {
+        lines.push(`- 权利要求 ${entry.claimNo}: 未评估（图表未拆分该权项的要素）`)
+        continue
+      }
       if (entry.alternatives !== undefined) {
         lines.push(`- 权利要求 ${entry.claimNo}: 各替代方案的区别特征见下`)
         for (const alternative of entry.alternatives) {

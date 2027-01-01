@@ -217,6 +217,41 @@ it('R-41: validateElements 也能捕获重复编号', () => {
   }
 })
 
+it('F-PAT-499：多权项只拆部分权项时报错点名缺项', () => {
+  const multi = '1. 一种过滤装置，包括壳体和滤芯。\n2. 根据权利要求1所述的装置，还包括活性炭。'
+  const onlyIndependent = validateElements([el('1a', '包括壳体')], multi)
+  expect(onlyIndependent.ok).toBe(false)
+  if (!onlyIndependent.ok) {
+    expect(onlyIndependent.errors.some(error => error.includes('权利要求 2 缺少要素'))).toBe(true)
+  }
+  const onlyDependent = validateElements([el('2a', '还包括活性炭')], multi)
+  expect(onlyDependent.ok).toBe(false)
+  if (!onlyDependent.ok) {
+    expect(onlyDependent.errors.some(error => error.includes('权利要求 1 缺少要素'))).toBe(true)
+  }
+})
+
+it('F-PAT-499：遗漏中间从权项时报错且仍保留编号结构错误', () => {
+  const multi = [
+    '1. 一种过滤装置，包括壳体。',
+    '2. 根据权利要求1所述的装置，还包括滤芯。',
+    '3. 根据权利要求2所述的装置，还包括活性炭。',
+  ].join('\n')
+  const missingMiddle = validateElements([el('1a', '包括壳体'), el('3a', '还包括活性炭')], multi)
+  expect(missingMiddle.ok).toBe(false)
+  if (!missingMiddle.ok) {
+    expect(missingMiddle.errors).toContain('权利要求 2 缺少要素（原文含该权项但未拆分其要素）')
+  }
+  const duplicateAndGap = '1. 一种过滤装置，包括壳体。\n1. 重复第一项。\n3. 根据权利要求1所述的装置。'
+  const bad = validateElements([el('1a', '包括壳体')], duplicateAndGap)
+  expect(bad.ok).toBe(false)
+  if (!bad.ok) {
+    expect(bad.errors.some(error => error.includes('重复'))).toBe(true)
+    expect(bad.errors.some(error => error.includes('跳号'))).toBe(true)
+    expect(bad.errors.some(error => error.includes('权利要求 3 缺少要素'))).toBe(true)
+  }
+})
+
 it('R-41: 第 27 个要素使用 aa 后缀时通过连续性校验（双射 26 进制）', () => {
   const suffixes = Array.from({ length: 27 }, (_, i) => {
     let n = i + 1

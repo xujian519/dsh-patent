@@ -3,10 +3,12 @@
  * @module @deepseek-ai/dsh-patent-writing/document-analysis
  */
 
+import { matchClaimHeading, parseClaimHeadingNumber, parseClaimReferenceRange } from '@deepseek-ai/dsh-patent-core'
 import type {
   DocumentAnalysis,
   DocumentClaim,
   DocumentNumberIssue,
+  DocumentReferenceIssue,
   DocumentSection,
   DocumentSectionKind,
 } from './types.ts'
@@ -97,43 +99,134 @@ function parseSafeClaimNumber(text: string): number | undefined {
   return Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
 
-function parseClaimHeadingNumber(text: string): number | undefined {
-  const value = Number(text.normalize('NFKC'))
-  return Number.isSafeInteger(value) ? value : undefined
+const REFERENCE_EXPRESSION = /权利要求\s*([0-9０-９]+(?:\s*(?:至|到|-|~|～|或者|或|、|和|及)\s*[0-9０-９]+)*)/gu
+const LIST_SEPARATOR = /\s*(?:或者|或|、|和|及)\s*/gu
+const MAX_REFERENCE_RANGE_SPAN = 100
+const DEPENDENT_LANGUAGE =
+  /(?:根据|如|按照|依据|同)\s*(?:(?:前述|上述|在前|前面|以上)(?:的)?\s*)?权利要求|权利要求\s*(?:中\s*)?(?:任(?:意|何)?一项|之一)/u
+
+/** One parsed reference target with the source fragment that produced it. */
+type ReferenceTarget = {
+  offset: number
+  raw: string
+  number: number
 }
 
-const REFERENCE_EXPRESSION = /权利要求\s*([0-9０-９]+(?:\s*(?:至|到|-|~|～|或者|或|、|和|及)\s*[0-9０-９]+)*)/gu
-const LIST_SEPARATOR = /\s*(?:或者|或|、|和|及)\s*/u
-const RANGE_VALUE = /^([0-9０-９]+)\s*(?:至|到|-|~|～)\s*([0-9０-９]+)$/u
-const MAX_REFERENCE_RANGE_SPAN = 100
+type ReferenceScan = {
+  references: number[]
+  issues: Array<Omit<DocumentReferenceIssue, 'claimNumber'>>
+  targets: ReferenceTarget[]
+  dependent: boolean
+}
 
-function claimReferences(text: string): number[] {
+/** 升序去重后的编号列表；传入 Set 时先去重。 */
+function sortedNumbers(values: Iterable<number>): number[] {
+  return [...values].sort((left, right) => left - right)
+}
+
+function scanClaimReferences(text: string): ReferenceScan {
   const references = new Set<number>()
+  const issues: Array<Omit<DocumentReferenceIssue, 'claimNumber'>> = []
+  const targets: ReferenceTarget[] = []
   for (const match of text.matchAll(REFERENCE_EXPRESSION)) {
     const expression = match[1] as string
-    for (const part of expression.split(LIST_SEPARATOR)) {
-      const range = RANGE_VALUE.exec(part)
-      if (range === null) {
-        const value = parseSafeClaimNumber(part)
-        if (value !== undefined) references.add(value)
+    const expressionOffset = match.index + match[0].length - expression.length
+    const tokens: Array<{ raw: string; offset: number }> = []
+    let cursor = 0
+    for (const separator of expression.matchAll(LIST_SEPARATOR)) {
+      tokens.push({ raw: expression.slice(cursor, separator.index), offset: expressionOffset + cursor })
+      cursor = separator.index + separator[0].length
+    }
+    tokens.push({ raw: expression.slice(cursor), offset: expressionOffset + cursor })
+    for (const token of tokens) {
+      const tokenValues = new Set<number>()
+      const add = (value: number): void => {
+        tokenValues.add(value)
+        references.add(value)
+        targets.push({ offset: token.offset, raw: token.raw, number: value })
+      }
+      const range = parseClaimReferenceRange(token.raw)
+      if (range.kind !== 'not-range') {
+        if (range.kind === 'invalid') {
+          for (const value of range.numbers) add(value)
+          issues.push({
+            kind: 'unresolved-reference',
+            offset: token.offset,
+            raw: token.raw,
+            references: sortedNumbers(tokenValues),
+            message: `Unresolved claim reference range ${token.raw}`,
+          })
+          continue
+        }
+        if (range.descending) {
+          add(range.from)
+          add(range.to)
+          issues.push({
+            kind: 'reversed-range',
+            offset: token.offset,
+            raw: token.raw,
+            references: sortedNumbers(tokenValues),
+            message: `Claim reference range ${token.raw} is descending`,
+          })
+          continue
+        }
+        const span = range.to - range.from
+        if (span >= MAX_REFERENCE_RANGE_SPAN) {
+          add(range.from)
+          add(range.to)
+          issues.push({
+            kind: 'range-too-wide',
+            offset: token.offset,
+            raw: token.raw,
+            references: sortedNumbers(tokenValues),
+            message: `Claim reference range ${token.raw} spans ${span + 1} claims (limit ${MAX_REFERENCE_RANGE_SPAN})`,
+          })
+          continue
+        }
+        for (let value = range.from; value <= range.to; value += 1) add(value)
         continue
       }
-      const from = parseSafeClaimNumber(range[1] as string)
-      const to = parseSafeClaimNumber(range[2] as string)
-      if (from !== undefined && to !== undefined && from <= to) {
-        const span = to - from
-        if (span < MAX_REFERENCE_RANGE_SPAN) {
-          for (let offset = 0; offset <= span; offset += 1) references.add(from + offset)
-        }
+      const value = parseSafeClaimNumber(token.raw)
+      if (value === undefined) {
+        issues.push({
+          kind: 'unresolved-reference',
+          offset: token.offset,
+          raw: token.raw,
+          references: [],
+          message: `Unresolved claim reference ${token.raw}`,
+        })
+        continue
       }
+      add(value)
     }
   }
-  return [...references].sort((left, right) => left - right)
+  const dependent = DEPENDENT_LANGUAGE.exec(text)
+  if (dependent !== null && references.size === 0 && issues.length === 0) {
+    issues.push({
+      kind: 'unresolved-reference',
+      offset: dependent.index,
+      raw: dependent[0],
+      references: [],
+      message: `Dependent claim reference "${dependent[0]}" contains no resolvable claim numbers`,
+    })
+  }
+  return {
+    references: sortedNumbers(references),
+    issues,
+    targets,
+    dependent: dependent !== null,
+  }
 }
 
-function claimsOf(content: string, sections: readonly DocumentSection[], lines: readonly LineRange[]): DocumentClaim[] {
-  const claims: DocumentClaim[] = []
-  const claimPattern = /^\s*([0-9０-９]+)\s*[.、．]\s*/u
+function claimsOf(content: string, sections: readonly DocumentSection[], lines: readonly LineRange[]): {
+  claims: DocumentClaim[]
+  referenceIssues: DocumentReferenceIssue[]
+} {
+  const built: Array<{
+    claim: DocumentClaim
+    issues: DocumentReferenceIssue[]
+    targets: ReferenceTarget[]
+  }> = []
   let claimSections: readonly DocumentSection[] = []
   if (sections.some(section => section.kind === 'claims')) {
     claimSections = sections.filter(section => section.kind === 'claims')
@@ -145,29 +238,88 @@ function claimsOf(content: string, sections: readonly DocumentSection[], lines: 
     let open: { number: number; start: number } | undefined
     const close = (end: number): void => {
       if (open === undefined) return
-      const text = content.slice(open.start, end).trim()
-      const references = claimReferences(text)
-      claims.push({
-        number: open.number,
-        start: open.start,
-        end,
-        text,
-        type: references.length === 0 ? 'independent' : 'dependent',
-        references,
+      const claimNumber = open.number
+      const rawText = content.slice(open.start, end)
+      const text = rawText.trim()
+      const baseOffset = open.start + rawText.length - rawText.trimStart().length
+      const scan = scanClaimReferences(text)
+      built.push({
+        claim: {
+          number: claimNumber,
+          start: open.start,
+          end,
+          text,
+          type: scan.references.length > 0 || scan.dependent ? 'dependent' : 'independent',
+          references: scan.references,
+        },
+        issues: scan.issues.map(issue => ({
+          ...issue,
+          claimNumber,
+          offset: baseOffset + issue.offset,
+        })),
+        targets: scan.targets.map(target => ({ ...target, offset: baseOffset + target.offset })),
       })
       open = undefined
     }
     for (const line of sectionLines) {
-      const match = claimPattern.exec(line.text)
-      if (match === null) continue
+      const heading = matchClaimHeading(line.text)
+      if (heading === undefined) continue
       close(line.start)
-      const number = parseClaimHeadingNumber(match[1] as string)
+      const number = parseClaimHeadingNumber(heading.digits)
       if (number === undefined) continue
       open = { number, start: line.start }
     }
     close(section.end)
   }
-  return claims
+  const claimNumbers = new Set(built.map(entry => entry.claim.number))
+  const referenceIssues: DocumentReferenceIssue[] = []
+  for (const entry of built) {
+    referenceIssues.push(...entry.issues)
+    const groups = new Map<string, { offset: number; raw: string; numbers: number[] }>()
+    for (const target of entry.targets) {
+      const key = `${target.offset}|${target.raw}`
+      const group = groups.get(key) ?? { offset: target.offset, raw: target.raw, numbers: [] }
+      group.numbers.push(target.number)
+      groups.set(key, group)
+    }
+    for (const group of groups.values()) {
+      const numbers = [...new Set(group.numbers)].sort((left, right) => left - right)
+      const self = numbers.filter(value => value === entry.claim.number)
+      const missing = numbers.filter(value => value !== entry.claim.number && !claimNumbers.has(value))
+      const later = numbers.filter(
+        value => value !== entry.claim.number && claimNumbers.has(value) && value > entry.claim.number,
+      )
+      const pushGroup = (values: number[], message: string): void => {
+        referenceIssues.push({
+          kind: 'unresolved-reference',
+          claimNumber: entry.claim.number,
+          offset: group.offset,
+          raw: group.raw,
+          references: values,
+          message,
+        })
+      }
+      if (self.length > 0) pushGroup(self, `Claim ${entry.claim.number} references itself`)
+      if (missing.length > 0) {
+        pushGroup(
+          missing,
+          missing.length === 1
+            ? `Claim ${entry.claim.number} references missing claim ${missing[0] as number}`
+            : `Claim ${entry.claim.number} references missing claims ${missing.join('、')}`,
+        )
+      }
+      if (later.length > 0) {
+        pushGroup(
+          later,
+          later.length === 1
+            ? `Claim ${entry.claim.number} references later claim ${later[0] as number}`
+            : `Claim ${entry.claim.number} references later claims ${later.join('、')}`,
+        )
+      }
+    }
+  }
+  referenceIssues.sort((left, right) => left.offset - right.offset)
+  return { claims: built.map(entry => entry.claim), referenceIssues }
 }
 
 function sequenceIssues(
@@ -241,7 +393,7 @@ function sequenceIssues(
 export function analyzeDocumentText(content: string): DocumentAnalysis {
   const lines = linesOf(content)
   const sections = sectionsOf(content, lines)
-  const claims = claimsOf(content, sections, lines)
+  const { claims, referenceIssues } = claimsOf(content, sections, lines)
   const numberingIssues: DocumentNumberIssue[] = []
   numberingIssues.push(...sequenceIssues(
     claims.map(claim => ({ value: claim.number, offset: claim.start, raw: String(claim.number) })),
@@ -268,5 +420,5 @@ export function analyzeDocumentText(content: string): DocumentAnalysis {
   }
   numberingIssues.push(...sequenceIssues(paragraphs, 'paragraph'))
   numberingIssues.sort((left, right) => left.offset - right.offset)
-  return { sections, claims, numberingIssues }
+  return { sections, claims, numberingIssues, referenceIssues }
 }

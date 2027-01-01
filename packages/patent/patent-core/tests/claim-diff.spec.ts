@@ -102,6 +102,7 @@ describe('diffClaims', () => {
   it('空输入不报变化', () => {
     const report = diffClaims('', '')
     expect(report).toMatchObject({
+      comparable: true,
       changed: false,
       diffs: [],
       added: 0,
@@ -113,10 +114,56 @@ describe('diffClaims', () => {
       nextParsed: false,
       warnings: [],
     })
+    const text = formatClaimDiffReport(report)
+    expect(text).toContain('两侧均为空，没有可比较的权利要求。')
+    expect(text).not.toContain('两版权项文本一致')
+  })
+
+  it('F-PAT-409：两侧都无法解析时报告不可比较且 changed 不为未修改', () => {
+    const report = diffClaims('旧草稿，没有行首编号。', '新草稿，内容完全不同，也没有行首编号。')
+    expect(report).toMatchObject({
+      comparable: false,
+      changed: true,
+      diffs: [],
+      added: 0,
+      removed: 0,
+      amended: 0,
+      renumbered: 0,
+      unchanged: 0,
+      previousParsed: false,
+      nextParsed: false,
+    })
+    expect(report.warnings).toHaveLength(2)
+    const text = formatClaimDiffReport(report)
+    expect(text).toContain('两侧权项文本无法比较（至少一侧未解析出权利要求），不能判定是否修改权利要求。')
+    expect(text).not.toContain('文本一致')
+    expect(text).not.toContain('本次未修改')
+    expect(text).not.toContain('两版权项文本一致')
+  })
+
+  it('F-PAT-409：两侧相同但都无法解析时同样不可比较', () => {
+    const report = diffClaims('旧草稿，没有行首编号。', '旧草稿，没有行首编号。')
+    expect(report.comparable).toBe(false)
+    expect(report.changed).toBe(true)
+    const text = formatClaimDiffReport(report)
+    expect(text).not.toContain('文本一致')
+    expect(text).toContain('无法比较')
+  })
+
+  it('F-PAT-409：单侧不可解析时不输出一致或未修改结论', () => {
+    const report = diffClaims('上一轮没有行首编号', '1. 一种装置，包括壳体。')
+    expect(report.comparable).toBe(false)
+    expect(report.changed).toBe(true)
+    const text = formatClaimDiffReport(report)
+    expect(text).toContain('警告：上一轮文本未解析出权利要求')
+    expect(text).toContain('两侧权项文本无法比较')
+    expect(text).not.toContain('权利要求 1：新增')
   })
 
   it('上一轮为空、本轮有权项时全部归入 added', () => {
     const report = diffClaims('', '1. 一种装置，包括壳体。')
+    expect(report.comparable).toBe(true)
+    expect(report.changed).toBe(true)
     expect(report.added).toBe(1)
     expect(report.previousParsed).toBe(false)
     expect(report.nextParsed).toBe(true)
@@ -198,6 +245,7 @@ describe('formatClaimDiffReport', () => {
 
   it('调用方构造的编号调整项缺少 previousNo 时以本轮编号显示', () => {
     const text = formatClaimDiffReport({
+      comparable: true,
       changed: true,
       diffs: [{ kind: 'renumbered', claimNo: 2, before: '旧', after: '新' }],
       added: 0,
@@ -214,6 +262,7 @@ describe('formatClaimDiffReport', () => {
 
   it('调用方构造的修改项缺少正文时显示无', () => {
     const text = formatClaimDiffReport({
+      comparable: true,
       changed: true,
       diffs: [{ kind: 'amended', claimNo: 1, basisHint: 'unresolved' }],
       added: 0,

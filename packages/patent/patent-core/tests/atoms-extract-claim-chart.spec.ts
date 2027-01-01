@@ -132,6 +132,40 @@ it('claim-chart：无 provider / 无 claim / LLM 失败 / 非数组输出', asyn
   expect(String(nonArray._error)).toMatch(/校验失败且重做超限/)
 })
 
+it('F-PAT-499：多权项只拆部分权项时 ClaimChartHandler 打回重做并列出缺项', async () => {
+  const handler = new ClaimChartHandler()
+  const prompts: string[] = []
+  let calls = 0
+  const claimText = '1. 一种过滤装置，包括壳体和滤芯。\n2. 根据权利要求1所述的装置，还包括活性炭。'
+  const provider: StageProvider = {
+    callLLM: async (prompt: string) => {
+      calls += 1
+      prompts.push(prompt)
+      if (calls === 1) {
+        return JSON.stringify({
+          elements: [{ id: '1a', claimNo: 1, text: '包括壳体', kind: 'limitation' }],
+          rows: [],
+        })
+      }
+      return JSON.stringify({
+        elements: [
+          { id: '1a', claimNo: 1, text: '包括壳体', kind: 'limitation' },
+          { id: '2a', claimNo: 2, text: '还包括活性炭', kind: 'limitation' },
+        ],
+        rows: [],
+      })
+    },
+  }
+  const state = await handler.execute({
+    state: { claim: claimText, chart_targets: '[]', chart_mode: 'invalidity' },
+    provider,
+  })
+  expect(calls).toBe(2)
+  expect(prompts[1]).toContain('权利要求 2 缺少要素')
+  const doc = JSON.parse(state.claim_chart_doc as string) as ClaimChart
+  expect(doc.claimNos).toEqual([1, 2])
+})
+
 it('claim-chart：字段级 malformed 打回重做；多 claimNo 排序', async () => {
   const handler = new ClaimChartHandler()
   const prompts: string[] = []

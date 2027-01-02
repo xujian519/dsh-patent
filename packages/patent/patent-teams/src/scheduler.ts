@@ -545,9 +545,16 @@ export function installTeamScheduler(ctx: Context, config: SchedulerConfig): Tea
       if (team === undefined) return
       const captain = liveCaptain(ctx, team.captainSessionId, suppliedCaptain)
       if (captain === undefined) return
-      for (const member of team.members) {
-        if (member.status === 'removed') continue
-        await runtime.kickMember(workspace, teamId, member.name, captain, signal, team)
+      // Cross-member kicks are safe in parallel: every member's kick serializes
+      // on its own queue, and candidate claims run inside the team lock. One
+      // member's failure must not drop the others' dispatches.
+      const results = await Promise.allSettled(team.members
+        .filter(member => member.status !== 'removed')
+        .map(member => runtime.kickMember(workspace, teamId, member.name, captain, signal, team)))
+      for (const [index, result] of results.entries()) {
+        if (result.status === 'rejected') {
+          ctx.logger.warn(`patent-teams: kick of team ${teamId} member ${team.members[index]?.name ?? 'unknown'} failed: ${String(result.reason)}`)
+        }
       }
     },
 

@@ -136,6 +136,49 @@ describe('installTeamScheduler kickTeam', () => {
     await expect(scheduler.kickTeam(workspace, 'team1')).resolves.toBeUndefined()
   })
 
+  it('dispatches to members concurrently and contains one member failure', async () => {
+    const inFlight = new Set<number>()
+    let overlapped = false
+    const { workspace, stateDir, scheduler, ctx } = await makeHarness({
+      sendMessage: async () => {
+        // While one delivery is in flight another must already have started.
+        if (inFlight.size > 0) overlapped = true
+        let token: number | undefined = inFlight.size + 1
+        inFlight.add(token)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        inFlight.delete(token)
+        token = undefined
+        return 'msg'
+      },
+    })
+    const captain = fakeAgent('captain-1', workspace)
+    await createTeamDir(join(workspace, stateDir), makeState({
+      members: [
+        { id: 'member-1', name: 'alice', joinedAt: 1, status: 'idle' },
+        { id: 'member-2', name: 'bob', joinedAt: 1, status: 'idle' },
+        { id: 'member-3', name: 'charlie', joinedAt: 1, status: 'idle' },
+      ],
+      tasks: [
+        makeTask({ id: 't1', subject: 'a', assignee: 'alice' }),
+        makeTask({ id: 't2', subject: 'b', assignee: 'bob' }),
+      ],
+      taskSeq: 2,
+    }))
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    // charlie's kick fails; the two real dispatches still overlap and complete.
+    const kickMember = scheduler.kickMember
+    vi.spyOn(scheduler, 'kickMember').mockImplementation(async (...args: Parameters<typeof kickMember>) => {
+      if (args[2] === 'charlie') throw new Error('stuck queue')
+      return kickMember(...args)
+    })
+    await scheduler.kickTeam(workspace, 'team1', captain)
+    expect(overlapped).toBe(true)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('member charlie failed: Error: stuck queue'))
+    const team = await readTeam(join(workspace, stateDir), 'team1')
+    expect(team?.tasks[0]?.status).toBe('claimed')
+    expect(team?.members[0]?.status).toBe('working')
+  })
+
   it('kicks every live member and skips removed ones', async () => {
     const { workspace, stateDir, scheduler } = await makeHarness()
     const captain = fakeAgent('captain-1', workspace)

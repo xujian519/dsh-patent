@@ -466,6 +466,12 @@ function registerTaskAttemptTools(ctx: Context, teams: PatentTeamsService): void
  * @param teams - the mounted patent teams service the tools delegate to.
  */
 function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService): void {
+  registerReportAndArchiveToolsSend(ctx, teams)
+  registerWaitAndStatusTools(ctx, teams)
+  registerReportAndArchiveToolsArchiveTail(ctx, teams)
+}
+
+function registerReportAndArchiveToolsSend(ctx: Context, teams: PatentTeamsService): void {
   ctx.tools.register(defineTool({
     name: 'patent_teams_send_message',
     description: 'Send a message to the captain or to a teammate. Messages go straight into the recipient\'s mailbox; when the captain agent is online the plugin also schedules live delivery (member recipients get the message as their next turn; a running captain sees it at the nearest model step). No relay is involved: teammates talk to each other directly.',
@@ -495,6 +501,14 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
     },
   }))
 
+}
+
+/**
+ * The wait/status pair: the captain's core waiting loop and its read.
+ * @param ctx - the plugin context (injects `tools`).
+ * @param teams - the mounted service the tools call.
+ */
+function registerWaitAndStatusTools(ctx: Context, teams: PatentTeamsService): void {
   ctx.tools.register(defineTool({
     name: 'patent_teams_wait',
     description: 'Wait until the team\'s next change — a task transition, a teammate report, a roster change, or a member starting or stopping work — and return as soon as it happens. Captain only. After every dispatch, call this once instead of polling: it blocks until work moves, so a timeout means nothing moved in that window (dispatch, take over, or ask the user — do not wait again for the same thing). It never wakes a member. With until="members-idle" it instead blocks until every member is between turns, which settles all in-flight member work before the next read. Team state is durable and authoritative: re-read patent_teams_status when the wait returns.',
@@ -543,6 +557,11 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
     description: 'Team snapshot: members with live activity and tasks with status/assignee/dependencies/output. Captains also see every team mailbox; members see only their own inbox. Read it before dispatching and again after patent_teams_wait returns; it is a point-in-time snapshot, so never poll it in a loop. Pass include_summary once at a run boundary to get the reproducible task/run counters.',
     parameters: {
       include_summary: { type: 'boolean', description: 'Also return the run summary (task counters and wall-clock duration); default false keeps the read free of time-dependent fields.' },
+      detail: {
+        type: 'string',
+        enum: ['full', 'compact'],
+        description: 'Payload detail. "full" (default) includes role contracts and 300-character output previews. "compact" keeps every task state-machine field but drops the per-role static contract text and shortens output previews to 120 characters — use it for routine wait→read loops.',
+      },
     },
     output: {
       schema: { type: 'object', additionalProperties: true, properties: {} },
@@ -552,11 +571,17 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
       },
     },
     async execute(args, exec) {
-      const includeSummary = (args as { include_summary?: boolean | undefined }).include_summary === true
-      return jsonObject(await teams.status(callingAgent(exec), exec.signal, { includeSummary }), 'patent_teams_status')
+      const typed = args as { include_summary?: boolean | undefined; detail?: 'full' | 'compact' | undefined }
+      const includeSummary = typed.include_summary === true
+      return jsonObject(await teams.status(callingAgent(exec), exec.signal, {
+        includeSummary,
+        ...typed.detail !== undefined ? { detail: typed.detail } : {},
+      }), 'patent_teams_status')
     },
   }))
+}
 
+function registerReportAndArchiveToolsArchiveTail(ctx: Context, teams: PatentTeamsService): void {
   ctx.tools.register(defineTool({
     name: 'patent_teams_archive',
     description: 'List this workspace\'s archived teams (kept by patent_teams_delete), or show one archived team\'s members and tasks in detail. Read-only.',

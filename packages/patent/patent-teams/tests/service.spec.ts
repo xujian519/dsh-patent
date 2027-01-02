@@ -1119,6 +1119,53 @@ describe('updateTask', () => {
   })
 })
 
+describe('status detail levels', () => {
+  it('keeps every state-machine field in compact and drops static text', async () => {
+    const h = await makeService({ qualityGate: true })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice', { role: 'researcher' })
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice', worker: 'patent-oa-writer', contractFields: ['权利要求对照', '检索结论'] })
+    const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    await h.ctx.patentTeams.updateTask(fakeAgent('member-1', h.workspace), {
+      task_id: 't1',
+      status: 'in_progress',
+      output: 'y'.repeat(400),
+      attempt_id: claimed.attempt_id!,
+    })
+
+    const full = await h.ctx.patentTeams.status(captain)
+    const compact = await h.ctx.patentTeams.status(captain, undefined, { detail: 'compact' })
+
+    // Every state-machine field survives compact unchanged.
+    expect(compact.tasks).toHaveLength(full.tasks.length)
+    for (const [index, compactTask] of compact.tasks.entries()) {
+      const fullTask = full.tasks[index]
+      expect(compactTask).toMatchObject({
+        id: fullTask!.id,
+        status: fullTask!.status,
+        assignee: fullTask!.assignee,
+        dependencies: fullTask!.dependencies,
+        attempt: fullTask!.attempt,
+        attempt_id: fullTask!.attempt_id,
+        reassigning: fullTask!.reassigning,
+        worker: fullTask!.worker,
+      })
+    }
+    // Static per-role text and the field list are compact-only omissions.
+    expect(full.members[0]?.role_contract).toBeDefined()
+    expect(compact.members[0]?.role_contract).toBeUndefined()
+    expect(full.tasks[0]?.contract_fields).toBeDefined()
+    expect(compact.tasks[0]?.contract_fields).toBeUndefined()
+    expect(full.tasks[0]?.output).toHaveLength(300)
+    expect(compact.tasks[0]?.output).toHaveLength(120)
+    // JSON size drops materially.
+    expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(full).length)
+  })
+})
+
 describe('sendMessage', () => {
   it('delivers a member report to the live captain and keeps it unread until status', async () => {
     const h = await makeService()

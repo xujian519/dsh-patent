@@ -14011,6 +14011,14 @@ Team snapshot: members with live activity and tasks with status/assignee/depende
     "include_summary": {
       "type": "boolean",
       "description": "Also return the run summary (task counters and wall-clock duration); default false keeps the read free of time-dependent fields."
+    },
+    "detail": {
+      "type": "string",
+      "description": "Payload detail. \"full\" (default) includes role contracts and 300-character output previews. \"compact\" keeps every task state-machine field but drops the per-role static contract text and shortens output previews to 120 characters — use it for routine wait→read loops.",
+      "enum": [
+        "full",
+        "compact"
+      ]
     }
   }
 }

@@ -544,13 +544,14 @@ export class PatentTeamsService extends Service {
    * @param signal - caller cancellation, checked while building the snapshot.
    * @returns the full team status payload.
    */
-  async status(agent: Agent, signal?: AbortSignal, options?: { includeSummary?: boolean }): Promise<PatentTeamsStatus> {
+  async status(agent: Agent, signal?: AbortSignal, options?: { includeSummary?: boolean; detail?: 'full' | 'compact' }): Promise<PatentTeamsStatus> {
     const payload = await buildTeamStatus({
       ctx: this.ctx,
       stateDir: this.config.stateDir,
       deliveryLeaseMs: this.config.mailboxDeliveryLeaseMs,
       staleTaskWarningMs: this.config.staleTaskWarningMs,
       gateRejectionWarningThreshold: this.config.gateRejectionWarningThreshold,
+      detail: options?.detail ?? 'full',
     }, agent, signal)
     // The summary carries a wall-clock duration, so it is opt-in: the default
     // read stays byte-identical for replays and for repeated captain reads.

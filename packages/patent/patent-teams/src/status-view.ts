@@ -34,6 +34,8 @@ interface StatusViewHost {
   readonly staleTaskWarningMs: number
   /** Rejected quality-gate completions after which an unfinished task is reported. */
   readonly gateRejectionWarningThreshold: number
+  /** Payload detail level; `compact` drops repeated static fields and shortens previews. */
+  readonly detail: 'full' | 'compact'
 }
 
 /**
@@ -143,15 +145,16 @@ export function lifecycleWarningsFor(tasks: readonly TeamTask[], options: Lifecy
  * @param tasks - the team's persisted tasks.
  * @returns the task rows of the status payload.
  */
-function statusTaskEntries(tasks: readonly TeamTask[]): PatentTeamsStatusTask[] {
+function statusTaskEntries(tasks: readonly TeamTask[], detail: 'full' | 'compact'): PatentTeamsStatusTask[] {
   return tasks.map(task => ({
     ...taskBase(task),
     attempt: task.attempt ?? 0,
     attempt_id: task.attemptId ?? '',
     reassigning: task.reassigning === true,
-    ...task.output !== undefined ? { output: task.output.slice(0, 300) } : {},
+    ...task.output !== undefined ? { output: task.output.slice(0, detail === 'compact' ? 120 : 300) } : {},
     ...task.worker !== undefined ? { worker: task.worker } : {},
-    ...task.contractFields !== undefined ? { contract_fields: task.contractFields } : {},
+    // The field list is static per worker contract; compact keeps only the verdict.
+    ...(detail === 'compact' || task.contractFields === undefined) ? {} : { contract_fields: task.contractFields },
     ...task.contractValidation !== undefined
       ? {
         contract_validation: {
@@ -193,7 +196,8 @@ export async function buildTeamStatus(
   const members = fresh.members
     .filter(member => member.status !== 'removed')
     .map((member) => {
-      const summary = member.role === undefined || member.role === ''
+      // The role contract is static per role, so the compact payload omits it.
+      const summary = host.detail === 'compact' || member.role === undefined || member.role === ''
         ? undefined
         : contractSummary(member.role)
       return {
@@ -208,7 +212,7 @@ export async function buildTeamStatus(
         ...summary !== undefined ? { role_contract: summary } : {},
       }
     })
-  const tasks = statusTaskEntries(fresh.tasks)
+  const tasks = statusTaskEntries(fresh.tasks, host.detail)
   const activityByName = new Map(fresh.members.map(member => [member.name, activity.get(member.id) ?? 'unknown']))
   const lifecycleWarnings = lifecycleWarningsFor(fresh.tasks, {
     staleTaskWarningMs: host.staleTaskWarningMs,

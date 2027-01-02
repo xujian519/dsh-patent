@@ -430,6 +430,8 @@ Team snapshot: members with live activity and tasks with status/assignee/depende
 tools.patent_teams_status: (args: {
   /** Also return the run summary (task counters and wall-clock duration); default false keeps the read free of time-dependent fields. */
   include_summary?: boolean;
+  /** Payload detail. "full" (default) includes role contracts and 300-character output previews. "compact" keeps every task state-machine field but drops the per-role static contract text and shortens output previews to 120 characters — use it for routine wait→read loops. */
+  detail?: "full" | "compact";
 }) => Promise<Record<string, JsonValue>>
 ```
 

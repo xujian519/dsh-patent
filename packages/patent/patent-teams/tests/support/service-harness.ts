@@ -52,6 +52,8 @@ export async function makeService(options: {
   maxTaskOutputChars?: number
   approveCreation?: boolean
   approveClosure?: boolean
+  staleTaskWarningMs?: number
+  gateRejectionWarningThreshold?: number
 } = {}): Promise<Harness> {
   const ctx = new Context()
   const stateDir = '.patent-teams'
@@ -90,6 +92,8 @@ export async function makeService(options: {
     ...options.maxTaskOutputChars === undefined ? {} : { maxTaskOutputChars: options.maxTaskOutputChars },
     ...options.approveCreation === undefined ? {} : { approveCreation: options.approveCreation },
     ...options.approveClosure === undefined ? {} : { approveClosure: options.approveClosure },
+    staleTaskWarningMs: options.staleTaskWarningMs ?? 120_000,
+    gateRejectionWarningThreshold: options.gateRejectionWarningThreshold ?? 3,
   })
   return { ctx, workspace, stateDir, agents, sendMessage }
 }

@@ -103,6 +103,10 @@ export interface PatentTeamsConfig {
   approveCreation?: boolean
   /** Ask the approval answerers before archiving a team. */
   approveClosure?: boolean
+  /** Age after which a claimed/in-progress task whose member is not running is reported stale (ms). */
+  staleTaskWarningMs: number
+  /** Rejected quality-gate completions after which an unfinished task is reported. */
+  gateRejectionWarningThreshold: number
 }
 
 /** The caller agent, or a loud failure for non-agent callers. */
@@ -526,6 +530,8 @@ export class PatentTeamsService extends Service {
       ctx: this.ctx,
       stateDir: this.config.stateDir,
       deliveryLeaseMs: this.config.mailboxDeliveryLeaseMs,
+      staleTaskWarningMs: this.config.staleTaskWarningMs,
+      gateRejectionWarningThreshold: this.config.gateRejectionWarningThreshold,
     }, agent, signal)
   }
 

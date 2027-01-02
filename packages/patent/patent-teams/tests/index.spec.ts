@@ -30,6 +30,8 @@ describe('Config schema', () => {
       maxTaskOutputChars: 100_000,
       approveCreation: false,
       approveClosure: false,
+      staleTaskWarningMs: 120_000,
+      gateRejectionWarningThreshold: 3,
     })
   })
 
@@ -46,6 +48,8 @@ describe('Config schema', () => {
       maxTaskOutputChars: 2_000,
       approveCreation: true,
       approveClosure: true,
+      staleTaskWarningMs: 5_000,
+      gateRejectionWarningThreshold: 2,
     })).toEqual({
       stateDir: 'state',
       memberProvider: 'fork',
@@ -59,11 +63,15 @@ describe('Config schema', () => {
       maxTaskOutputChars: 2_000,
       approveCreation: true,
       approveClosure: true,
+      staleTaskWarningMs: 5_000,
+      gateRejectionWarningThreshold: 2,
     })
     expect(() => Config({ maxMembers: 0 })).toThrow()
     expect(() => Config({ memberMaxDepth: -1 })).toThrow()
     expect(() => Config({ mailboxDeliveryLeaseMs: 0 })).toThrow()
     expect(() => Config({ maxTaskOutputChars: 0 })).toThrow()
+    expect(() => Config({ staleTaskWarningMs: 0 })).toThrow()
+    expect(() => Config({ gateRejectionWarningThreshold: 0 })).toThrow()
   })
 })
 

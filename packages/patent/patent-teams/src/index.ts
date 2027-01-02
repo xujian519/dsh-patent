@@ -105,6 +105,16 @@ export interface Config {
    * leads a case but does not close it alone (default `false`).
    */
   approveClosure: boolean
+  /**
+   * Age after which `patent_teams_status` reports a claimed/in-progress task
+   * whose member is not running as stale (default 120000).
+   */
+  staleTaskWarningMs: number
+  /**
+   * Rejected quality-gate completions after which `patent_teams_status`
+   * reports an unfinished task as circling (default 3).
+   */
+  gateRejectionWarningThreshold: number
 }
 
 export const Config: z<Partial<Config>, Config> = z.object({
@@ -120,6 +130,8 @@ export const Config: z<Partial<Config>, Config> = z.object({
   maxTaskOutputChars: z.natural().min(1).default(100_000),
   approveCreation: z.boolean().default(false),
   approveClosure: z.boolean().default(false),
+  staleTaskWarningMs: z.natural().min(1).default(120_000),
+  gateRejectionWarningThreshold: z.natural().min(1).default(3),
 })
 
 /** The model-facing usage policy: when and how to drive PatentTeams. */
@@ -149,6 +161,8 @@ export function apply(ctx: Context, config: Config): void {
     maxTaskOutputChars: config.maxTaskOutputChars,
     approveCreation: config.approveCreation,
     approveClosure: config.approveClosure,
+    staleTaskWarningMs: config.staleTaskWarningMs,
+    gateRejectionWarningThreshold: config.gateRejectionWarningThreshold,
   }
 
   // Provider registration is a sibling plugin's effect (`subagent-spawn` /

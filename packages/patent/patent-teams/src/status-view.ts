@@ -19,7 +19,7 @@ import { CAPTAIN_KEY, unsatisfiedDependencies } from './state.ts'
 import { taskBase } from './task-view.ts'
 import { freshParticipant, participantTeam } from './team-access.ts'
 import { teamLockKey, withTeamLock } from './team-lock.ts'
-import type { PatentTeamsMemberInbox, PatentTeamsStatus } from './service.ts'
+import type { PatentTeamsMemberInbox, PatentTeamsStatus, PatentTeamsStatusTask } from './service.ts'
 import type { TeamTask } from './types.ts'
 
 /** Dependencies the status projection reads from the owning service. */
@@ -30,6 +30,10 @@ interface StatusViewHost {
   readonly stateDir: string
   /** Live-delivery lease before a claimed mailbox message is retried. */
   readonly deliveryLeaseMs: number
+  /** Age after which a claimed/in-progress task whose member is not running is reported stale. */
+  readonly staleTaskWarningMs: number
+  /** Rejected quality-gate completions after which an unfinished task is reported. */
+  readonly gateRejectionWarningThreshold: number
 }
 
 /**
@@ -44,24 +48,126 @@ function contractSummary(role: string): { stance: string; deliverables: string }
   return { stance: contract.stance, deliverables: workerDeliverables(role) }
 }
 
+/** Inputs the lifecycle warning projection reads beside the task list. */
+export interface LifecycleWarningOptions {
+  /** Age after which a claimed/in-progress task whose member is not running is reported stale. */
+  readonly staleTaskWarningMs: number
+  /** Rejected quality-gate completions after which an unfinished task is reported. */
+  readonly gateRejectionWarningThreshold: number
+  /** The projection's clock, injected so tests can pin the stale deadline. */
+  readonly now: number
+  /** Member name → live activity ('running' | 'idle' | 'ready'); a missing member is not running. */
+  readonly activityByName: ReadonlyMap<string, string>
+}
+
 /**
- * Tasks whose lifecycle state hides that they can move: a captain-owned claim
- * with complete dependencies blocks its dependents, and a ready pending task is
- * waiting for a scheduler dispatch that may never come if the captain moved on.
+ * Collect the tasks transitively blocked by a terminal (failed/cancelled)
+ * task: anything whose dependencies cannot complete because an ancestor died.
  * @param tasks - the team's current tasks.
- * @returns one human-readable warning per stuck task.
+ * @returns the blocked task ids, excluding the terminal tasks themselves.
  */
-function lifecycleWarningsFor(tasks: readonly TeamTask[]): string[] {
+function blockedDescendants(tasks: readonly TeamTask[]): Set<string> {
+  const dead = new Set(tasks.filter(task => task.status === 'failed' || task.status === 'cancelled').map(task => task.id))
+  if (dead.size === 0) return new Set()
+  const blocked = new Set<string>()
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const task of tasks) {
+      if (dead.has(task.id) || blocked.has(task.id)) continue
+      if (task.dependencies.some(dependency => dead.has(dependency) || blocked.has(dependency))) {
+        blocked.add(task.id)
+        grew = true
+      }
+    }
+  }
+  return blocked
+}
+
+/**
+ * Tasks whose lifecycle state hides that they can move, plus tasks whose
+ * silence hides that they cannot move: a captain-owned claim with complete
+ * dependencies blocks its dependents; a ready pending task waits for a
+ * scheduler dispatch that may never come; a failed/cancelled task silently
+ * pins its whole downstream; a reassigning handoff may be stuck; an
+ * assigned task whose member is not running and whose age exceeds the grace
+ * is stale; and repeated quality-gate bounces mean the member is going in
+ * circles. Pure projection: nothing here mutates state or wakes anyone.
+ * @param tasks - the team's current tasks.
+ * @param options - grace, threshold, clock, and live member activity.
+ * @returns one human-readable warning per notable task.
+ */
+export function lifecycleWarningsFor(tasks: readonly TeamTask[], options: LifecycleWarningOptions): string[] {
   const warnings: string[] = []
+  const blocked = blockedDescendants(tasks)
   for (const task of tasks) {
-    if (task.reassigning === true || unsatisfiedDependencies([...tasks], task.dependencies).length > 0) continue
-    if (task.status === 'claimed' && task.assignee === 'captain') {
+    if (task.status === 'failed' || task.status === 'cancelled') {
+      warnings.push(`${task.id} (${task.subject}) is ${task.status}; its downstream work cannot proceed. Reassign it (patent_teams_reassign_task) to retry or cancel its dependents.`)
+      continue
+    }
+    if (blocked.has(task.id)) {
+      warnings.push(`${task.id} (${task.subject}) is blocked by a failed or cancelled dependency. Retry or cancel the upstream task first.`)
+      continue
+    }
+    if (task.reassigning === true) {
+      warnings.push(`${task.id} (${task.subject}) has an unfinished reassignment. Retry patent_teams_reassign_task to complete the handoff.`)
+      continue
+    }
+    const depsReady = unsatisfiedDependencies([...tasks], task.dependencies).length === 0
+    if (task.status === 'claimed' && task.assignee === 'captain' && depsReady) {
       warnings.push(`${task.id} (${task.subject}) is claimed by captain with its dependencies complete; complete it or reassign it.`)
-    } else if (task.status === 'pending') {
+      continue
+    }
+    if (task.status === 'pending' && depsReady) {
       warnings.push(`${task.id} (${task.subject}) is ready but still pending.`)
+      continue
+    }
+    if (task.status === 'claimed' || task.status === 'in_progress') {
+      const activity = task.assignee === undefined ? undefined : options.activityByName.get(task.assignee)
+      if (activity !== 'running' && options.now - task.updatedAt > options.staleTaskWarningMs) {
+        warnings.push(`${task.id} (${task.subject}) is ${task.status} but its member has not been running for a while; re-read status, wait for the scheduler, or reassign it.`)
+      }
+      const rejections = task.gateRejections ?? 0
+      if (rejections >= options.gateRejectionWarningThreshold) {
+        const feedback = task.gateFeedback === undefined ? '' : ` Last gate feedback: ${task.gateFeedback.failures.join('、') || task.gateFeedback.feedback}.`
+        warnings.push(`${task.id} (${task.subject}) has been rejected by the quality gate ${rejections} times.${feedback}`)
+      }
     }
   }
   return warnings
+}
+
+/**
+ * Shape persisted tasks for the status payload: the base view plus attempt
+ * bookkeeping and the optional contract, gate, and truncated-output projections.
+ * @param tasks - the team's persisted tasks.
+ * @returns the task rows of the status payload.
+ */
+function statusTaskEntries(tasks: readonly TeamTask[]): PatentTeamsStatusTask[] {
+  return tasks.map(task => ({
+    ...taskBase(task),
+    attempt: task.attempt ?? 0,
+    attempt_id: task.attemptId ?? '',
+    reassigning: task.reassigning === true,
+    ...task.output !== undefined ? { output: task.output.slice(0, 300) } : {},
+    ...task.worker !== undefined ? { worker: task.worker } : {},
+    ...task.contractFields !== undefined ? { contract_fields: task.contractFields } : {},
+    ...task.contractValidation !== undefined
+      ? {
+        contract_validation: {
+          valid: task.contractValidation.valid,
+          missing_hard_fields: task.contractValidation.missingHardFields,
+          degraded: task.contractValidation.degraded,
+        },
+      }
+      : {},
+    ...task.gateFeedback !== undefined
+      ? { gate_feedback: task.gateFeedback }
+      : {},
+    ...task.gateRejections !== undefined
+      ? { gate_rejections: task.gateRejections }
+      : {},
+  }))
 }
 
 /**
@@ -102,31 +208,14 @@ export async function buildTeamStatus(
         ...summary !== undefined ? { role_contract: summary } : {},
       }
     })
-  const tasks = fresh.tasks.map(task => ({
-    ...taskBase(task),
-    attempt: task.attempt ?? 0,
-    attempt_id: task.attemptId ?? '',
-    reassigning: task.reassigning === true,
-    ...task.output !== undefined ? { output: task.output.slice(0, 300) } : {},
-    ...task.worker !== undefined ? { worker: task.worker } : {},
-    ...task.contractFields !== undefined ? { contract_fields: task.contractFields } : {},
-    ...task.contractValidation !== undefined
-      ? {
-        contract_validation: {
-          valid: task.contractValidation.valid,
-          missing_hard_fields: task.contractValidation.missingHardFields,
-          degraded: task.contractValidation.degraded,
-        },
-      }
-      : {},
-    ...task.gateFeedback !== undefined
-      ? { gate_feedback: task.gateFeedback }
-      : {},
-    ...task.gateRejections !== undefined
-      ? { gate_rejections: task.gateRejections }
-      : {},
-  }))
-  const lifecycleWarnings = lifecycleWarningsFor(fresh.tasks)
+  const tasks = statusTaskEntries(fresh.tasks)
+  const activityByName = new Map(fresh.members.map(member => [member.name, activity.get(member.id) ?? 'unknown']))
+  const lifecycleWarnings = lifecycleWarningsFor(fresh.tasks, {
+    staleTaskWarningMs: host.staleTaskWarningMs,
+    gateRejectionWarningThreshold: host.gateRejectionWarningThreshold,
+    now: Date.now(),
+    activityByName,
+  })
   const mailboxWarnings: string[] = []
   let mailboxWarningCount = 0
   const reportMalformed = (agentKey: string) => (lineNumber: number): void => {

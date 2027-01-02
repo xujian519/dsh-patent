@@ -648,12 +648,21 @@ describe('createTask', () => {
     const member = fakeAgent('member-1', h.workspace, { status: 'idle' })
     h.agents.set('member-1', member)
     // The turn-start edge marks the member working; the turn-end edge starts
-    // the settlement window the wait must ride out.
+    // the settlement window the wait must ride out. Each edge must land before
+    // the next is emitted: the scans race through the team lock, and a
+    // trailing stale write would clear the settlement window again. The idle
+    // write happens inside the lock after settling is armed, so the persisted
+    // statuses prove the window is open before the wait under test starts.
     h.ctx.emit('agent/status', { agent: member, status: 'running' })
+    await vi.waitFor(() =>
+      expect(readTeam(join(h.workspace, h.stateDir), 'alpha')).resolves.toMatchObject({
+        members: [expect.objectContaining({ id: 'member-1', status: 'working' })],
+      }))
     h.ctx.emit('agent/status', { agent: member, status: 'idle' })
-    // The status handler persists asynchronously; give it time to converge on
-    // the idle write before the wait under test starts.
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await vi.waitFor(() =>
+      expect(readTeam(join(h.workspace, h.stateDir), 'alpha')).resolves.toMatchObject({
+        members: [expect.objectContaining({ id: 'member-1', status: 'idle' })],
+      }))
     const pending = h.ctx.patentTeams.wait(captain, 60_000, new AbortController().signal, { until: 'members-idle' })
     await new Promise(resolve => setTimeout(resolve, 50))
     let settled = false

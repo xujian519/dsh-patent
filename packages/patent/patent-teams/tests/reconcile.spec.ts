@@ -5,7 +5,7 @@
 import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -258,6 +258,24 @@ describe('mount reconcile', () => {
       expect(h.sendMessage).toHaveBeenCalledTimes(0)
     } finally {
       await rm(absoluteRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('warns when the mount sweep cannot list the state root', async () => {
+    // A file where the state root directory belongs fails the sweep's list
+    // itself (ENOTDIR), before any team is reconciled: the sweep logs and
+    // gives up instead of failing the mount.
+    const parent = await mkdtemp(join(tmpdir(), 'patent-teams-reconcile-'))
+    const blocker = join(parent, 'state-root-is-a-file')
+    await writeFile(blocker, '')
+    try {
+      const h = await makeService({ stateDir: blocker, autoReconcileOnMount: true })
+      const warn = vi.spyOn(h.ctx.logger, 'warn')
+      h.ctx.patentTeams.runMountReconcile()
+      await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('mount reconcile sweep failed')) })
+      expect(h.sendMessage).toHaveBeenCalledTimes(0)
+    } finally {
+      await rm(parent, { recursive: true, force: true })
     }
   })
 

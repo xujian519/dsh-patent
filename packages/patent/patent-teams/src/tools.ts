@@ -163,13 +163,15 @@ function renderArchive(archive: PatentTeamsArchive): string {
       return [
         `Archived teams (${archive.teams.length}):`,
         ...archive.teams.map(team =>
-          `  - ${team.team_id} "${team.team_name}" (${team.completed_tasks}/${team.tasks} tasks completed, ${team.members} members)`),
+          `  - ${team.team_id} "${team.team_name}" (${team.completed_tasks}/${team.tasks} tasks completed, ${team.members} members, ${Math.round(team.summary.completion_ratio_excluding_cancelled * 100)}% excl. cancelled, wall ${Math.round(team.summary.wall_duration_ms / 1000)}s)`),
       ].join('\n')
     }
     case 'detail': {
       const team = archive.team
+      const s = team.summary
       return [
         `Archived team "${team.team_name}" (id ${team.team_id})`,
+        `Run summary: ${s.completed_tasks}/${s.total_tasks} completed (${Math.round(s.completion_ratio * 100)}%; ${Math.round(s.completion_ratio_excluding_cancelled * 100)}% excl. cancelled), ${s.open_tasks} open, ${s.failed_tasks} failed, ${s.cancelled_tasks} cancelled, attempts ${s.total_attempts}, gate rejections ${s.total_gate_rejections}, wall ${Math.round(s.wall_duration_ms / 1000)}s (includes approval waits)`,
         `Members (${team.members.length}):`,
         ...team.members.map(member => `  - ${member.name}${member.role === '' ? '' : ` [${member.role}]`}`),
         `Tasks (${team.tasks.length}):`,
@@ -538,8 +540,10 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
 
   ctx.tools.register(defineTool({
     name: 'patent_teams_status',
-    description: 'Team snapshot: members with live activity and tasks with status/assignee/dependencies/output. Captains also see every team mailbox; members see only their own inbox. Read it before dispatching and again after patent_teams_wait returns; it is a point-in-time snapshot, so never poll it in a loop.',
-    parameters: {},
+    description: 'Team snapshot: members with live activity and tasks with status/assignee/dependencies/output. Captains also see every team mailbox; members see only their own inbox. Read it before dispatching and again after patent_teams_wait returns; it is a point-in-time snapshot, so never poll it in a loop. Pass include_summary once at a run boundary to get the reproducible task/run counters.',
+    parameters: {
+      include_summary: { type: 'boolean', description: 'Also return the run summary (task counters and wall-clock duration); default false keeps the read free of time-dependent fields.' },
+    },
     output: {
       schema: { type: 'object', additionalProperties: true, properties: {} },
       render: (_args, value) => {
@@ -547,8 +551,9 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
         return [{ type: 'text', text: renderStatus(value) }]
       },
     },
-    async execute(_args, exec) {
-      return jsonObject(await teams.status(callingAgent(exec), exec.signal), 'patent_teams_status')
+    async execute(args, exec) {
+      const includeSummary = (args as { include_summary?: boolean | undefined }).include_summary === true
+      return jsonObject(await teams.status(callingAgent(exec), exec.signal, { includeSummary }), 'patent_teams_status')
     },
   }))
 

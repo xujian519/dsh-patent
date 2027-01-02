@@ -425,9 +425,12 @@ tools.patent_teams_send_message: (args: {
 
 Available `run_code` tool `patent_teams_status`:
 
-Team snapshot: members with live activity and tasks with status/assignee/dependencies/output. Captains also see every team mailbox; members see only their own inbox. Read it before dispatching and again after patent_teams_wait returns; it is a point-in-time snapshot, so never poll it in a loop.
+Team snapshot: members with live activity and tasks with status/assignee/dependencies/output. Captains also see every team mailbox; members see only their own inbox. Read it before dispatching and again after patent_teams_wait returns; it is a point-in-time snapshot, so never poll it in a loop. Pass include_summary once at a run boundary to get the reproducible task/run counters.
 ```ts
-tools.patent_teams_status: (args: Record<string, JsonValue>) => Promise<Record<string, JsonValue>>
+tools.patent_teams_status: (args: {
+  /** Also return the run summary (task counters and wall-clock duration); default false keeps the read free of time-dependent fields. */
+  include_summary?: boolean;
+}) => Promise<Record<string, JsonValue>>
 ```
 
 Available `run_code` tool `patent_teams_update_task`:

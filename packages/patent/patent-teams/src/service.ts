@@ -37,6 +37,7 @@ import {
 } from './member-runtime.ts'
 import { deliverToMember, interruptMember, waitForMemberIdle } from './members.ts'
 import { reconcileOnMount, reconcileTeam, type ReconcileResult } from './reconcile.ts'
+import { summarizeTeam, type TeamRunSummary } from './run-summary.ts'
 import { installTeamScheduler, type TeamScheduler } from './scheduler.ts'
 import { buildTeamStatus } from './status-view.ts'
 import {
@@ -112,6 +113,15 @@ export interface PatentTeamsConfig {
   autoReconcileOnMount: boolean
   /** Start a registered member only when the scheduler first has work for it. */
   lazyMemberStart: boolean
+  /** Per-role default LLM routes applied when the member call does not name its own route. */
+  roleModelRoutes: Record<string, RoleModelRoute>
+}
+
+/** One role's default member route; `model` may stand alone (the captain's provider is kept), `provider` may not. */
+export interface RoleModelRoute {
+  readonly provider?: string
+  readonly model?: string
+  readonly reasoningEffort?: string
 }
 
 /** The caller agent, or a loud failure for non-agent callers. */
@@ -193,6 +203,7 @@ export class PatentTeamsService extends Service {
       ctx,
       stateDir: config.stateDir,
       ...config.memberModel === undefined ? {} : { memberModel: config.memberModel },
+      roleModelRoutes: config.roleModelRoutes,
       maxMembers: config.maxMembers,
       scheduler: this.scheduler,
       activity: this.activity,
@@ -533,14 +544,22 @@ export class PatentTeamsService extends Service {
    * @param signal - caller cancellation, checked while building the snapshot.
    * @returns the full team status payload.
    */
-  async status(agent: Agent, signal?: AbortSignal): Promise<PatentTeamsStatus> {
-    return buildTeamStatus({
+  async status(agent: Agent, signal?: AbortSignal, options?: { includeSummary?: boolean }): Promise<PatentTeamsStatus> {
+    const payload = await buildTeamStatus({
       ctx: this.ctx,
       stateDir: this.config.stateDir,
       deliveryLeaseMs: this.config.mailboxDeliveryLeaseMs,
       staleTaskWarningMs: this.config.staleTaskWarningMs,
       gateRejectionWarningThreshold: this.config.gateRejectionWarningThreshold,
     }, agent, signal)
+    // The summary carries a wall-clock duration, so it is opt-in: the default
+    // read stays byte-identical for replays and for repeated captain reads.
+    if (options?.includeSummary !== true) return payload
+    const team = await readTeam(stateRootFor(agent, this.config.stateDir), payload.team_id)
+    return {
+      ...payload,
+      ...team === undefined ? {} : { summary: summarizeTeam(team) },
+    }
   }
 
   /**
@@ -715,6 +734,7 @@ export class PatentTeamsService extends Service {
             ...taskBase(task),
             ...task.output !== undefined ? { output: task.output } : {},
           })),
+          summary: summarizeTeam(team),
         },
       }
     }
@@ -729,6 +749,7 @@ export class PatentTeamsService extends Service {
         members: team.members.length,
         tasks: team.tasks.length,
         completed_tasks: team.tasks.filter(task => task.status === 'completed').length,
+        summary: summarizeTeam(team),
       })
     }
     return { mode: 'list', teams }
@@ -816,6 +837,8 @@ export interface PatentTeamsStatus {
   mailbox_warning_count: number
   /** Tasks that are ready to move but whose lifecycle state hides that (captain-owned claims, pending ready work). */
   lifecycle_warnings: string[]
+  /** Run summary when the caller passed `include_summary`; carries a wall-clock duration, so it is opt-in. */
+  summary?: TeamRunSummary
 }
 
 /** One archived-team summary row. */
@@ -826,6 +849,8 @@ export interface PatentTeamsArchiveSummary {
   members: number
   tasks: number
   completed_tasks: number
+  /** Reproducible run counters projected from the archived record. */
+  summary: TeamRunSummary
 }
 
 /** One archived team's detail record (members and tasks as archived). */
@@ -836,6 +861,8 @@ export interface PatentTeamsArchiveDetail {
   description?: string
   members: { name: string; role: string }[]
   tasks: { id: string; subject: string; status: string; assignee: string; dependencies: string[]; output?: string }[]
+  /** Reproducible run counters projected from the archived record. */
+  summary: TeamRunSummary
 }
 
 /** The payload returned by {@link PatentTeamsService.archive}: the listing or one team's detail. */

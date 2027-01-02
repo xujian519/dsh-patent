@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { roleContract } from '@deepseek-ai/dsh-patent-workflow'
 // Declaration merge only: makes ctx.llm, ctx.subagents and ctx.systemPrompt visible.
 import type {} from '@deepseek-ai/dsh-llm'
 import {
@@ -26,7 +27,7 @@ import {
 } from '@deepseek-ai/dsh-patent-case-policy'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import { PatentTeamsService, type PatentTeamsConfig } from './service.ts'
+import { PatentTeamsService, type PatentTeamsConfig, type RoleModelRoute } from './service.ts'
 import { installRetiredMemberGuard } from './members.ts'
 import { DEFAULT_MAILBOX_DELIVERY_LEASE_MS } from './mailbox.ts'
 import { PATENT_TEAMS_TOOL_NAMES, registerPatentTeamsTools } from './tools.ts'
@@ -51,6 +52,28 @@ export const name = 'patent-teams'
 // can be created, tasked, and reported on before any member spawns, and
 // member activity falls back to "unknown" without the agent registry.
 export const inject = ['tools', 'systemPrompt', 'subagents']
+
+/**
+ * Validate the per-role routes at load: keys must name registered roles, each
+ * route must set at least one field, and a provider must come with its model
+ * (`model` alone keeps the captain's provider).
+ * @param routes - the configured routes.
+ * @returns the routes unchanged, so the helper can inline into the projection.
+ */
+function validateRoleModelRoutes(routes: Record<string, RoleModelRoute>): Record<string, RoleModelRoute> {
+  for (const [role, route] of Object.entries(routes)) {
+    if (roleContract(role) === undefined) {
+      throw new Error(`unknown role in roleModelRoutes: ${role}`)
+    }
+    if (route.provider === undefined && route.model === undefined && route.reasoningEffort === undefined) {
+      throw new Error(`role route for "${role}" must set at least one of provider, model, or reasoningEffort`)
+    }
+    if (route.provider !== undefined && route.model === undefined) {
+      throw new Error(`role route provider for "${role}" requires its model`)
+    }
+  }
+  return routes
+}
 
 /**
  * Plugin configuration, as the schema resolves it: every default below is
@@ -128,6 +151,13 @@ export interface Config {
    * (default `true`; `false` restores spawn-on-add).
    */
   lazyMemberStart: boolean
+  /**
+   * Per-role default member routes, applied when the `patent_teams_add_member`
+   * call names no route of its own. Keys must be registered role ids; `model`
+   * may stand alone (the captain's provider is kept) while `provider` requires
+   * its `model` (default `{}`, so every member keeps inheriting the captain).
+   */
+  roleModelRoutes: Record<string, RoleModelRoute>
 }
 
 export const Config: z<Partial<Config>, Config> = z.object({
@@ -147,6 +177,11 @@ export const Config: z<Partial<Config>, Config> = z.object({
   gateRejectionWarningThreshold: z.natural().min(1).default(3),
   autoReconcileOnMount: z.boolean().default(true),
   lazyMemberStart: z.boolean().default(true),
+  roleModelRoutes: z.dict(z.object({
+    provider: z.string().min(1).required(false),
+    model: z.string().min(1).required(false),
+    reasoningEffort: z.string().min(1).required(false),
+  })).default({}),
 })
 
 /** The model-facing usage policy: when and how to drive PatentTeams. */
@@ -165,6 +200,7 @@ Tools: ${toolNames}`
 
 export function apply(ctx: Context, config: Config): void {
   const resolved: PatentTeamsConfig = {
+    ...validateRoleModelRoutes(config.roleModelRoutes),
     stateDir: config.stateDir === '' ? join(resolveDshHome(), 'patent-teams') : config.stateDir,
     memberProvider: config.memberProvider,
     ...config.memberModel === undefined ? {} : { memberModel: config.memberModel },
@@ -180,6 +216,7 @@ export function apply(ctx: Context, config: Config): void {
     gateRejectionWarningThreshold: config.gateRejectionWarningThreshold,
     autoReconcileOnMount: config.autoReconcileOnMount,
     lazyMemberStart: config.lazyMemberStart,
+    roleModelRoutes: config.roleModelRoutes,
   }
 
   // Provider registration is a sibling plugin's effect (`subagent-spawn` /

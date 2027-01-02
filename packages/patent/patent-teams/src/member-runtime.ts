@@ -20,6 +20,7 @@ import {
   waitForMemberIdle,
 } from './members.ts'
 import { kickAfterPersist, type TeamScheduler } from './scheduler.ts'
+import type { RoleModelRoute } from './service.ts'
 import { CAPTAIN_KEY, invalidateTaskAttempt, recordRetiredMemberIds, writeTeam } from './state.ts'
 import { captainTeam, freshCaptainTeam, requireAddableMember, requireMember } from './team-access.ts'
 import type { TeamActivity } from './team-activity.ts'
@@ -39,6 +40,8 @@ export interface MemberOpsHost {
   readonly stateDir: string
   /** Optional member model override, re-resolved at the lazy first spawn. */
   readonly memberModel?: string
+  /** Per-role default routes consulted when the member call names no route of its own. */
+  readonly roleModelRoutes: Record<string, RoleModelRoute>
   /** Team size cap (members). */
   readonly maxMembers: number
   /** Scheduler that dispatches work the roster change leaves ready. */
@@ -140,11 +143,18 @@ export async function addMember(
     maxMembers: host.maxMembers,
     ...args.role === undefined ? {} : { role: args.role },
   }
+  // Route priority: the member call's explicit route wins, then the role's
+  // configured default, then the deployment-wide member model, then the
+  // captain's current route (resolved inside resolveMemberLlmSelection).
+  const roleRoute = args.role === undefined ? undefined : host.roleModelRoutes[args.role]
+  const routeProvider = args.provider ?? roleRoute?.provider
+  const routeModel = args.model ?? roleRoute?.model
+  const routeEffort = args.reasoning_effort ?? roleRoute?.reasoningEffort
   const selection = await resolveMemberLlmSelection(host.ctx, agent, {
-    ...args.provider === undefined ? {} : { provider: args.provider },
-    ...args.model === undefined ? {} : { model: args.model },
+    ...routeProvider !== undefined ? { provider: routeProvider } : {},
+    ...routeModel !== undefined ? { model: routeModel } : {},
     ...host.memberModel === undefined ? {} : { defaultModel: host.memberModel },
-    ...args.reasoning_effort === undefined ? {} : { reasoningEffort: args.reasoning_effort },
+    ...routeEffort !== undefined ? { reasoningEffort: routeEffort } : {},
   }, signal)
   const member: TeamMember = {
     id: '',

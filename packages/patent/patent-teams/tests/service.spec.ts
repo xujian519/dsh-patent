@@ -87,6 +87,7 @@ async function makeService(options: {
   gateRejectionWarningThreshold?: number
   autoReconcileOnMount?: boolean
   lazyMemberStart?: boolean
+  roleModelRoutes?: Record<string, { provider?: string; model?: string; reasoningEffort?: string }>
 } = {}): Promise<Harness> {
   const ctx = new Context()
   const stateDir = '.patent-teams'
@@ -134,6 +135,7 @@ async function makeService(options: {
     gateRejectionWarningThreshold: options.gateRejectionWarningThreshold ?? 3,
     autoReconcileOnMount: options.autoReconcileOnMount ?? false,
     lazyMemberStart: options.lazyMemberStart ?? true,
+    roleModelRoutes: options.roleModelRoutes ?? {},
   })
   return {
     ctx,
@@ -154,7 +156,7 @@ async function createTeam(h: Harness, captain: Agent, name = 'Alpha', descriptio
   return h.ctx.patentTeams.create(captain, name, description)
 }
 
-async function addMember(h: Harness, captain: Agent, name = 'alice', extra: { role?: string; provider?: string; model?: string } = {}) {
+async function addMember(h: Harness, captain: Agent, name = 'alice', extra: { role?: string; provider?: string; model?: string; reasoning_effort?: string } = {}) {
   return h.ctx.patentTeams.addMember(captain, { name, ...extra }, new AbortController().signal)
 }
 
@@ -368,6 +370,41 @@ describe('addMember', () => {
     expect(team?.members[0]?.id).toBe('')
     // The claimed task rolled back to the pool for the next dispatch.
     expect(team?.tasks[0]).toMatchObject({ status: 'pending' })
+  })
+
+  it('applies the role default route under the explicit > route > default priority', async () => {
+    interface RouteOptions {
+      roleModelRoutes?: Record<string, { provider?: string; model?: string; reasoningEffort?: string }>
+      provider?: string
+      model?: string
+      effort?: string
+    }
+    const resolved = async (options?: RouteOptions) => {
+      const fresh = await makeService(options)
+      const captain = fakeAgent('captain-1', fresh.workspace)
+      await createTeam(fresh, captain)
+      const member = await addMember(fresh, captain, 'alice', {
+        role: 'researcher',
+        ...options?.provider !== undefined ? { provider: options.provider } : {},
+        ...options?.model !== undefined ? { model: options.model } : {},
+        ...options?.effort !== undefined ? { reasoning_effort: options.effort } : {},
+      })
+      return member
+    }
+    // A model-only role route keeps the captain's provider.
+    expect(await resolved({ roleModelRoutes: { researcher: { model: 'route-model' } } })).toMatchObject({ provider: 'spawn', model: 'route-model' })
+    // A paired provider+model route overrides both.
+    expect(await resolved({ roleModelRoutes: { researcher: { provider: 'p2', model: 'route-model' } } })).toMatchObject({ provider: 'p2', model: 'route-model' })
+    // Explicit member args beat the route.
+    expect(await resolved({ roleModelRoutes: { researcher: { model: 'route-model' } }, model: 'explicit-model' })).toMatchObject({ model: 'explicit-model' })
+    // A route effort applies when the member names none; a cross-route member
+    // does not inherit the captain's effort.
+    const routed = await resolved({ roleModelRoutes: { researcher: { model: 'route-model', reasoningEffort: 'high' } } })
+    expect(routed.reasoning_effort).toBe('high')
+    const unrouted = await resolved({ roleModelRoutes: { researcher: { model: 'route-model' } } })
+    expect(unrouted.reasoning_effort).toBeUndefined()
+    // The member's explicit effort beats the route's.
+    expect(await resolved({ roleModelRoutes: { researcher: { model: 'route-model', reasoningEffort: 'high' } }, effort: 'minimal' })).toMatchObject({ reasoning_effort: 'minimal' })
   })
 
   it('still schedules a member that first reported status during its own spawn', async () => {
@@ -1497,7 +1534,7 @@ describe('archive', () => {
     if (listing.mode !== 'list') throw new Error('expected an archive listing')
     const row = listing.teams[0]
     if (row === undefined) throw new Error('expected one archived team row')
-    const { created_at: listedAt, ...summary } = row
+    const { created_at: listedAt, summary: runSummary, ...summary } = row
     expect(typeof listedAt).toBe('number')
     expect(summary).toEqual({
       team_id: 'alpha',
@@ -1506,11 +1543,19 @@ describe('archive', () => {
       tasks: 1,
       completed_tasks: 0,
     })
+    expect(runSummary).toMatchObject({
+      total_tasks: 1,
+      completed_tasks: 0,
+      open_tasks: 1,
+      total_attempts: 1,
+      total_gate_rejections: 0,
+    })
 
     const detail = await h.ctx.patentTeams.archive(captain, 'alpha')
     if (detail.mode !== 'detail') throw new Error('expected an archive detail record')
-    const { created_at: detailAt, ...record } = detail.team
+    const { created_at: detailAt, summary: detailSummary, ...record } = detail.team
     expect(typeof detailAt).toBe('number')
+    expect(detailSummary).toMatchObject({ total_tasks: 1, open_tasks: 1 })
     expect(record).toEqual({
       team_id: 'alpha',
       team_name: 'Alpha',

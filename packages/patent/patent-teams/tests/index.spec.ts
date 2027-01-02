@@ -36,6 +36,7 @@ describe('Config schema', () => {
       gateRejectionWarningThreshold: 3,
       autoReconcileOnMount: true,
       lazyMemberStart: true,
+      roleModelRoutes: {},
     })
   })
 
@@ -56,6 +57,9 @@ describe('Config schema', () => {
       gateRejectionWarningThreshold: 2,
       autoReconcileOnMount: false,
       lazyMemberStart: false,
+      roleModelRoutes: {
+        researcher: { model: 'model-x', reasoningEffort: 'high' },
+      },
     })).toEqual({
       stateDir: 'state',
       memberProvider: 'fork',
@@ -73,6 +77,9 @@ describe('Config schema', () => {
       gateRejectionWarningThreshold: 2,
       autoReconcileOnMount: false,
       lazyMemberStart: false,
+      roleModelRoutes: {
+        researcher: { model: 'model-x', reasoningEffort: 'high' },
+      },
     })
     expect(() => Config({ maxMembers: 0 })).toThrow()
     expect(() => Config({ memberMaxDepth: -1 })).toThrow()
@@ -176,6 +183,15 @@ describe('apply', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('rejects role routes with unknown roles, empty routes, or a provider without a model', () => {
+    expect(() => harness({ roleModelRoutes: { ghost: { model: 'm' } } }))
+      .toThrow('unknown role in roleModelRoutes: ghost')
+    expect(() => harness({ roleModelRoutes: { researcher: {} } }))
+      .toThrow('must set at least one of provider, model, or reasoningEffort')
+    expect(() => harness({ roleModelRoutes: { researcher: { provider: 'p2' } } }))
+      .toThrow('provider for "researcher" requires its model')
   })
 
   it('uses the default prompt-section order when not configured', () => {

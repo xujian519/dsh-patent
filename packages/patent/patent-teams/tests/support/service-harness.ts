@@ -81,6 +81,7 @@ export async function makeService(options: {
   gateRejectionWarningThreshold?: number
   autoReconcileOnMount?: boolean
   lazyMemberStart?: boolean
+  roleModelRoutes?: Record<string, { provider?: string; model?: string; reasoningEffort?: string }>
 } = {}): Promise<Harness> {
   const ctx = new Context()
   const stateDir = options.stateDir ?? '.patent-teams'
@@ -123,6 +124,7 @@ export async function makeService(options: {
     gateRejectionWarningThreshold: options.gateRejectionWarningThreshold ?? 3,
     autoReconcileOnMount: options.autoReconcileOnMount ?? false,
     lazyMemberStart: options.lazyMemberStart ?? true,
+    roleModelRoutes: options.roleModelRoutes ?? {},
   })
   return { ctx, workspace, stateDir, agents, sendMessage }
 }

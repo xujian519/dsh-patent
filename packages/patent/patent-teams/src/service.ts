@@ -110,6 +110,8 @@ export interface PatentTeamsConfig {
   gateRejectionWarningThreshold: number
   /** Sweep and clean persisted teams once at plugin mount (absolute state roots only). */
   autoReconcileOnMount: boolean
+  /** Start a registered member only when the scheduler first has work for it. */
+  lazyMemberStart: boolean
 }
 
 /** The caller agent, or a loud failure for non-agent callers. */
@@ -172,6 +174,11 @@ export class PatentTeamsService extends Service {
       stateDir: config.stateDir,
       activity: this.activity,
       deliveryLeaseMs: config.mailboxDeliveryLeaseMs,
+      memberRuntime: {
+        provider: config.memberProvider,
+        ...config.memberMaxDepth === undefined ? {} : { maxDepth: config.memberMaxDepth },
+      },
+      lazyMemberStart: config.lazyMemberStart,
     })
     this.tasks = {
       ctx,
@@ -185,9 +192,7 @@ export class PatentTeamsService extends Service {
     this.members = {
       ctx,
       stateDir: config.stateDir,
-      memberProvider: config.memberProvider,
       ...config.memberModel === undefined ? {} : { memberModel: config.memberModel },
-      ...config.memberMaxDepth === undefined ? {} : { memberMaxDepth: config.memberMaxDepth },
       maxMembers: config.maxMembers,
       scheduler: this.scheduler,
       activity: this.activity,

@@ -11,18 +11,21 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentStatus } from '@deepseek-ai/dsh-agent'
-import { workerContract } from '@deepseek-ai/dsh-patent-workflow'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { roleContract, workerContract } from '@deepseek-ai/dsh-patent-workflow'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import {
   claimMailboxDelivery,
   readUnreadMailbox,
   settleMailboxDelivery,
 } from './mailbox.ts'
-import { deliverToMember } from './members.ts'
+import { deliverToMember, interruptMember, spawnMember, type MemberRuntimeConfig } from './members.ts'
+import { appendTeamEvent, captainSessionOf } from './events.ts'
+import { PatentTeamsTeamId } from './ids.ts'
 import {
   beginTaskAttempt,
   findTeamByParticipant,
   readTeam,
+  recordRetiredMemberIds,
   unsatisfiedDependencies,
   writeTeam,
 } from './state.ts'
@@ -59,13 +62,17 @@ import {
 import type { TeamActivity } from './team-activity.ts'
 import type { TeamMember, TeamState, TeamTask } from './types.ts'
 
-/** Scheduler configuration: where team state lives on disk. */
+/** Scheduler configuration: where team state lives on disk and how members start. */
 interface SchedulerConfig {
   readonly stateDir: string
   /** Waiter registry woken on every member status edge this scheduler mirrors. */
   readonly activity: TeamActivity
   /** Live-delivery lease before a claimed mailbox message is retried. */
   readonly deliveryLeaseMs: number
+  /** Provider and delegation knobs the lazy first spawn consumes. */
+  readonly memberRuntime: MemberRuntimeConfig
+  /** Whether registered-but-unspawned members start on their first work item. */
+  readonly lazyMemberStart: boolean
 }
 
 /** The team scheduler: serialized, ready-work dispatch to idle members. */
@@ -350,6 +357,169 @@ async function rollbackFailedDispatch(args: {
 }
 
 /**
+ * Start a registered-but-unspawned member on its first work item: claim one
+ * ready task or lease its undelivered mailbox under the team lock, spawn the
+ * child with that work as the first prompt (upstream's lazy-start contract —
+ * no separate idle welcome turn), then persist the child session id. Runs
+ * inside the member's serialize queue, so only one first spawn can be in
+ * flight; the spawn itself runs outside the team lock.
+ * @param workspace - the team's workspace.
+ * @param teamId - the team the member belongs to.
+ * @param memberName - the member to start.
+ * @param captain - the live captain agent (the child's parent).
+ * @param signal - caller cancellation, forwarded to the spawn.
+ */
+async function lazyStartMember(
+  ctx: Context,
+  config: SchedulerConfig,
+  trackMember: (memberId: string, teamId: string, memberName: string) => void,
+  workspace: string,
+  teamId: string,
+  memberName: string,
+  captain: Agent,
+  signal?: AbortSignal,
+): Promise<void> {
+  const stateRoot = stateRootOf(workspace, config.stateDir)
+  const abort = signal ?? new AbortController().signal
+  // Claim the first work item under the team lock, tolerating the member's
+  // empty id: a task attempt opened now is the one the first prompt carries.
+  const prepared = await withTeamLock(teamLockKey(stateRoot, teamId), async () => {
+    const fresh = await readTeam(stateRoot, teamId)
+    if (fresh === undefined) return undefined
+    const member = fresh.members.find(candidate => candidate.name === memberName && candidate.status !== 'removed')
+    if (member === undefined || member.id !== '') return undefined
+    const task = memberOpenTask(fresh, memberName) ?? nextReadyTask(fresh.tasks, memberName)
+    if (task !== undefined) {
+      const previousAssignee = task.assignee
+      const attemptId = beginTaskAttempt(task, memberName)
+      member.status = 'working'
+      await writeTeam(stateRoot, fresh)
+      return {
+        kind: 'task' as const,
+        member: { ...member },
+        team: fresh,
+        ticket: {
+          taskId: task.id,
+          memberName,
+          memberId: '',
+          attempt: task.attempt ?? 1,
+          attemptId,
+          ...previousAssignee === undefined ? {} : { previousAssignee },
+          subject: task.subject,
+          ...task.description === undefined ? {} : { description: task.description },
+          ...task.worker === undefined ? {} : { worker: task.worker },
+          ...task.contractFields === undefined ? {} : { contractFields: task.contractFields },
+        } satisfies DispatchTicket,
+      }
+    }
+    const candidates = (await readUnreadMailbox(stateRoot, teamId, memberName, undefined, config.deliveryLeaseMs))
+      .filter(message => message.deliveredAt === undefined)
+    if (candidates.length === 0) return undefined
+    const claim = await claimMailboxDelivery(stateRoot, teamId, memberName, candidates.map(message => message.id), config.deliveryLeaseMs)
+    if (claim.messageIds.length === 0) return undefined
+    return {
+      kind: 'mail' as const,
+      member: { ...member },
+      team: fresh,
+      messages: candidates.filter(message => claim.messageIds.includes(message.id)),
+      claimToken: claim.token,
+    }
+  })
+  if (prepared === undefined) return
+  const releaseClaim = (): Promise<void> => {
+    if (prepared.kind !== 'task') {
+      return settleMailboxDelivery(stateRoot, teamId, memberName, prepared.messages.map(message => message.id), prepared.claimToken, false)
+        .catch((settleError: unknown) => {
+          ctx.logger.warn(`patent-teams: failed to release mail lease for ${memberName}: ${String(settleError)}`)
+        })
+    }
+    return rollbackFailedDispatch({ stateRoot, teamId, ticket: prepared.ticket })
+      .catch((rollbackError: unknown) => {
+        ctx.logger.warn(`patent-teams: failed to roll back the lazy dispatch for ${memberName}: ${String(rollbackError)}`)
+      })
+  }
+  const prompt = prepared.kind === 'task'
+    ? assignmentPrompt(prepared.ticket, config.stateDir, teamId)
+    : fallbackMailboxPrompt(prepared.messages)
+  // The draft copy receives the child session id; the durable record is
+  // written only after the spawn wins its own revalidation below.
+  const draft: TeamMember = { ...prepared.member, id: '' }
+  try {
+    await spawnMember(
+      ctx,
+      config.memberRuntime,
+      {
+        provider: prepared.member.provider ?? config.memberRuntime.provider,
+        model: prepared.member.model ?? '',
+        ...prepared.member.reasoningEffort === undefined ? {} : { reasoningEffort: prepared.member.reasoningEffort },
+      },
+      captain,
+      prepared.team,
+      draft,
+      config.stateDir,
+      abort,
+      prepared.member.role === undefined ? undefined : roleContract(prepared.member.role),
+      prompt,
+    )
+  } catch (error: unknown) {
+    await releaseClaim()
+    throw error
+  }
+  let settled: { fresh: TeamState; member: TeamMember } | undefined
+  try {
+    settled = await withTeamLock(teamLockKey(stateRoot, teamId), async () => {
+      const fresh = await readTeam(stateRoot, teamId)
+      const member = fresh?.members.find(candidate => candidate.name === memberName && candidate.status !== 'removed')
+      if (fresh === undefined || member === undefined || member.id !== '') return undefined
+      member.id = draft.id
+      await writeTeam(stateRoot, fresh)
+      return { fresh, member }
+    })
+  } catch (error: unknown) {
+    // The child is live but the durable record never saw it: retire the
+    // orphan, release the claimed work, and surface the failure.
+    await recordRetiredMemberIds(stateRoot, [draft.id]).catch((retireError: unknown) => {
+      ctx.logger.warn(`patent-teams: failed to retire orphan member ${draft.id}: ${String(retireError)}`)
+    })
+    interruptMember(ctx, captain, draft.id)
+    if (prepared.kind === 'task') {
+      await rollbackFailedDispatch({ stateRoot, teamId, ticket: prepared.ticket })
+        .catch((rollbackError: unknown) => {
+          ctx.logger.warn(`patent-teams: failed to roll back the lazy dispatch for ${memberName}: ${String(rollbackError)}`)
+        })
+    } else {
+      await settleMailboxDelivery(stateRoot, teamId, memberName, prepared.messages.map(message => message.id), prepared.claimToken, false)
+        .catch((settleError: unknown) => {
+          ctx.logger.warn(`patent-teams: failed to release mail lease for ${memberName}: ${String(settleError)}`)
+        })
+    }
+    throw error
+  }
+  if (settled === undefined) {
+    // The member was removed, or another writer filled its id, while the
+    // child spawned: retire the orphan instead of overwriting the winner.
+    await recordRetiredMemberIds(stateRoot, [draft.id]).catch((retireError: unknown) => {
+      ctx.logger.warn(`patent-teams: failed to retire orphan member ${draft.id}: ${String(retireError)}`)
+    })
+    interruptMember(ctx, captain, draft.id)
+    await releaseClaim()
+    return
+  }
+  trackMember(draft.id, teamId, memberName)
+  // member-added rides the first spawn: the event carries a real child
+  // session id, and unspawned members stay invisible to session-event readers.
+  appendTeamEvent(ctx, captainSessionOf(ctx, SessionId(settled.fresh.captainSessionId), captain.session), 'patent-teams/member-added', {
+    teamId: PatentTeamsTeamId(settled.fresh.id),
+    memberId: SessionId(draft.id),
+    name: memberName,
+    ...settled.member.role !== undefined ? { role: settled.member.role } : {},
+  })
+  if (prepared.kind === 'mail') {
+    await settleMailboxDelivery(stateRoot, teamId, memberName, prepared.messages.map(message => message.id), prepared.claimToken, true)
+  }
+}
+
+/**
  * Install one scheduler and its member activity observer.
  * @param ctx - registrant context carrying the agent registry.
  * @param config - the scheduler's state-directory configuration.
@@ -390,7 +560,15 @@ export function installTeamScheduler(ctx: Context, config: SchedulerConfig): Tea
         const captain = liveCaptain(ctx, team.captainSessionId, suppliedCaptain)
         if (captain === undefined) return
         const member = team.members.find(candidate => candidate.name === memberName && candidate.status !== 'removed')
-        if (member === undefined || member.id === '' || !isMemberAvailable(ctx, member)) return
+        if (member === undefined || !isMemberAvailable(ctx, member)) return
+        // A registered-but-unspawned member starts here, inside its serialize
+        // queue, so concurrent kicks produce exactly one first spawn; the
+        // first prompt is the work that justified starting it.
+        if (member.id === '') {
+          if (!config.lazyMemberStart) return
+          await lazyStartMember(ctx, config, runtime.trackMember.bind(runtime), workspace, teamId, memberName, captain, signal)
+          return
+        }
 
         if (await deliverMailboxFallback(ctx, {
           stateRoot,
@@ -429,6 +607,7 @@ export function installTeamScheduler(ctx: Context, config: SchedulerConfig): Tea
       memberIndex.delete(memberId)
     },
   }
+
 
   /** Mirror one agent status edge into its member record and kick it idle. */
   const syncKnownMember = async (

@@ -102,6 +102,8 @@ async function makeHarness(options?: {
     stateDir,
     activity: new TeamActivity(),
     deliveryLeaseMs: 60_000,
+    memberRuntime: { provider: 'spawn' },
+    lazyMemberStart: true,
   })
   return { ctx, workspace, stateDir, scheduler, live }
 }

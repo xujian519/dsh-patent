@@ -35,6 +35,7 @@ describe('Config schema', () => {
       staleTaskWarningMs: 120_000,
       gateRejectionWarningThreshold: 3,
       autoReconcileOnMount: true,
+      lazyMemberStart: true,
     })
   })
 
@@ -54,6 +55,7 @@ describe('Config schema', () => {
       staleTaskWarningMs: 5_000,
       gateRejectionWarningThreshold: 2,
       autoReconcileOnMount: false,
+      lazyMemberStart: false,
     })).toEqual({
       stateDir: 'state',
       memberProvider: 'fork',
@@ -70,6 +72,7 @@ describe('Config schema', () => {
       staleTaskWarningMs: 5_000,
       gateRejectionWarningThreshold: 2,
       autoReconcileOnMount: false,
+      lazyMemberStart: false,
     })
     expect(() => Config({ maxMembers: 0 })).toThrow()
     expect(() => Config({ memberMaxDepth: -1 })).toThrow()

@@ -429,8 +429,13 @@ function isTeamState(value: unknown, expectedId: string): value is TeamState {
   const memberKeys = new Set<string>()
   for (const member of members) {
     const key = sanitizeKey(member.name)
-    if (member.id === '' || key === CAPTAIN_KEY || memberIds.has(member.id) || memberKeys.has(key)) return false
-    memberIds.add(member.id)
+    if (key === CAPTAIN_KEY || memberKeys.has(key)) return false
+    // An empty id is the registered-but-not-yet-spawned lazy-start state; a
+    // spawned member's id must be unique and must not collide with the captain.
+    if (member.id !== '') {
+      if (member.id === value['captainSessionId'] || memberIds.has(member.id)) return false
+      memberIds.add(member.id)
+    }
     memberKeys.add(key)
   }
   const taskIds = new Set<string>()

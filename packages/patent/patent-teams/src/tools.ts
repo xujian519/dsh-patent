@@ -262,7 +262,9 @@ function registerTeamAndMemberTools(ctx: Context, teams: PatentTeamsService): vo
       },
       render: (_args, value) => [{
         type: 'text',
-        text: `Member "${value.member_name}" added (subagent id ${value.member_id}, ${value.provider}/${value.model}${value.reasoning_effort === undefined ? '' : `, reasoning ${value.reasoning_effort}`}, status ${value.status}).`,
+        text: value.member_id === ''
+          ? `Member "${value.member_name}" registered (${value.provider}/${value.model}${value.reasoning_effort === undefined ? '' : `, reasoning ${value.reasoning_effort}`}); the subagent starts on its first ready task or message.`
+          : `Member "${value.member_name}" added (subagent id ${value.member_id}, ${value.provider}/${value.model}${value.reasoning_effort === undefined ? '' : `, reasoning ${value.reasoning_effort}`}, status ${value.status}).`,
       }],
     },
     async execute(args, exec) {

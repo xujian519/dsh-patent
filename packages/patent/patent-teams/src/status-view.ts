@@ -203,7 +203,7 @@ export async function buildTeamStatus(
         model: member.model ?? '',
         reasoning_effort: member.reasoningEffort ?? '',
         status: member.status,
-        /* v8 ignore next -- durable state validation rejects empty member ids, so only the live-id branch is reachable */
+        // An empty id is the registered-but-not-yet-spawned lazy-start state.
         activity: member.id !== '' ? (activity.get(member.id) ?? 'unknown') : 'unspawned',
         ...summary !== undefined ? { role_contract: summary } : {},
       }

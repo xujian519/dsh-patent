@@ -121,6 +121,13 @@ export interface Config {
    * for its captain's first live turn. Absolute state roots only (default `true`).
    */
   autoReconcileOnMount: boolean
+  /**
+   * Register a member without spawning it and start the child only when the
+   * scheduler first has a ready task or undelivered mail for it, whose text
+   * becomes the member's first prompt instead of an idle welcome turn
+   * (default `true`; `false` restores spawn-on-add).
+   */
+  lazyMemberStart: boolean
 }
 
 export const Config: z<Partial<Config>, Config> = z.object({
@@ -139,13 +146,14 @@ export const Config: z<Partial<Config>, Config> = z.object({
   staleTaskWarningMs: z.natural().min(1).default(120_000),
   gateRejectionWarningThreshold: z.natural().min(1).default(3),
   autoReconcileOnMount: z.boolean().default(true),
+  lazyMemberStart: z.boolean().default(true),
 })
 
 /** The model-facing usage policy: when and how to drive PatentTeams. */
 function usageSectionText(toolNames: string): string {
   return `When the user asks to run something with PatentTeams (e.g. "use PatentTeams to do X"), you are the captain of a multi-agent team. Follow this protocol:
 1. Call patent_teams_create with a team name and the goal as description. You become the captain and may lead one team at a time.
-2. Call patent_teams_add_member once per role the goal needs, using a registered role id (researcher, drafter, illustrator, ...). Members are durable subagents: they wait for your messages, then work a full turn. By default a member on your current provider/model snapshots your current reasoning effort; a member routed to a different provider or model automatically uses that target model's default effort. Never ask the user to choose these per member; only pass provider/model when the user explicitly requests a different route for that role, and reasoning_effort only when the user explicitly requests a particular effort ("default" explicitly selects the target model's default).
+2. Call patent_teams_add_member once per role the goal needs, using a registered role id (researcher, drafter, illustrator, ...). Members are durable subagents registered without a running session: each starts automatically on its first ready task or message, with that work as its first turn. By default a member on your current provider/model snapshots your current reasoning effort; a member routed to a different provider or model automatically uses that target model's default effort. Never ask the user to choose these per member; only pass provider/model when the user explicitly requests a different route for that role, and reasoning_effort only when the user explicitly requests a particular effort ("default" explicitly selects the target model's default).
 3. Break the goal into tasks with patent_teams_create_task and wire dependencies. Assign role-specific work when useful; unassigned ready work belongs to the shared pool. The scheduler automatically claims one ready task for each truly idle member and wakes it, including across later rounds.
 4. Lead by delegation: assign work with patent_teams_create_task, send guidance with patent_teams_send_message, and let idle teammates execute ready work. Then wait with patent_teams_wait and re-read patent_teams_status when it returns — the wait blocks until a task moves, a teammate reports, or a member starts or stops working, so never sleep, poll, or loop on status to pass the time. Do not duplicate a teammate's work merely because its turn is slow.
 5. If work is blocked, stale, or needs takeover, always call patent_teams_reassign_task first. Reassign to another idle member, or use assignee=captain before doing it yourself. Reassignment revokes the old attempt and waits for that member to quiesce, preventing late results from overwriting the new attempt.
@@ -171,6 +179,7 @@ export function apply(ctx: Context, config: Config): void {
     staleTaskWarningMs: config.staleTaskWarningMs,
     gateRejectionWarningThreshold: config.gateRejectionWarningThreshold,
     autoReconcileOnMount: config.autoReconcileOnMount,
+    lazyMemberStart: config.lazyMemberStart,
   }
 
   // Provider registration is a sibling plugin's effect (`subagent-spawn` /

@@ -390,6 +390,9 @@ export function memberWelcome(team: TeamState): string {
  * @param stateDir - configured state directory (for the persona).
  * @param signal - caller cancellation, forwarded to the start.
  * @param roleContract - the team role's contract, folded into the persona when present.
+ * @param initialPrompt - the first user turn's text; defaults to the idle welcome.
+ *   The lazy-start path passes the assignment or fallback-mail text instead, so a
+ *   member's first turn is real work.
  */
 export async function spawnMember(
   ctx: Context,
@@ -401,6 +404,7 @@ export async function spawnMember(
   stateDir: string,
   signal: AbortSignal,
   roleContract?: RoleContract,
+  initialPrompt?: string,
 ): Promise<void> {
   // Fail loud at the first use: provider registration is a sibling plugin's
   // effect and may settle after this plugin mounts. Capability checks here
@@ -441,7 +445,7 @@ export async function spawnMember(
     provider: config.provider,
     label,
     delivery: 'parent',
-    prompt: [{ type: 'text', text: memberWelcome(team) }],
+    prompt: [{ type: 'text', text: initialPrompt ?? memberWelcome(team) }],
     parent: captain,
     persona: memberPersona(team, member, stateDir, roleContract, grantedTools),
     toolFilter,
@@ -522,7 +526,7 @@ export function interruptMember(ctx: Context, captain: Agent, childId: string): 
  * @param signal - caller cancellation that abandons the wait.
  */
 export async function waitForMemberIdle(ctx: Context, member: TeamMember, signal: AbortSignal): Promise<void> {
-  // v8 ignore next -- durable state validation rejects members with empty ids before they can be waited on
+  // A member that has not spawned yet has no turn to quiesce.
   if (member.id === '') return
   const live = ctx.get('agents')?.get(brandedSessionId(member.id))
   if (live === undefined) return

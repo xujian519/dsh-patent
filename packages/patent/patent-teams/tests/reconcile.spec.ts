@@ -73,7 +73,11 @@ describe('service reconcile', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await seedTeam(h, captain, { reassigning: true, handoffId: 'stale-handoff' })
     const attemptBefore = (await readTask(h)).attempt
-    expect(h.sendMessage).toHaveBeenCalledTimes(1) // the seeding create kick
+    // The seeding create kick lazy-started alice: the spawn (not sendMessage)
+    // carried the assignment, and the task sits claimed under attempt 1.
+    expect(h.sendMessage).toHaveBeenCalledTimes(0)
+    const team = (await readTeam(stateRootOf(h.workspace, h.stateDir), 'alpha'))!
+    expect(team.members.find(member => member.name === 'alice')?.id).not.toBe('')
 
     // Phase A: no live captain — the cleanup runs, the post-clean kick skips.
     const cleaned = await h.ctx.patentTeams.reconcile(h.workspace, 'alpha')
@@ -82,13 +86,14 @@ describe('service reconcile', () => {
     expect(task).toMatchObject({ status: 'pending', assignee: 'alice', reassigning: false })
     expect(task.handoffId).toBeUndefined()
     expect(task.attempt).toBe(attemptBefore)
-    expect(h.sendMessage).toHaveBeenCalledTimes(1)
+    expect(h.sendMessage).toHaveBeenCalledTimes(0)
 
-    // Phase B: the captain goes live — one reconcile dispatches once.
+    // Phase B: the captain goes live — one reconcile dispatches once, now via
+    // sendMessage because the member already spawned during seeding.
     h.agents.set('captain-1', captain)
     const dispatched = await h.ctx.patentTeams.reconcile(h.workspace, 'alpha')
     expect(dispatched).toEqual({ clearedHandoffs: [], returnedToPool: [] })
-    expect(h.sendMessage).toHaveBeenCalledTimes(2)
+    expect(h.sendMessage).toHaveBeenCalledTimes(1)
     expect(await readTask(h)).toMatchObject({ status: 'claimed', assignee: 'alice' })
     expect((await readTask(h)).attempt).toBe((attemptBefore ?? 0) + 1)
   })
@@ -99,14 +104,14 @@ describe('service reconcile', () => {
     await seedTeam(h, captain, { reassigning: true, handoffId: 'stale-handoff' })
     h.agents.set('captain-1', captain)
     await h.ctx.patentTeams.reconcile(h.workspace, 'alpha')
-    expect(h.sendMessage).toHaveBeenCalledTimes(2)
+    expect(h.sendMessage).toHaveBeenCalledTimes(1)
     const attemptAfterFirst = (await readTask(h)).attempt
 
     // The first dispatch resumed the member; its live turn is running.
     makeHarnessAgent(h, 'member-1', { status: 'running' })
     const second = await h.ctx.patentTeams.reconcile(h.workspace, 'alpha')
     expect(second).toEqual({ clearedHandoffs: [], returnedToPool: [] })
-    expect(h.sendMessage).toHaveBeenCalledTimes(2)
+    expect(h.sendMessage).toHaveBeenCalledTimes(1)
     const task = await readTask(h)
     expect(task.status).toBe('claimed')
     expect(task.attempt).toBe(attemptAfterFirst)
@@ -191,7 +196,9 @@ describe('mount reconcile', () => {
       // The cold captain of the persisted team goes live in the new process.
       const coldCaptain = makeHarnessAgent(h, 'captain-1')
       h.ctx.emit('agent/status', { agent: coldCaptain, status: 'running' })
-      await vi.waitFor(() => expect(h.sendMessage).toHaveBeenCalledTimes(1))
+      await vi.waitFor(() => {
+        expect(h.sendMessage).toHaveBeenCalledTimes(1)
+      })
       expect(await readTask(h)).toMatchObject({ status: 'claimed', assignee: 'alice' })
 
       // One recovery kick per armed team: a second live turn does not re-kick.

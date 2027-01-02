@@ -460,7 +460,12 @@ describe('durable record validation', () => {
     await writeStateRoot(root, 42)
     await expect(readTeam(root, 'alpha')).rejects.toThrow(/invalid PatentTeams state in team "alpha"/)
 
+    // An empty id is the registered-but-not-yet-spawned lazy-start state.
     await writeStateRoot(root, makeState({ members: [{ ...validMember, id: '' }] }))
+    await expect(readTeam(root, 'alpha')).resolves.toBeDefined()
+
+    // A spawned member's id must not collide with the captain session id.
+    await writeStateRoot(root, makeState({ members: [{ ...validMember, id: 'captain-1' }] }))
     await expect(readTeam(root, 'alpha')).rejects.toThrow()
 
     await writeStateRoot(root, makeState({ members: [{ ...validMember, name: 'Captain!' }] }))

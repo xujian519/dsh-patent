@@ -1,6 +1,6 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { describe, expect, it } from 'vitest'
-import { fakeAgent, makeService } from './support/service-harness.ts'
+import { backfillMemberId, fakeAgent, makeService } from './support/service-harness.ts'
 
 describe('coverage completion: membership and ownership', () => {
   it('adds a member with default route and explicit reasoning effort', async () => {
@@ -36,6 +36,7 @@ describe('coverage completion: membership and ownership', () => {
     await h.ctx.patentTeams.create(captain, 'Alpha')
     await h.ctx.patentTeams.addMember(captain, { name: 'alice' }, new AbortController().signal)
     await h.ctx.patentTeams.addMember(captain, { name: 'bob' }, new AbortController().signal)
+    await backfillMemberId(h, 'alpha', 'bob', 'member-2')
     await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
     const bob = fakeAgent('member-2', h.workspace)
@@ -91,6 +92,7 @@ describe('coverage completion: membership and ownership', () => {
     await h.ctx.patentTeams.create(captain, 'Alpha')
     await h.ctx.patentTeams.addMember(captain, { name: 'alice' }, new AbortController().signal)
     await h.ctx.patentTeams.addMember(captain, { name: 'bob' }, new AbortController().signal)
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const alice = fakeAgent('member-1', h.workspace)
     h.agents.set('member-1', alice)
     // The captain is live but the follow-up fails: the delivery constructs the

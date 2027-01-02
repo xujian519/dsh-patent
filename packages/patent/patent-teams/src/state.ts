@@ -254,7 +254,7 @@ export async function recordRetiredMemberIds(stateRoot: string, memberIds: reado
 }
 
 /** Read every live team record under the state root (missing root = none). */
-async function scanTeams(stateRoot: string): Promise<TeamState[]> {
+export async function listTeams(stateRoot: string): Promise<TeamState[]> {
   let entries
   try {
     entries = await readdir(stateRoot, { withFileTypes: true })
@@ -285,7 +285,7 @@ async function findTeamOnce(
   ambiguityMessage: (first: TeamState, second: TeamState) => string,
 ): Promise<TeamState | undefined> {
   let found: TeamState | undefined
-  for (const team of await scanTeams(stateRoot)) {
+  for (const team of await listTeams(stateRoot)) {
     if (!matches(team)) continue
     if (found !== undefined) throw new Error(ambiguityMessage(found, team))
     found = team

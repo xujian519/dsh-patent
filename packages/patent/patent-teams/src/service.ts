@@ -36,6 +36,7 @@ import {
   type RemoveMemberResult,
 } from './member-runtime.ts'
 import { deliverToMember, interruptMember, waitForMemberIdle } from './members.ts'
+import { reconcileOnMount, reconcileTeam, type ReconcileResult } from './reconcile.ts'
 import { installTeamScheduler, type TeamScheduler } from './scheduler.ts'
 import { buildTeamStatus } from './status-view.ts'
 import {
@@ -107,6 +108,8 @@ export interface PatentTeamsConfig {
   staleTaskWarningMs: number
   /** Rejected quality-gate completions after which an unfinished task is reported. */
   gateRejectionWarningThreshold: number
+  /** Sweep and clean persisted teams once at plugin mount (absolute state roots only). */
+  autoReconcileOnMount: boolean
 }
 
 /** The caller agent, or a loud failure for non-agent callers. */
@@ -533,6 +536,37 @@ export class PatentTeamsService extends Service {
       staleTaskWarningMs: this.config.staleTaskWarningMs,
       gateRejectionWarningThreshold: this.config.gateRejectionWarningThreshold,
     }, agent, signal)
+  }
+
+  /**
+   * Clean one team's cold-recovery leftovers (dead-process reassignment flags,
+   * open tasks owned by removed members) and run one scheduler dispatch pass.
+   * A handoff this process is still settling is never touched; the sweep is
+   * idempotent, so repeated calls change nothing once the leftovers are gone.
+   * @param workspace - the team's workspace (only consulted for a relative stateDir).
+   * @param teamId - the team to reconcile.
+   * @returns the task ids the cleanup changed.
+   */
+  async reconcile(workspace: string, teamId: string): Promise<ReconcileResult> {
+    return reconcileTeam({
+      ctx: this.ctx,
+      stateDir: this.config.stateDir,
+      scheduler: this.scheduler,
+    }, workspace, teamId)
+  }
+
+  /**
+   * Sweep every persisted team once for cold-recovery leftovers and arm each
+   * cleaned team for its captain's first live turn. Absolute state roots only;
+   * failures are logged, never thrown, so a mount cannot fail on recovery.
+   */
+  runMountReconcile(): void {
+    if (!this.config.autoReconcileOnMount) return
+    reconcileOnMount(this.ctx, {
+      ctx: this.ctx,
+      stateDir: this.config.stateDir,
+      scheduler: this.scheduler,
+    })
   }
 
   /**

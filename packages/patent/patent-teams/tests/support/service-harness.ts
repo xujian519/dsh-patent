@@ -43,6 +43,8 @@ interface Harness {
 }
 
 export async function makeService(options: {
+  /** Absolute state root override; the default is a workspace-relative `.patent-teams`. */
+  stateDir?: string
   maxMembers?: number
   memberModel?: string
   memberMaxDepth?: number
@@ -54,9 +56,10 @@ export async function makeService(options: {
   approveClosure?: boolean
   staleTaskWarningMs?: number
   gateRejectionWarningThreshold?: number
+  autoReconcileOnMount?: boolean
 } = {}): Promise<Harness> {
   const ctx = new Context()
-  const stateDir = '.patent-teams'
+  const stateDir = options.stateDir ?? '.patent-teams'
   const workspace = await tmpWorkspace()
   const agents = new Map<string, Agent>()
   const sendMessage = vi.fn(async () => 'msg')
@@ -94,6 +97,7 @@ export async function makeService(options: {
     ...options.approveClosure === undefined ? {} : { approveClosure: options.approveClosure },
     staleTaskWarningMs: options.staleTaskWarningMs ?? 120_000,
     gateRejectionWarningThreshold: options.gateRejectionWarningThreshold ?? 3,
+    autoReconcileOnMount: options.autoReconcileOnMount ?? false,
   })
   return { ctx, workspace, stateDir, agents, sendMessage }
 }

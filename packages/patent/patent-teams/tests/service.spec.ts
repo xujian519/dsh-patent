@@ -84,6 +84,7 @@ async function makeService(options: {
   approveClosure?: boolean
   staleTaskWarningMs?: number
   gateRejectionWarningThreshold?: number
+  autoReconcileOnMount?: boolean
 } = {}): Promise<Harness> {
   const ctx = new Context()
   const stateDir = '.patent-teams'
@@ -129,6 +130,7 @@ async function makeService(options: {
     ...options.approveClosure === undefined ? {} : { approveClosure: options.approveClosure },
     staleTaskWarningMs: options.staleTaskWarningMs ?? 120_000,
     gateRejectionWarningThreshold: options.gateRejectionWarningThreshold ?? 3,
+    autoReconcileOnMount: options.autoReconcileOnMount ?? false,
   })
   return {
     ctx,

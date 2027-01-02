@@ -115,6 +115,12 @@ export interface Config {
    * reports an unfinished task as circling (default 3).
    */
   gateRejectionWarningThreshold: number
+  /**
+   * Sweep persisted teams once at plugin mount for cold-recovery leftovers
+   * (dead-process reassignment flags, owners gone) and arm each cleaned team
+   * for its captain's first live turn. Absolute state roots only (default `true`).
+   */
+  autoReconcileOnMount: boolean
 }
 
 export const Config: z<Partial<Config>, Config> = z.object({
@@ -132,6 +138,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   approveClosure: z.boolean().default(false),
   staleTaskWarningMs: z.natural().min(1).default(120_000),
   gateRejectionWarningThreshold: z.natural().min(1).default(3),
+  autoReconcileOnMount: z.boolean().default(true),
 })
 
 /** The model-facing usage policy: when and how to drive PatentTeams. */
@@ -163,6 +170,7 @@ export function apply(ctx: Context, config: Config): void {
     approveClosure: config.approveClosure,
     staleTaskWarningMs: config.staleTaskWarningMs,
     gateRejectionWarningThreshold: config.gateRejectionWarningThreshold,
+    autoReconcileOnMount: config.autoReconcileOnMount,
   }
 
   // Provider registration is a sibling plugin's effect (`subagent-spawn` /
@@ -176,6 +184,7 @@ export function apply(ctx: Context, config: Config): void {
   // registers the service on the current (plugin) fiber, which parent contexts
   // resolve through the fiber chain; the fiber disposes it on unload.
   new PatentTeamsService(ctx, resolved)
+  ctx.patentTeams.runMountReconcile()
 
   // The host exposes no targeted forget/retire seam, so the plugin owns the
   // per-child retirement boundary: retired members must disappear from

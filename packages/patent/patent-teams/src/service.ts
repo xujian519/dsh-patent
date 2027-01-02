@@ -531,12 +531,20 @@ export class PatentTeamsService extends Service {
 
   /**
    * Whether the member's agent is registered and mid-turn. A member that is
-   * not live (cold or unspawned) is not running; its outstanding assignment
-   * is accounted for by the task-state half of the members-idle check.
+   * Whether the member's agent is registered and mid-turn, or mid-settlement:
+   * a turn that ended but whose child activation has not finished settling is
+   * still running. A member that is not live (cold or unspawned) is not
+   * running; its outstanding assignment is accounted for by the task-state
+   * half of the members-idle check.
    * @param memberId - the member's session id, as stored in durable team state.
    */
   private memberRunning(memberId: string): boolean {
-    return this.ctx.get('agents')?.get(SessionId(memberId))?.status === 'running'
+    if (this.ctx.get('agents')?.get(SessionId(memberId))?.status === 'running') return true
+    // A member whose turn ended but whose child activation has not finished
+    // settling is still busy: the settled completion notice reaches the
+    // captain's inbox before subagent/end, so resolving only after it
+    // guarantees the notice is already readable.
+    return this.scheduler.isSettling(memberId)
   }
 
   /**

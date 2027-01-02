@@ -637,6 +637,73 @@ describe('createTask', () => {
     expect(team?.tasks[0]).toMatchObject({ status: 'pending', assignee: 'alice' })
   })
 
+  it('keeps a members-idle wait blocked while the member settles, then resolves on subagent/end', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    // The member's agent went idle: its turn ended but the child activation
+    // has not finished settling, so the completion notice is still in flight.
+    const member = fakeAgent('member-1', h.workspace, { status: 'idle' })
+    h.agents.set('member-1', member)
+    // The turn-start edge marks the member working; the turn-end edge starts
+    // the settlement window the wait must ride out.
+    h.ctx.emit('agent/status', { agent: member, status: 'running' })
+    h.ctx.emit('agent/status', { agent: member, status: 'idle' })
+    // The status handler persists asynchronously; give it time to converge on
+    // the idle write before the wait under test starts.
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const pending = h.ctx.patentTeams.wait(captain, 60_000, new AbortController().signal, { until: 'members-idle' })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    let settled = false
+    void pending.then(() => { settled = true })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(settled).toBe(false)
+    h.ctx.emit('subagent/end', {
+      runId: 'run-1',
+      provider: 'spawn',
+      parentSessionId: SessionId('captain-1'),
+      id: 'member-1',
+      local: true,
+      stopReason: 'completed',
+    } as never)
+    await expect(pending).resolves.toEqual({ timed_out: false })
+    // A member live and running is busy through the registry check alone; the
+    // settling window only extends the turn-end case.
+    Object.assign(member, { status: 'running' })
+    h.ctx.emit('agent/status', { agent: member, status: 'running' })
+    const rerun = h.ctx.patentTeams.wait(captain, 60_000, new AbortController().signal, { until: 'members-idle' })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    let settledAgain = false
+    void rerun.then(() => { settledAgain = true })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(settledAgain).toBe(false)
+    // Settlement edges for sessions outside the team roster are ignored.
+    h.ctx.emit('subagent/end', {
+      runId: 'run-2',
+      provider: 'spawn',
+      parentSessionId: SessionId('captain-1'),
+      id: 'stranger-child',
+      local: true,
+      stopReason: 'completed',
+    } as never)
+    // The turn-end edge opens the settling window again; only the member's
+    // own subagent/end closes it.
+    Object.assign(member, { status: 'idle' })
+    h.ctx.emit('agent/status', { agent: member, status: 'idle' })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    h.ctx.emit('subagent/end', {
+      runId: 'run-3',
+      provider: 'spawn',
+      parentSessionId: SessionId('captain-1'),
+      id: 'member-1',
+      local: true,
+      stopReason: 'completed',
+    } as never)
+    await expect(rerun).resolves.toEqual({ timed_out: false })
+  })
+
   it('times a members-idle wait out while an assigned task stays open', async () => {
     const h = await makeService({ lazyMemberStart: false })
     const captain = fakeAgent('captain-1', h.workspace)

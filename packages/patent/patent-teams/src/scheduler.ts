@@ -11,6 +11,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentStatus } from '@deepseek-ai/dsh-agent'
+import type { SubagentRunEndInfo } from '@deepseek-ai/dsh-subagent'
 import { roleContract, workerContract } from '@deepseek-ai/dsh-patent-workflow'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import {
@@ -77,6 +78,13 @@ interface SchedulerConfig {
 
 /** The team scheduler: serialized, ready-work dispatch to idle members. */
 export interface TeamScheduler {
+  /**
+   * Whether the member's child activation went idle but has not finished
+   * settling: the completion notice is still in flight, so a members-idle
+   * wait must keep treating the member as busy.
+   * @param memberId - the member's session id.
+   */
+  isSettling(memberId: string): boolean
   /**
    * Try to give every genuinely idle/ready member one unit of ready work.
    * @param workspace - the team's workspace.
@@ -576,8 +584,12 @@ export function installTeamScheduler(ctx: Context, config: SchedulerConfig): Tea
    * overwrites a transient null.
    */
   const memberIndex = new Map<string, { teamId: string; memberName: string } | null>()
+  // Member session ids whose turn ended but whose child activation has not
+  // finished settling: the completion notice is still in flight.
+  const settling = new Set<string>()
 
   const runtime: TeamScheduler = {
+    isSettling: memberId => settling.has(memberId),
     async kickTeam(workspace, teamId, suppliedCaptain, signal, snapshot) {
       return withKickTarget(ctx, config, workspace, teamId, suppliedCaptain, snapshot, async ({ team, captain }) => {
         // Cross-member kicks are safe in parallel: every member's kick serializes
@@ -651,6 +663,28 @@ export function installTeamScheduler(ctx: Context, config: SchedulerConfig): Tea
   }
 
 
+  installMemberStatusObserver(ctx, config, memberIndex, settling, runtime)
+  return runtime
+}
+
+/**
+ * Mirror agent status edges into member records and arm the settlement-aware
+ * members-idle wakes: the idle edge opens the member's settling window, the
+ * running edge closes it, and subagent/end — which the manager orders after
+ * the settled completion notice — closes it and wakes the waiters.
+ * @param ctx - registrant context carrying the agent registry listeners.
+ * @param config - the scheduler's activity configuration.
+ * @param memberIndex - the observed member-session index shared with kicks.
+ * @param settling - the member ids mid-settlement, read through isSettling.
+ * @param runtime - the scheduler runtime whose kickMember follows an idle edge.
+ */
+function installMemberStatusObserver(
+  ctx: Context,
+  config: SchedulerConfig,
+  memberIndex: Map<string, { teamId: string; memberName: string } | null>,
+  settling: Set<string>,
+  runtime: TeamScheduler,
+): void {
   /** Mirror one agent status edge into its member record and kick it idle. */
   const syncKnownMember = async (
     agent: Agent,
@@ -665,6 +699,8 @@ export function installTeamScheduler(ctx: Context, config: SchedulerConfig): Tea
       if (fresh === undefined || current === undefined) return
       const next = status === 'running' ? 'working' : 'idle'
       if (current.status === next) return
+      if (next === 'idle') settling.add(agent.id)
+      else settling.delete(agent.id)
       current.status = next
       await writeTeam(stateRoot, fresh)
       config.activity.notify(fresh.id)
@@ -704,5 +740,13 @@ export function installTeamScheduler(ctx: Context, config: SchedulerConfig): Tea
     })
   })
 
-  return runtime
+  // The completion notice splices into the captain's inbox before the manager
+  // publishes subagent/end, so this edge is the earliest settlement-aware wake
+  // the members-idle wait can trust.
+  ctx.on('subagent/end', (info: SubagentRunEndInfo) => {
+    const entry = memberIndex.get(info.id)
+    if (entry === undefined || entry === null) return
+    settling.delete(info.id)
+    config.activity.notify(entry.teamId)
+  })
 }

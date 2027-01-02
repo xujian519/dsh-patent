@@ -624,10 +624,11 @@ describe('flexible_plan insight seeds', () => {
       insightConfirmations: [`insight_confirmation@${'0'.repeat(64)}`],
     }, exec)).rejects.toThrow(/确认凭证 .* 不可用/)
   })
-  it('拒绝阶段 params 注入保留的 insight_confirmations 状态键', async () => {
+  it('忽略阶段 params 中保留的 insight_confirmations 键', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-flex-seed-'))
-    const tool = createFlexiblePlanTool({ store: new MemoryPlanStore(), model: fakeModel(), cwd: temp })
-    await expect(tool.execute({
+    const store = new MemoryPlanStore()
+    const tool = createFlexiblePlanTool({ store, model: fakeModel(), cwd: temp })
+    const created = (await tool.execute({
       action: 'create',
       caseId: 'c',
       caseType: 'disclosure_analysis',
@@ -638,9 +639,10 @@ describe('flexible_plan insight seeds', () => {
         goal: '检查',
         strategy: 'chain',
         atom: 'claim-strategy',
-        params: { insight_confirmations: [] },
+        params: { insight_confirmations: [], review_context: '保留' },
       }],
-    }, exec)).rejects.toThrow(/保留状态键 insight_confirmations/)
+    }, exec)) as FlexiblePlanOutput
+    expect(created.plan?.stages[0]?.params).toEqual({ review_context: '保留' })
     await tool.execute({
       action: 'create',
       caseId: 'c4',
@@ -648,7 +650,7 @@ describe('flexible_plan insight seeds', () => {
       inputText: SOURCE,
       stages: [{ id: 'consistency', name: '一致性', goal: '检查', strategy: 'chain', atom: 'pfe-consistency' }],
     }, exec)
-    await expect(tool.execute({
+    const added = (await tool.execute({
       action: 'add',
       caseId: 'c4',
       stage: {
@@ -659,6 +661,14 @@ describe('flexible_plan insight seeds', () => {
         atom: 'claim-strategy',
         params: { insight_confirmations: [] },
       },
-    }, exec)).rejects.toThrow(/保留状态键 insight_confirmations/)
+    }, exec)) as FlexiblePlanOutput
+    expect(added.plan?.stages.find(stage => stage.id === 'strategy')?.params).toEqual({})
+    const first = created.plan?.stages[0]
+    if (first === undefined || created.plan === undefined) throw new Error('expected created stage')
+    const legacy = structuredClone(created.plan)
+    legacy.stages[0] = { ...first, params: { insight_confirmations: [] } }
+    await store.savePlan(legacy)
+    const loaded = (await tool.execute({ action: 'get', caseId: 'c' }, exec)) as FlexiblePlanOutput
+    expect(loaded.plan?.stages[0]?.params).toEqual({})
   })
 })

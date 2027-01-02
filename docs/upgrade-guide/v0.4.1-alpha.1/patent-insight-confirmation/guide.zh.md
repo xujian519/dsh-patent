@@ -17,5 +17,5 @@ description: "claim-strategy、enablement-report 与 claim-breadth 原子只在�
 
 1. 在 `@deepseek-ai/dsh-patent-tools` 上启用 `pfieInsightConfirmationEnabled`，并同时配置 `pfieInsightConfirmationIssuer` 与 `pfieInsightConfirmationKey`，使 `record_insight_confirmation` 被注册。
 2. 调用 `record_insight_confirmation`，为发明人确认的节点或候选取得 `insight_confirmation@<摘要>` 引用。凭证存储在 `<caseDir>/artifacts/` 下，并绑定去掉首尾空白后的原文，因此传入的原文须与工作流实际使用的一致。
-3. 在 `flexible_plan` 的 `run` 中，把该引用通过 `insightConfirmations` 传入，同时通过 `pfeTriples` 传入当前 `pfe_triples`。`patent_workflow_run` 没有确认凭证入参，不能携带凭证。阶段 `params` 不能携带 `insight_confirmations`，`flexible_plan` 会拒绝这个保留键。
+3. 在 `flexible_plan` 的 `run` 中，把该引用通过 `insightConfirmations` 传入，同时通过 `pfeTriples` 传入当前 `pfe_triples`。`patent_workflow_run` 没有确认凭证入参，不能携带凭证。阶段 `params` 不能携带 `insight_confirmations`，`flexible_plan` 会剥离并忽略这个保留键。
 4. 确认渲染后的提示词中，已确认节点保留 `insight`，未确认节点不含 `insight`，且针对不同原文签发的凭证会被忽略而不是被接受。

@@ -344,19 +344,33 @@ const DESCRIPTION = [
 const RESERVED_STAGE_PARAM_KEYS: ReadonlySet<string> = new Set(['insight_confirmations'])
 
 /**
- * 拒绝阶段静态参数写入由运行种子校验的保留状态键。
+ * 去掉阶段静态参数中的运行种子保留键；旧版本接受该键且无效果，静默忽略。
  * @param params - 阶段 params（可为缺省）。
- * @throws PatentToolError 含保留状态键时失败。
+ * @returns 去掉保留键后的参数；未含保留键时返回原值。
  */
-function assertNoReservedStageParams(params: unknown): void {
-  if (!isDataRecord(params)) return
-  const reserved = Object.keys(params).find(key => RESERVED_STAGE_PARAM_KEYS.has(key))
-  if (reserved !== undefined) {
-    throw new PatentToolError(
-      'invalid_tool_input',
-      `flexible_plan: 阶段 params 不得包含保留状态键 ${reserved}；发明认知确认凭证只能通过 run 的 insightConfirmations 传入并校验。`,
-    )
+function withoutReservedStageParams(params: unknown): Record<string, unknown> | undefined {
+  if (!isDataRecord(params)) return undefined
+  const keys = Object.keys(params)
+  if (!keys.some(key => RESERVED_STAGE_PARAM_KEYS.has(key))) return params
+  const filtered: Record<string, unknown> = {}
+  for (const key of keys) {
+    if (!RESERVED_STAGE_PARAM_KEYS.has(key)) filtered[key] = params[key]
   }
+  return filtered
+}
+
+/**
+ * 去掉已加载计划各阶段参数中的保留键，防止旧快照或参数写入绕过凭证校验。
+ * @param plan - 从存储读取的计划。
+ * @returns 清理后的计划。
+ */
+function sanitizePlanStageParams(plan: FlexiblePlanState): FlexiblePlanState {
+  const stages = plan.stages.map((stage) => {
+    const params = withoutReservedStageParams(stage.params)
+    if (params === stage.params) return stage
+    return { ...stage, ...(params === undefined ? {} : { params }) }
+  })
+  return { ...plan, stages }
 }
 
 /** Convert a caller-supplied stage into the state-machine stage (status pending). */
@@ -372,8 +386,7 @@ function toFlexibleStage(stage: {
   constraintIds?: readonly string[]
   articleJudgments?: readonly string[]
 }): FlexibleStage {
-  const params = isDataRecord(stage.params) ? stage.params : undefined
-  assertNoReservedStageParams(params)
+  const params = withoutReservedStageParams(stage.params)
   return {
     id: stage.id,
     name: stage.name,
@@ -412,7 +425,7 @@ function renderPlan(plan: unknown): string {
 async function loadPlan(store: FlexiblePlanStore, caseId: string): Promise<FlexiblePlanState> {
   const plan = await store.loadPlan(caseId)
   if (plan === undefined) throw new FlexiblePlanError(`计划 "${caseId}" 不存在（先用 action=create 创建）`)
-  return plan
+  return sanitizePlanStageParams(plan)
 }
 
 /** Default plan store: `<caseDir>/workflow-runs/flexible-plans/`. */
@@ -640,7 +653,6 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
           }
           case 'run': {
             const plan = await loadPlan(store, input.caseId)
-            for (const stage of plan.stages) assertNoReservedStageParams(stage.params)
             const manifest = toManifest(plan)
             const seeds = await prepareRunSeeds(deps, input, input.caseId, cwd)
             const provider = buildWorkflowProvider(

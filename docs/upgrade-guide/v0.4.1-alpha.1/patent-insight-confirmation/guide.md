@@ -17,5 +17,5 @@ Host plugins and deployments that inject `pfe_triples` with insights are affecte
 
 1. Enable `pfieInsightConfirmationEnabled` and configure both `pfieInsightConfirmationIssuer` and `pfieInsightConfirmationKey` on `@deepseek-ai/dsh-patent-tools` so `record_insight_confirmation` is registered.
 2. Call `record_insight_confirmation` to obtain an `insight_confirmation@<digest>` reference for the nodes or candidates the inventor confirmed. Receipts are stored under `<caseDir>/artifacts/` and bind the trimmed source text, so pass the same text that the workflow will use.
-3. Pass the reference in `flexible_plan` `run` as `insightConfirmations`, together with the current `pfe_triples` as `pfeTriples`. `patent_workflow_run` has no confirmation input and cannot carry receipts. Stage `params` cannot carry `insight_confirmations`; `flexible_plan` rejects that reserved key.
+3. Pass the reference in `flexible_plan` `run` as `insightConfirmations`, together with the current `pfe_triples` as `pfeTriples`. `patent_workflow_run` has no confirmation input and cannot carry receipts. Stage `params` cannot carry `insight_confirmations`; `flexible_plan` strips and ignores that reserved key.
 4. Confirm the rendered prompts keep `insight` on confirmed nodes, omit it on unconfirmed nodes, and ignore a receipt issued for different source text.

@@ -121,7 +121,7 @@ export function applyConfirmedCandidates(
 
 确认只对某一个事实版本生效，因此设计不依赖状态跨调用存活，而是增加显式载体。
 
-- `flexible_plan` 的 `run` 增加两个可选入参：`pfeTriples`，经 `parsePfeTriples` 校验后写入状态键 `pfe_triples`；以及 `insightConfirmations`，其凭证引用在工具边界校验（案件、scope、签发方信任、签名）后写入状态键 `insight_confirmations`。`insightConfirmations` 非空时，必须同时配置 `pfieInsightConfirmationIssuer` 与 `pfieInsightConfirmationKey` 并通过 `resolveApprovalSignerSettings` 解析，否则运行以 `setup_required` 失败。阶段 `params` 不得包含保留键 `insight_confirmations`：`create` 与 `add` 拒绝这样的阶段，`run` 在写入种子前复查已加载阶段，因此模型提供的参数不能在已校验的 `insightConfirmations` 路径之外注入或覆盖凭证。配合现有的 `inputText`（映射到 `input` 与 `source_text`），一个首阶段就是 `claim_strategy` 的计划可以在发明人看到的那份快照上运行；每次 `run` 都会重建工作流上下文，所以这个种子就是载体。本设计只承诺首阶段为 `claim_strategy` 的计划；后续撰写阶段依赖同一次计划运行内产生的键，`title`、`tech_domain` 与 `prior_art` 保持可选的计划入参。包含 `extract` 或 `merge` 阶段的计划会在 `merge` 运行时覆盖种下的 `pfe_triples`。
+- `flexible_plan` 的 `run` 增加两个可选入参：`pfeTriples`，经 `parsePfeTriples` 校验后写入状态键 `pfe_triples`；以及 `insightConfirmations`，其凭证引用在工具边界校验（案件、scope、签发方信任、签名）后写入状态键 `insight_confirmations`。`insightConfirmations` 非空时，必须同时配置 `pfieInsightConfirmationIssuer` 与 `pfieInsightConfirmationKey` 并通过 `resolveApprovalSignerSettings` 解析，否则运行以 `setup_required` 失败。阶段 `params` 在创建或添加阶段以及加载持久化计划时去掉保留键 `insight_confirmations`，执行器不会收到它；静默忽略这个无效果值保持对已发布版本曾接受计划的兼容（G.9），同时模型提供的参数不能在已校验的 `insightConfirmations` 路径之外注入或覆盖凭证。配合现有的 `inputText`（映射到 `input` 与 `source_text`），一个首阶段就是 `claim_strategy` 的计划可以在发明人看到的那份快照上运行；每次 `run` 都会重建工作流上下文，所以这个种子就是载体。本设计只承诺首阶段为 `claim_strategy` 的计划；后续撰写阶段依赖同一次计划运行内产生的键，`title`、`tech_domain` 与 `prior_art` 保持可选的计划入参。包含 `extract` 或 `merge` 阶段的计划会在 `merge` 运行时覆盖种下的 `pfe_triples`。
 - `patent_workflow_run` 不接收 `insightConfirmations` 参数，`patent_disclosure_v1` 也不加中途确认门：唯一带 `claim_strategy` 阶段的内置 manifest 在该阶段之后才有唯一审批门，因此全新运行会重新抽取 `pfe_triples` 让先前凭证失效，而恢复的暂停续跑不会再次执行 `claim_strategy`。manifest 校验也拒绝任何跨过审批门的回退，而 `legal_gaps` 会回退到 `extract_problem`。
 - 晋升使用同一个载体：调用方把 `promoted_pfe_triples` 作为 `pfeTriples`，连同同一个 `confirmation_ref` 传入。
 
@@ -173,7 +173,7 @@ export function applyConfirmedCandidates(
 - 把已采纳的 `fill-insight` 重放到已携带相同发明认知的快照时无操作成功；快照里已有不同的发明认知时失败。
 - 把已采纳的 `new-unit` 重放到 `resultUnitId` 已携带相同发明认知文本与 `parentId` 的快照时无操作成功；该 id 处节点的发明认知文本或 `parentId` 不同时失败。
 - `claim-strategy`、`enablement-report` 与 `claim-breadth` 从提示词剔除未确认的发明认知并保留问题、特征与效果；没有凭证的运行没有任何已确认发明认知；含发明认知的非法 `pfe_triples` 回退到 `features` 或 `merge_result`，不泄露原始条目。
-- `flexible_plan` 在 `create`、`add` 与 `run` 拒绝含 `insight_confirmations` 的阶段 `params`，只有已校验的 `insightConfirmations` 引用能进入该状态键。
+- `flexible_plan` 在 `create`、`add` 与加载计划时从阶段 `params` 去掉保留键 `insight_confirmations` 且不报错，只有已校验的 `insightConfirmations` 引用能进入该状态键。
 - `flexible_plan` `run` 在执行任何阶段前拒绝非法 `pfeTriples` 与伪造或不受信任的凭证引用；首阶段是 `claim_strategy` 的计划只在种子快照上解析已确认发明认知。
 - 待确认节点或候选清单超出问题长度上限的审批请求在询问审批服务前失败。
 - 同一份凭证既确认既有节点又采纳候选时，经 `applyConfirmedCandidates` 产出晋升后快照后，被确认的既有节点仍然有效。

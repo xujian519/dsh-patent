@@ -253,7 +253,11 @@ export async function recordRetiredMemberIds(stateRoot: string, memberIds: reado
   })
 }
 
-/** Read every live team record under the state root (missing root = none). */
+/**
+ * Read every live team record under the state root (missing root = none).
+ * @param stateRoot - the patent-teams state root holding one directory per team.
+ * @returns the live teams in directory order, skipping retired and malformed entries.
+ */
 export async function listTeams(stateRoot: string): Promise<TeamState[]> {
   let entries
   try {

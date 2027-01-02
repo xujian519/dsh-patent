@@ -983,7 +983,7 @@ export interface ModelsConfig {
 /** Preview limits synced to the browser. */
 export type Config = DocumentPreviewConfig
 
-/** Preview limits; the browser receives each object through its synced Config and reads it once when the plugin activates. */
+/** Preview limits; Office, Excel, and Rich read their synced Config live, while Markdown and VibeOffice read it on activation. */
 export interface DocumentPreviewConfig {
   /** Transient Office conversion reuse within one Client connection. */
   office: Volatile<OfficeLimits>
@@ -4899,6 +4899,46 @@ export interface Config {
    * leads a case but does not close it alone (default `false`).
    */
   approveClosure: boolean
+  /**
+   * Age after which `patent_teams_status` reports a claimed/in-progress task
+   * whose member is not running as stale (default 120000).
+   */
+  staleTaskWarningMs: number
+  /**
+   * Rejected quality-gate completions after which `patent_teams_status`
+   * reports an unfinished task as circling (default 3).
+   */
+  gateRejectionWarningThreshold: number
+  /**
+   * Sweep persisted teams once at plugin mount for cold-recovery leftovers
+   * (dead-process reassignment flags, owners gone) and arm each cleaned team
+   * for its captain's first live turn. Absolute state roots only (default `true`).
+   */
+  autoReconcileOnMount: boolean
+  /**
+   * Register a member without spawning it and start the child only when the
+   * scheduler first has a ready task or undelivered mail for it, whose text
+   * becomes the member's first prompt instead of an idle welcome turn
+   * (default `true`; `false` restores spawn-on-add).
+   */
+  lazyMemberStart: boolean
+  /**
+   * Per-role default member routes, applied when the `patent_teams_add_member`
+   * call names no route of its own. Keys must be registered role ids; `model`
+   * may stand alone (the captain's provider is kept) while `provider` requires
+   * its `model` (default `{}`, so every member keeps inheriting the captain).
+   */
+  roleModelRoutes: Record<string, RoleModelRoute>
+}
+
+/** One role's default member route; `model` may stand alone (the captain's provider is kept), `provider` may not. */
+export interface RoleModelRoute {
+  /** Provider override for this role's members; requires a matching `model`, so a bare provider swap is rejected. */
+  readonly provider?: string
+  /** Model override for this role's members; may stand alone and keeps the resolved provider. */
+  readonly model?: string
+  /** Reasoning effort override for this role's members, persisted at registration and replayed on the lazy first spawn. */
+  readonly reasoningEffort?: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-teams -->

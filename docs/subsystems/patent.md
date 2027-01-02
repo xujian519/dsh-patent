@@ -714,12 +714,19 @@ async sendMessage( agent: Agent, args: { to: string; content: string; from?: str
  * delivery, a roster change, or a member status edge. The captain leads by
  * waiting on work instead of polling for it. A wait observes announcements
  * only, so durable team state stays authoritative — re-read it after waking.
+ *
+ * With `until: 'members-idle'` the wait instead blocks until the dispatched
+ * work has settled: no member is mid-turn and no assigned task is still
+ * open (pending, claimed, or in progress), re-checking the fresh state on
+ * every change — the captain's "everything reported" barrier after
+ * dispatching a work batch.
  * @param agent - the calling captain.
  * @param timeoutMs - bounded wait from {@link TEAM_WAIT_MIN_MS} through {@link TEAM_WAIT_MAX_MS}.
  * @param signal - caller cancellation for this wait only.
- * @returns whether the wait ended by timeout rather than by a change.
+ * @param options - `until` selects what the wait blocks on: the next change (default) or the dispatched batch settling.
+ * @returns whether the wait ended by timeout rather than by a change or by the batch settling.
  */
-async wait(agent: Agent, timeoutMs: number, signal: AbortSignal): Promise<{ timed_out: boolean }>
+async wait( agent: Agent, timeoutMs: number, signal: AbortSignal, options?: { until?: 'change' | 'members-idle' }, ): Promise<{ timed_out: boolean }>
 
 /**
  * Team snapshot: members with live activity and tasks with status, assignee,
@@ -728,9 +735,29 @@ async wait(agent: Agent, timeoutMs: number, signal: AbortSignal): Promise<{ time
  * inbox page it shows and never schedules or wakes a member.
  * @param agent - the calling captain or member.
  * @param signal - caller cancellation, checked while building the snapshot.
+ * @param options - `includeSummary` adds the run summary computed from the same snapshot;
+ *   `detail` selects full or compact member/task text.
  * @returns the full team status payload.
  */
-async status(agent: Agent, signal?: AbortSignal): Promise<PatentTeamsStatus>
+async status(agent: Agent, signal?: AbortSignal, options?: { includeSummary?: boolean; detail?: 'full' | 'compact' }): Promise<PatentTeamsStatus>
+
+/**
+ * Clean one team's cold-recovery leftovers (dead-process reassignment flags,
+ * open tasks owned by removed members) and run one scheduler dispatch pass.
+ * A handoff this process is still settling is never touched; the sweep is
+ * idempotent, so repeated calls change nothing once the leftovers are gone.
+ * @param workspace - the team's workspace (only consulted for a relative stateDir).
+ * @param teamId - the team to reconcile.
+ * @returns the task ids the cleanup changed.
+ */
+async reconcile(workspace: string, teamId: string): Promise<ReconcileResult>
+
+/**
+ * Sweep every persisted team once for cold-recovery leftovers and arm each
+ * cleaned team for its captain's first live turn. Absolute state roots only;
+ * failures are logged, never thrown, so a mount cannot fail on recovery.
+ */
+runMountReconcile(): void
 
 /**
  * End the team: interrupt all members (best effort), archive the team's

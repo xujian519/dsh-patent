@@ -119,8 +119,11 @@ export interface PatentTeamsConfig {
 
 /** One role's default member route; `model` may stand alone (the captain's provider is kept), `provider` may not. */
 export interface RoleModelRoute {
+  /** Provider override for this role's members; requires a matching `model`, so a bare provider swap is rejected. */
   readonly provider?: string
+  /** Model override for this role's members; may stand alone and keeps the resolved provider. */
   readonly model?: string
+  /** Reasoning effort override for this role's members, persisted at registration and replayed on the lazy first spawn. */
   readonly reasoningEffort?: string
 }
 

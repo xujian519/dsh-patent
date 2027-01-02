@@ -36,6 +36,8 @@ import {
   type RemoveMemberResult,
 } from './member-runtime.ts'
 import { deliverToMember, interruptMember, waitForMemberIdle } from './members.ts'
+import { reconcileOnMount, reconcileTeam, type ReconcileResult } from './reconcile.ts'
+import { summarizeTeam, type TeamRunSummary } from './run-summary.ts'
 import { installTeamScheduler, type TeamScheduler } from './scheduler.ts'
 import { buildTeamStatus } from './status-view.ts'
 import {
@@ -103,6 +105,26 @@ export interface PatentTeamsConfig {
   approveCreation?: boolean
   /** Ask the approval answerers before archiving a team. */
   approveClosure?: boolean
+  /** Age after which a claimed/in-progress task whose member is not running is reported stale (ms). */
+  staleTaskWarningMs: number
+  /** Rejected quality-gate completions after which an unfinished task is reported. */
+  gateRejectionWarningThreshold: number
+  /** Sweep and clean persisted teams once at plugin mount (absolute state roots only). */
+  autoReconcileOnMount: boolean
+  /** Start a registered member only when the scheduler first has work for it. */
+  lazyMemberStart: boolean
+  /** Per-role default LLM routes applied when the member call does not name its own route. */
+  roleModelRoutes: Record<string, RoleModelRoute>
+}
+
+/** One role's default member route; `model` may stand alone (the captain's provider is kept), `provider` may not. */
+export interface RoleModelRoute {
+  /** Provider override for this role's members; requires a matching `model`, so a bare provider swap is rejected. */
+  readonly provider?: string
+  /** Model override for this role's members; may stand alone and keeps the resolved provider. */
+  readonly model?: string
+  /** Reasoning effort override for this role's members, persisted at registration and replayed on the lazy first spawn. */
+  readonly reasoningEffort?: string
 }
 
 /** The caller agent, or a loud failure for non-agent callers. */
@@ -165,6 +187,11 @@ export class PatentTeamsService extends Service {
       stateDir: config.stateDir,
       activity: this.activity,
       deliveryLeaseMs: config.mailboxDeliveryLeaseMs,
+      memberRuntime: {
+        provider: config.memberProvider,
+        ...config.memberMaxDepth === undefined ? {} : { maxDepth: config.memberMaxDepth },
+      },
+      lazyMemberStart: config.lazyMemberStart,
     })
     this.tasks = {
       ctx,
@@ -178,9 +205,8 @@ export class PatentTeamsService extends Service {
     this.members = {
       ctx,
       stateDir: config.stateDir,
-      memberProvider: config.memberProvider,
       ...config.memberModel === undefined ? {} : { memberModel: config.memberModel },
-      ...config.memberMaxDepth === undefined ? {} : { memberMaxDepth: config.memberMaxDepth },
+      roleModelRoutes: config.roleModelRoutes,
       maxMembers: config.maxMembers,
       scheduler: this.scheduler,
       activity: this.activity,
@@ -458,18 +484,67 @@ export class PatentTeamsService extends Service {
    * delivery, a roster change, or a member status edge. The captain leads by
    * waiting on work instead of polling for it. A wait observes announcements
    * only, so durable team state stays authoritative — re-read it after waking.
+   *
+   * With `until: 'members-idle'` the wait instead blocks until the dispatched
+   * work has settled: no member is mid-turn and no assigned task is still
+   * open (pending, claimed, or in progress), re-checking the fresh state on
+   * every change — the captain's "everything reported" barrier after
+   * dispatching a work batch.
    * @param agent - the calling captain.
    * @param timeoutMs - bounded wait from {@link TEAM_WAIT_MIN_MS} through {@link TEAM_WAIT_MAX_MS}.
    * @param signal - caller cancellation for this wait only.
-   * @returns whether the wait ended by timeout rather than by a change.
+   * @param options - `until` selects what the wait blocks on: the next change (default) or the dispatched batch settling.
+   * @returns whether the wait ended by timeout rather than by a change or by the batch settling.
    */
-  async wait(agent: Agent, timeoutMs: number, signal: AbortSignal): Promise<{ timed_out: boolean }> {
+  async wait(
+    agent: Agent,
+    timeoutMs: number,
+    signal: AbortSignal,
+    options?: { until?: 'change' | 'members-idle' },
+  ): Promise<{ timed_out: boolean }> {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < TEAM_WAIT_MIN_MS || timeoutMs > TEAM_WAIT_MAX_MS) {
       throw new Error(`patent_teams_wait: timeout_ms must be an integer from ${TEAM_WAIT_MIN_MS} through ${TEAM_WAIT_MAX_MS}`)
     }
-    const { team } = await captainTeam(agent, this.config.stateDir)
-    const { timedOut } = await this.activity.wait(team.id, timeoutMs, signal)
-    return { timed_out: timedOut }
+    const until = options?.until ?? 'change'
+    if (until === 'change') {
+      const { team } = await captainTeam(agent, this.config.stateDir)
+      const { timedOut } = await this.activity.wait(team.id, timeoutMs, signal)
+      return { timed_out: timedOut }
+    }
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      signal.throwIfAborted()
+      const { team } = await captainTeam(agent, this.config.stateDir)
+      const memberBusy = team.members.some(member => member.status !== 'removed' && member.id !== ''
+        && this.memberRunning(member.id))
+      const workBusy = team.tasks.some(task => task.status === 'claimed'
+        || task.status === 'in_progress'
+        || (task.status === 'pending' && task.assignee !== undefined))
+      if (!memberBusy && !workBusy) return { timed_out: false }
+      const remaining = deadline - Date.now()
+      // v8 ignore next -- a wake's own timer resolves at the deadline first; this check only guards the wake-after-deadline race
+      if (remaining <= 0) return { timed_out: true }
+      const { timedOut } = await this.activity.wait(team.id, remaining, signal)
+      if (timedOut) return { timed_out: true }
+    }
+  }
+
+  /**
+   * Whether the member's agent is registered and mid-turn. A member that is
+   * Whether the member's agent is registered and mid-turn, or mid-settlement:
+   * a turn that ended but whose child activation has not finished settling is
+   * still running. A member that is not live (cold or unspawned) is not
+   * running; its outstanding assignment is accounted for by the task-state
+   * half of the members-idle check.
+   * @param memberId - the member's session id, as stored in durable team state.
+   */
+  private memberRunning(memberId: string): boolean {
+    if (this.ctx.get('agents')?.get(SessionId(memberId))?.status === 'running') return true
+    // A member whose turn ended but whose child activation has not finished
+    // settling is still busy: the settled completion notice reaches the
+    // captain's inbox before subagent/end, so resolving only after it
+    // guarantees the notice is already readable.
+    return this.scheduler.isSettling(memberId)
   }
 
   /**
@@ -479,14 +554,53 @@ export class PatentTeamsService extends Service {
    * inbox page it shows and never schedules or wakes a member.
    * @param agent - the calling captain or member.
    * @param signal - caller cancellation, checked while building the snapshot.
+   * @param options - `includeSummary` adds the run summary computed from the same snapshot;
+   *   `detail` selects full or compact member/task text.
    * @returns the full team status payload.
    */
-  async status(agent: Agent, signal?: AbortSignal): Promise<PatentTeamsStatus> {
+  async status(agent: Agent, signal?: AbortSignal, options?: { includeSummary?: boolean; detail?: 'full' | 'compact' }): Promise<PatentTeamsStatus> {
     return buildTeamStatus({
       ctx: this.ctx,
       stateDir: this.config.stateDir,
       deliveryLeaseMs: this.config.mailboxDeliveryLeaseMs,
+      staleTaskWarningMs: this.config.staleTaskWarningMs,
+      gateRejectionWarningThreshold: this.config.gateRejectionWarningThreshold,
+      detail: options?.detail ?? 'full',
+      // The summary carries a wall-clock duration, so it is opt-in: the default
+      // read stays byte-identical for replays and for repeated captain reads.
+      includeSummary: options?.includeSummary === true,
     }, agent, signal)
+  }
+
+  /**
+   * Clean one team's cold-recovery leftovers (dead-process reassignment flags,
+   * open tasks owned by removed members) and run one scheduler dispatch pass.
+   * A handoff this process is still settling is never touched; the sweep is
+   * idempotent, so repeated calls change nothing once the leftovers are gone.
+   * @param workspace - the team's workspace (only consulted for a relative stateDir).
+   * @param teamId - the team to reconcile.
+   * @returns the task ids the cleanup changed.
+   */
+  async reconcile(workspace: string, teamId: string): Promise<ReconcileResult> {
+    return reconcileTeam({
+      ctx: this.ctx,
+      stateDir: this.config.stateDir,
+      scheduler: this.scheduler,
+    }, workspace, teamId)
+  }
+
+  /**
+   * Sweep every persisted team once for cold-recovery leftovers and arm each
+   * cleaned team for its captain's first live turn. Absolute state roots only;
+   * failures are logged, never thrown, so a mount cannot fail on recovery.
+   */
+  runMountReconcile(): void {
+    if (!this.config.autoReconcileOnMount) return
+    reconcileOnMount(this.ctx, {
+      ctx: this.ctx,
+      stateDir: this.config.stateDir,
+      scheduler: this.scheduler,
+    })
   }
 
   /**
@@ -630,6 +744,7 @@ export class PatentTeamsService extends Service {
             ...taskBase(task),
             ...task.output !== undefined ? { output: task.output } : {},
           })),
+          summary: summarizeTeam(team),
         },
       }
     }
@@ -644,6 +759,7 @@ export class PatentTeamsService extends Service {
         members: team.members.length,
         tasks: team.tasks.length,
         completed_tasks: team.tasks.filter(task => task.status === 'completed').length,
+        summary: summarizeTeam(team),
       })
     }
     return { mode: 'list', teams }
@@ -731,6 +847,8 @@ export interface PatentTeamsStatus {
   mailbox_warning_count: number
   /** Tasks that are ready to move but whose lifecycle state hides that (captain-owned claims, pending ready work). */
   lifecycle_warnings: string[]
+  /** Run summary when the caller passed `include_summary`; carries a wall-clock duration, so it is opt-in. */
+  summary?: TeamRunSummary
 }
 
 /** One archived-team summary row. */
@@ -741,6 +859,8 @@ export interface PatentTeamsArchiveSummary {
   members: number
   tasks: number
   completed_tasks: number
+  /** Reproducible run counters projected from the archived record. */
+  summary: TeamRunSummary
 }
 
 /** One archived team's detail record (members and tasks as archived). */
@@ -751,6 +871,8 @@ export interface PatentTeamsArchiveDetail {
   description?: string
   members: { name: string; role: string }[]
   tasks: { id: string; subject: string; status: string; assignee: string; dependencies: string[]; output?: string }[]
+  /** Reproducible run counters projected from the archived record. */
+  summary: TeamRunSummary
 }
 
 /** The payload returned by {@link PatentTeamsService.archive}: the listing or one team's detail. */

@@ -42,7 +42,7 @@ afterEach(async () => {
   root = undefined
 })
 
-async function boot(): Promise<Context> {
+async function boot(config?: string): Promise<Context> {
   root = await mkdtemp(join(tmpdir(), 'dsh-patent-teams-loader-'))
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
@@ -55,6 +55,7 @@ async function boot(): Promise<Context> {
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tool-subagent-control'",
     "- name: '@deepseek-ai/dsh-patent-teams'",
+    ...(config === undefined ? [] : ['  config:', ...config.split('\n').map(line => `    ${line}`)]),
     '',
   ].join('\n'))
 
@@ -89,6 +90,16 @@ async function boot(): Promise<Context> {
 }
 
 describe('dsh-patent-teams real Loader composition', () => {
+  it('fails the plugin at load when a role route names a provider without its model', async () => {
+    // The loader contains one entry's start failure as a warn and keeps the
+    // rest of the composition, so the plugin never mounts its service; a
+    // well-formed route still mounts, pinning the failure to the route rule.
+    const bad = await boot('roleModelRoutes:\n  researcher:\n    provider: x')
+    expect(bad.get('patentTeams')).toBeUndefined()
+    const good = await boot('roleModelRoutes:\n  researcher:\n    model: m')
+    expect(good.get('patentTeams')).toBeDefined()
+  })
+
   it('mounts the service, all twelve tools, and the usage section', async () => {
     const ctx = await boot()
     expect(ctx.get('patentTeams')).toBeDefined()

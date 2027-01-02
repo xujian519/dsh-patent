@@ -163,13 +163,15 @@ function renderArchive(archive: PatentTeamsArchive): string {
       return [
         `Archived teams (${archive.teams.length}):`,
         ...archive.teams.map(team =>
-          `  - ${team.team_id} "${team.team_name}" (${team.completed_tasks}/${team.tasks} tasks completed, ${team.members} members)`),
+          `  - ${team.team_id} "${team.team_name}" (${team.completed_tasks}/${team.tasks} tasks completed, ${team.members} members, ${Math.round(team.summary.completion_ratio_excluding_cancelled * 100)}% excl. cancelled, wall ${Math.round(team.summary.wall_duration_ms / 1000)}s)`),
       ].join('\n')
     }
     case 'detail': {
       const team = archive.team
+      const s = team.summary
       return [
         `Archived team "${team.team_name}" (id ${team.team_id})`,
+        `Run summary: ${s.completed_tasks}/${s.total_tasks} completed (${Math.round(s.completion_ratio * 100)}%; ${Math.round(s.completion_ratio_excluding_cancelled * 100)}% excl. cancelled), ${s.open_tasks} open, ${s.failed_tasks} failed, ${s.cancelled_tasks} cancelled, attempts ${s.total_attempts}, gate rejections ${s.total_gate_rejections}, wall ${Math.round(s.wall_duration_ms / 1000)}s (includes approval waits)`,
         `Members (${team.members.length}):`,
         ...team.members.map(member => `  - ${member.name}${member.role === '' ? '' : ` [${member.role}]`}`),
         `Tasks (${team.tasks.length}):`,
@@ -193,6 +195,34 @@ function renderArchive(archive: PatentTeamsArchive): string {
  * policy belongs to the service so every caller of the capability is gated.
  * @param ctx - the plugin context (injects `tools`); `ctx.patentTeams` must be mounted.
  */
+/**
+ * The reasoning-effort suffix shared by the add_member result render's two
+ * phrasings.
+ * @param reasoningEffort - the member's effort override, when any.
+ * @returns the comma-prefixed suffix, or the empty string.
+ */
+function reasoningSuffix(reasoningEffort: string | undefined): string {
+  return reasoningEffort === undefined ? '' : `, reasoning ${reasoningEffort}`
+}
+
+/**
+ * The wait result line: what happened and what the captain should read next.
+ * The four strings are pinned by the patent-team snapshot.
+ * @param timedOut - whether the wait window elapsed without the awaited condition.
+ * @param until - the selected wait mode.
+ * @returns the model-visible status line.
+ */
+function waitResultText(timedOut: boolean, until: 'change' | 'members-idle' | undefined): string {
+  if (!timedOut) {
+    return until === 'members-idle'
+      ? 'Every member is between turns. Re-read patent_teams_status for the authoritative state.'
+      : 'Team change observed. Re-read patent_teams_status for the authoritative state.'
+  }
+  return until === 'members-idle'
+    ? 'Not every member went idle within the wait window. Re-read patent_teams_status: a member is still mid-turn — wait again or decide without it.'
+    : 'No team change within the wait window. Re-read patent_teams_status: nothing advanced on its own, so decide the next dispatch or hand the decision to the user.'
+}
+
 export function registerPatentTeamsTools(ctx: Context): void {
   const teams: PatentTeamsService = ctx.patentTeams
   registerTeamAndMemberTools(ctx, teams)
@@ -262,7 +292,9 @@ function registerTeamAndMemberTools(ctx: Context, teams: PatentTeamsService): vo
       },
       render: (_args, value) => [{
         type: 'text',
-        text: `Member "${value.member_name}" added (subagent id ${value.member_id}, ${value.provider}/${value.model}${value.reasoning_effort === undefined ? '' : `, reasoning ${value.reasoning_effort}`}, status ${value.status}).`,
+        text: value.member_id === ''
+          ? `Member "${value.member_name}" registered (${value.provider}/${value.model}${reasoningSuffix(value.reasoning_effort)}); the subagent starts on its first ready task or message.`
+          : `Member "${value.member_name}" added (subagent id ${value.member_id}, ${value.provider}/${value.model}${reasoningSuffix(value.reasoning_effort)}, status ${value.status}).`,
       }],
     },
     async execute(args, exec) {
@@ -462,6 +494,12 @@ function registerTaskAttemptTools(ctx: Context, teams: PatentTeamsService): void
  * @param teams - the mounted patent teams service the tools delegate to.
  */
 function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService): void {
+  registerReportAndArchiveToolsSend(ctx, teams)
+  registerWaitAndStatusTools(ctx, teams)
+  registerReportAndArchiveToolsArchiveTail(ctx, teams)
+}
+
+function registerReportAndArchiveToolsSend(ctx: Context, teams: PatentTeamsService): void {
   ctx.tools.register(defineTool({
     name: 'patent_teams_send_message',
     description: 'Send a message to the captain or to a teammate. Messages go straight into the recipient\'s mailbox; when the captain agent is online the plugin also schedules live delivery (member recipients get the message as their next turn; a running captain sees it at the nearest model step). No relay is involved: teammates talk to each other directly.',
@@ -491,13 +529,26 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
     },
   }))
 
+}
+
+/**
+ * The wait/status pair: the captain's core waiting loop and its read.
+ * @param ctx - the plugin context (injects `tools`).
+ * @param teams - the mounted service the tools call.
+ */
+function registerWaitAndStatusTools(ctx: Context, teams: PatentTeamsService): void {
   ctx.tools.register(defineTool({
     name: 'patent_teams_wait',
-    description: 'Wait until the team\'s next change — a task transition, a teammate report, a roster change, or a member starting or stopping work — and return as soon as it happens. Captain only. After every dispatch, call this once instead of polling: it blocks until work moves, so a timeout means nothing moved in that window (dispatch, take over, or ask the user — do not wait again for the same thing). It never wakes a member. Team state is durable and authoritative: re-read patent_teams_status when the wait returns.',
+    description: 'Wait until the team\'s next change — a task transition, a teammate report, a roster change, or a member starting or stopping work — and return as soon as it happens. Captain only. After every dispatch, call this once instead of polling: it blocks until work moves, so a timeout means nothing moved in that window (dispatch, take over, or ask the user — do not wait again for the same thing). It never wakes a member. With until="members-idle" it instead blocks until every member is between turns, which settles all in-flight member work before the next read. Team state is durable and authoritative: re-read patent_teams_status when the wait returns.',
     parameters: {
       timeout_ms: {
         type: 'integer',
         description: `Wait duration in milliseconds, from ${TEAM_WAIT_MIN_MS} through ${TEAM_WAIT_MAX_MS}. Defaults to ${TEAM_WAIT_DEFAULT_MS}.`,
+      },
+      until: {
+        type: 'string',
+        enum: ['change', 'members-idle'],
+        description: 'What to wait for. "change" (default) resolves at the team\'s next change. "members-idle" resolves once every member is between turns — use it after dispatching a work batch when the next step needs every member\'s result settled.',
       },
     },
     output: {
@@ -508,22 +559,32 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
           timed_out: { type: 'boolean', required: true },
         },
       },
-      render: (_args, value) => [{
+      render: (args: { until?: 'change' | 'members-idle' }, value) => [{
         type: 'text',
-        text: value.timed_out
-          ? 'No team change within the wait window. Re-read patent_teams_status: nothing advanced on its own, so decide the next dispatch or hand the decision to the user.'
-          : 'Team change observed. Re-read patent_teams_status for the authoritative state.',
+        text: waitResultText(value.timed_out, args.until),
       }],
     },
     async execute(args, exec) {
-      return teams.wait(callingAgent(exec), args.timeout_ms ?? TEAM_WAIT_DEFAULT_MS, exec.signal)
+      return teams.wait(
+        callingAgent(exec),
+        args.timeout_ms ?? TEAM_WAIT_DEFAULT_MS,
+        exec.signal,
+        args.until === undefined ? undefined : { until: args.until },
+      )
     },
   }))
 
   ctx.tools.register(defineTool({
     name: 'patent_teams_status',
-    description: 'Team snapshot: members with live activity and tasks with status/assignee/dependencies/output. Captains also see every team mailbox; members see only their own inbox. Read it before dispatching and again after patent_teams_wait returns; it is a point-in-time snapshot, so never poll it in a loop.',
-    parameters: {},
+    description: 'Team snapshot: members with live activity and tasks with status/assignee/dependencies/output. Captains also see every team mailbox; members see only their own inbox. Read it before dispatching and again after patent_teams_wait returns; it is a point-in-time snapshot, so never poll it in a loop. Pass include_summary once at a run boundary to get the reproducible task/run counters.',
+    parameters: {
+      include_summary: { type: 'boolean', description: 'Also return the run summary (task counters and wall-clock duration); default false keeps the read free of time-dependent fields.' },
+      detail: {
+        type: 'string',
+        enum: ['full', 'compact'],
+        description: 'Payload detail. "full" (default) includes role contracts and 300-character output previews. "compact" keeps every task state-machine field but drops the per-role static contract text and shortens output previews to 120 characters — use it for routine wait→read loops.',
+      },
+    },
     output: {
       schema: { type: 'object', additionalProperties: true, properties: {} },
       render: (_args, value) => {
@@ -531,11 +592,18 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService):
         return [{ type: 'text', text: renderStatus(value) }]
       },
     },
-    async execute(_args, exec) {
-      return jsonObject(await teams.status(callingAgent(exec), exec.signal), 'patent_teams_status')
+    async execute(args, exec) {
+      const typed = args as { include_summary?: boolean | undefined; detail?: 'full' | 'compact' | undefined }
+      const includeSummary = typed.include_summary === true
+      return jsonObject(await teams.status(callingAgent(exec), exec.signal, {
+        includeSummary,
+        ...typed.detail !== undefined ? { detail: typed.detail } : {},
+      }), 'patent_teams_status')
     },
   }))
+}
 
+function registerReportAndArchiveToolsArchiveTail(ctx: Context, teams: PatentTeamsService): void {
   ctx.tools.register(defineTool({
     name: 'patent_teams_archive',
     description: 'List this workspace\'s archived teams (kept by patent_teams_delete), or show one archived team\'s members and tasks in detail. Read-only.',

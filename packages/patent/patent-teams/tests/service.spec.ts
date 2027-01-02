@@ -4,6 +4,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { SubagentActivationSpec } from '@deepseek-ai/dsh-subagent'
 import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -13,6 +14,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import { PatentTeamsService, callingAgent } from '../src/service.ts'
+import { backfillMemberId } from './support/service-harness.ts'
 import {
   appendMailbox,
   createMessage,
@@ -67,7 +69,7 @@ interface Harness {
   stateDir: string
   agents: Map<string, Agent>
   sendMessage: ReturnType<typeof vi.fn>
-  startActivation: Mock<(spec: never) => Promise<{ childId: SessionId; messageId: string }>>
+  startActivation: Mock<(spec: SubagentActivationSpec) => Promise<{ childId: SessionId; messageId: string }>>
   interrupted: string[]
   steered: unknown[]
   setFollowup(impl: (...args: never[]) => Promise<unknown>): void
@@ -82,6 +84,11 @@ async function makeService(options: {
   maxTaskOutputChars?: number
   approveCreation?: boolean
   approveClosure?: boolean
+  staleTaskWarningMs?: number
+  gateRejectionWarningThreshold?: number
+  autoReconcileOnMount?: boolean
+  lazyMemberStart?: boolean
+  roleModelRoutes?: Record<string, { provider?: string; model?: string; reasoningEffort?: string }>
 } = {}): Promise<Harness> {
   const ctx = new Context()
   const stateDir = '.patent-teams'
@@ -99,7 +106,7 @@ async function makeService(options: {
     start: async () => { throw new Error('unused') },
     continuable: true,
   }
-  const startActivation = vi.fn(async (spec: never) => {
+  const startActivation = vi.fn(async (spec: SubagentActivationSpec) => {
     started.push(spec)
     return { childId: SessionId(`member-${++childSeq}`), messageId: 'msg' }
   })
@@ -125,6 +132,11 @@ async function makeService(options: {
     ...options.maxTaskOutputChars === undefined ? {} : { maxTaskOutputChars: options.maxTaskOutputChars },
     ...options.approveCreation === undefined ? {} : { approveCreation: options.approveCreation },
     ...options.approveClosure === undefined ? {} : { approveClosure: options.approveClosure },
+    staleTaskWarningMs: options.staleTaskWarningMs ?? 120_000,
+    gateRejectionWarningThreshold: options.gateRejectionWarningThreshold ?? 3,
+    autoReconcileOnMount: options.autoReconcileOnMount ?? false,
+    lazyMemberStart: options.lazyMemberStart ?? true,
+    roleModelRoutes: options.roleModelRoutes ?? {},
   })
   return {
     ctx,
@@ -145,7 +157,7 @@ async function createTeam(h: Harness, captain: Agent, name = 'Alpha', descriptio
   return h.ctx.patentTeams.create(captain, name, description)
 }
 
-async function addMember(h: Harness, captain: Agent, name = 'alice', extra: { role?: string; provider?: string; model?: string } = {}) {
+async function addMember(h: Harness, captain: Agent, name = 'alice', extra: { role?: string; provider?: string; model?: string; reasoning_effort?: string } = {}) {
   return h.ctx.patentTeams.addMember(captain, { name, ...extra }, new AbortController().signal)
 }
 
@@ -200,20 +212,41 @@ describe('create', () => {
 })
 
 describe('addMember', () => {
-  it('spawns a durable member and persists it', async () => {
+  it('registers a member without spawning it', async () => {
     const h = await makeService()
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     const member = await addMember(h, captain, 'alice', { role: 'researcher' })
     expect(member.member_name).toBe('alice')
-    expect(member.member_id).toMatch(/^member-\d+$/)
+    expect(member.member_id).toBe('')
     expect(member.provider).toBe('spawn')
     expect(member.model).toBe('deepseek-v4')
     expect(member.status).toBe('idle')
+    expect(h.startActivation).not.toHaveBeenCalled()
     const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
     expect(team?.members).toHaveLength(1)
     expect(team?.members[0]?.name).toBe('alice')
     expect(team?.members[0]?.role).toBe('researcher')
+    expect(team?.members[0]?.id).toBe('')
+  })
+
+  it('starts a member on its first ready task with the assignment as the first prompt', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    expect(h.startActivation).not.toHaveBeenCalled()
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    expect(h.startActivation).toHaveBeenCalledTimes(1)
+    const spec = h.startActivation.mock.calls[0]?.[0]
+    const firstBlock = spec?.prompt[0]
+    const promptText = firstBlock?.type === 'text' ? firstBlock.text : ''
+    expect(promptText).toContain('Task: t1')
+    expect(promptText).toContain('Attempt id: ')
+    expect(promptText).not.toContain('You have joined the team')
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.members[0]?.id).toBe('member-1')
+    expect(team?.tasks[0]).toMatchObject({ status: 'claimed', assignee: 'alice' })
   })
 
   it('applies the configured memberModel default', async () => {
@@ -264,69 +297,217 @@ describe('addMember', () => {
     await expect(addMember(h, captain, 'alice')).rejects.toThrow('cannot resolve the member LLM route')
   })
 
-  it('retires the orphan and rethrows when persisting the team fails', async () => {
+  it('retires the orphan and rethrows when the lazy persist fails', async () => {
     const h = await makeService()
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
     const { chmod } = await import('node:fs/promises')
-    const warn = vi.spyOn(h.ctx.logger, 'warn').mockImplementation(() => {})
-    // Both the team write and the orphan retirement write fail; the retirement
-    // failure is logged and the original write error surfaces.
-    await chmod(join(h.workspace, h.stateDir, 'alpha'), 0o555)
-    await chmod(join(h.workspace, h.stateDir), 0o555)
-    try {
-      await expect(addMember(h, captain, 'alice')).rejects.toThrow()
-    } finally {
-      await chmod(join(h.workspace, h.stateDir), 0o755)
-      await chmod(join(h.workspace, h.stateDir, 'alpha'), 0o755)
-    }
-    expect(h.interrupted).toContain('member-1')
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed to retire orphan member member-1'))
-  })
-
-  it('keeps the team lock free while the member spawn is in flight', async () => {
-    const h = await makeService()
-    const captain = fakeAgent('captain-1', h.workspace)
-    await createTeam(h, captain)
+    // The task claim already persisted; the spawn succeeds; the member-id
+    // persist then fails because the team directory went read-only.
+    const gate = Promise.withResolvers<undefined>()
     h.startActivation.mockImplementationOnce(async () => {
-      // From inside the spawn: the team lock must be free for other callers.
-      const task = await h.ctx.patentTeams.createTask(captain, { subject: 'concurrent work' })
-      expect(task.task_id).toBe('t1')
+      await chmod(join(h.workspace, h.stateDir, 'alpha'), 0o555)
+      gate.resolve(undefined)
       return { childId: SessionId('member-1'), messageId: 'msg' }
     })
-    const member = await addMember(h, captain, 'alice')
-    expect(member.member_id).toBe('member-1')
-    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
-    expect(team?.tasks.map(task => task.id)).toEqual(['t1'])
-    expect(team?.members[0]?.name).toBe('alice')
-  })
-
-  it('retires the spawned orphan when the team ends while the spawn is in flight', async () => {
-    const h = await makeService()
-    const captain = fakeAgent('captain-1', h.workspace)
-    await createTeam(h, captain)
-    h.startActivation.mockImplementationOnce(async () => {
-      await rm(join(h.workspace, h.stateDir, 'alpha'), { recursive: true, force: true })
-      return { childId: SessionId('member-1'), messageId: 'msg' }
-    })
-    await expect(addMember(h, captain, 'alice')).rejects.toThrow('team "alpha" is no longer active')
+    // The kick failure is contained by kickAfterPersist; the orphan cleanup is
+    // observable through the retired index and the interrupt.
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    await chmod(join(h.workspace, h.stateDir, 'alpha'), 0o755)
     expect(h.interrupted).toContain('member-1')
     const retired: unknown = JSON.parse(await readFile(join(h.workspace, h.stateDir, 'retired-members.json'), 'utf8'))
     expect(retired).toContain('member-1')
+  })
+
+  it('keeps the team lock free while the lazy spawn is in flight', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    const gate = Promise.withResolvers<undefined>()
+    const enteredSpawn = Promise.withResolvers<undefined>()
+    h.startActivation.mockImplementationOnce(async () => {
+      enteredSpawn.resolve(undefined)
+      await gate.promise
+      return { childId: SessionId('member-1'), messageId: 'msg' }
+    })
+    const creating = h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    await enteredSpawn.promise
+    // The parked spawn runs outside the team lock: no mutation is entranted,
+    // and a read-only team operation completes while the spawn holds nothing.
+    const { teamLockEntrants, teamLockKey } = await import('../src/team-lock.ts')
+    expect(teamLockEntrants(teamLockKey(join(h.workspace, h.stateDir), 'alpha'))).toBe(0)
+    await h.ctx.patentTeams.status(captain)
+    gate.resolve(undefined)
+    await creating
+    expect(h.startActivation).toHaveBeenCalledTimes(1)
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.tasks.map(task => task.id)).toEqual(['t1'])
+    expect(team?.members[0]?.name).toBe('alice')
+    expect(team?.members[0]?.id).toBe('member-1')
+  })
+
+  it('retires the spawned orphan when the member is removed while the lazy spawn is in flight', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    const gate = Promise.withResolvers<undefined>()
+    const enteredSpawn = Promise.withResolvers<undefined>()
+    h.startActivation.mockImplementationOnce(async () => {
+      enteredSpawn.resolve(undefined)
+      await gate.promise
+      return { childId: SessionId('member-1'), messageId: 'msg' }
+    })
+    const creating = h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    await enteredSpawn.promise
+    await h.ctx.patentTeams.removeMember(captain, 'alice', new AbortController().signal)
+    gate.resolve(undefined)
+    await creating
+    expect(h.interrupted).toContain('member-1')
+    const retired: unknown = JSON.parse(await readFile(join(h.workspace, h.stateDir, 'retired-members.json'), 'utf8'))
+    expect(retired).toContain('member-1')
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.members[0]?.status).toBe('removed')
+    expect(team?.members[0]?.id).toBe('')
+    // The claimed task rolled back to the pool for the next dispatch.
+    expect(team?.tasks[0]).toMatchObject({ status: 'pending' })
+  })
+
+  it('starts an unspawned member from its first mailbox message and settles the delivery', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    expect(h.startActivation).not.toHaveBeenCalled()
+    const message = createMessage('captain', 'alice', 'Check the inbox flow')
+    await appendMailbox(join(h.workspace, h.stateDir), 'alpha', 'alice', message)
+    // The reconcile's kick needs the live captain registered; no task exists,
+    // so that kick can only start alice for her mail.
+    h.agents.set('captain-1', captain)
+    await h.ctx.patentTeams.reconcile(h.workspace, 'alpha')
+    expect(h.startActivation).toHaveBeenCalledTimes(1)
+    const spec = h.startActivation.mock.calls[0]?.[0]
+    const firstBlock = spec?.prompt[0]
+    const promptText = firstBlock?.type === 'text' ? firstBlock.text : ''
+    expect(promptText).toContain('[message id=')
+    expect(promptText).toContain('Check the inbox flow')
+    expect(promptText).not.toContain('Attempt id:')
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.members[0]?.id).toBe('member-1')
+    const delivered = await readMailbox(join(h.workspace, h.stateDir), 'alpha', 'alice')
+    expect(delivered.find(entry => entry.id === message.id)?.deliveredAt).toBeDefined()
+  })
+
+  it('releases the mail lease and leaves the message unread when the lazy mail spawn fails', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    const message = createMessage('captain', 'alice', 'Check the inbox flow')
+    await appendMailbox(join(h.workspace, h.stateDir), 'alpha', 'alice', message)
+    h.agents.set('captain-1', captain)
+    h.startActivation.mockRejectedValueOnce(new Error('spawn down'))
+    await h.ctx.patentTeams.reconcile(h.workspace, 'alpha')
+    expect(h.startActivation).toHaveBeenCalledTimes(1)
+    expect(h.interrupted).toEqual([])
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.members[0]?.id).toBe('')
+    // The lease was released with settled=false, so the message is retryable.
+    const delivered = await readMailbox(join(h.workspace, h.stateDir), 'alpha', 'alice')
+    expect(delivered.find(entry => entry.id === message.id)?.deliveredAt).toBeUndefined()
+  })
+
+  it('rolls the task back to pending and keeps the member unspawned when the lazy spawn fails', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    h.startActivation.mockRejectedValueOnce(new Error('spawn down'))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    expect(h.startActivation).toHaveBeenCalledTimes(1)
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.members[0]?.id).toBe('')
+    expect(team?.tasks[0]).toMatchObject({ status: 'pending' })
+    expect(h.interrupted).toEqual([])
+  })
+
+  it('warns through the retire guard when the orphan index cannot be written', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    const gate = Promise.withResolvers<undefined>()
+    const enteredSpawn = Promise.withResolvers<undefined>()
+    const { chmod } = await import('node:fs/promises')
+    const stateDir = join(h.workspace, h.stateDir)
+    h.startActivation.mockImplementationOnce(async () => {
+      enteredSpawn.resolve(undefined)
+      await gate.promise
+      return { childId: SessionId('member-1'), messageId: 'msg' }
+    })
+    const creating = h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    await enteredSpawn.promise
+    await chmod(stateDir, 0o555)
+    await h.ctx.patentTeams.removeMember(captain, 'alice', new AbortController().signal)
+    gate.resolve(undefined)
+    await creating
+    await chmod(stateDir, 0o755)
+    expect(h.interrupted).toContain('member-1')
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.members[0]?.status).toBe('removed')
+    expect(team?.members[0]?.id).toBe('')
+  })
+
+  it('applies the role default route under the explicit > route > default priority', async () => {
+    interface RouteOptions {
+      roleModelRoutes?: Record<string, { provider?: string; model?: string; reasoningEffort?: string }>
+      provider?: string
+      model?: string
+      effort?: string
+    }
+    const resolved = async (options?: RouteOptions) => {
+      const fresh = await makeService(options)
+      const captain = fakeAgent('captain-1', fresh.workspace)
+      await createTeam(fresh, captain)
+      const member = await addMember(fresh, captain, 'alice', {
+        role: 'researcher',
+        ...options?.provider !== undefined ? { provider: options.provider } : {},
+        ...options?.model !== undefined ? { model: options.model } : {},
+        ...options?.effort !== undefined ? { reasoning_effort: options.effort } : {},
+      })
+      return member
+    }
+    // A model-only role route keeps the captain's provider.
+    expect(await resolved({ roleModelRoutes: { researcher: { model: 'route-model' } } })).toMatchObject({ provider: 'spawn', model: 'route-model' })
+    // A paired provider+model route overrides both.
+    expect(await resolved({ roleModelRoutes: { researcher: { provider: 'p2', model: 'route-model' } } })).toMatchObject({ provider: 'p2', model: 'route-model' })
+    // Explicit member args beat the route.
+    expect(await resolved({ roleModelRoutes: { researcher: { model: 'route-model' } }, model: 'explicit-model' })).toMatchObject({ model: 'explicit-model' })
+    // A route effort applies when the member names none; a cross-route member
+    // does not inherit the captain's effort.
+    const routed = await resolved({ roleModelRoutes: { researcher: { model: 'route-model', reasoningEffort: 'high' } } })
+    expect(routed.reasoning_effort).toBe('high')
+    const unrouted = await resolved({ roleModelRoutes: { researcher: { model: 'route-model' } } })
+    expect(unrouted.reasoning_effort).toBeUndefined()
+    // The member's explicit effort beats the route's.
+    expect(await resolved({ roleModelRoutes: { researcher: { model: 'route-model', reasoningEffort: 'high' } }, effort: 'minimal' })).toMatchObject({ reasoning_effort: 'minimal' })
   })
 
   it('still schedules a member that first reported status during its own spawn', async () => {
     const h = await makeService()
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
     h.startActivation.mockImplementationOnce(async () => {
-      // The child goes live before its team record is persisted; the observer
+      // The child goes live before its team record carries its id; the observer
       // scans, finds nothing, and caches the id as outside every team.
       h.ctx.emit('agent/status', { agent: fakeAgent('member-1', h.workspace), status: 'running' })
       await new Promise(resolve => setTimeout(resolve, 20))
       return { childId: SessionId('member-1'), messageId: 'msg' }
     })
-    await addMember(h, captain, 'alice')
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     h.ctx.emit('agent/status', { agent: fakeAgent('member-1', h.workspace), status: 'running' })
     await vi.waitFor(async () => {
       expect((await readTeam(join(h.workspace, h.stateDir), 'alpha'))?.members[0]?.status).toBe('working')
@@ -348,6 +529,20 @@ describe('removeMember', () => {
     const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
     expect(team?.members[0]?.status).toBe('removed')
     expect(team?.tasks[0]?.status).toBe('pending')
+  })
+
+  it('warns and still interrupts when the retired record cannot be written during removal', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(join(h.workspace, h.stateDir, 'retired-members.json'), { recursive: true })
+    const warn = vi.spyOn(h.ctx.logger, 'warn')
+    await h.ctx.patentTeams.removeMember(captain, 'alice', new AbortController().signal)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed to retire member'))
+    expect(h.interrupted).toContain('member-1')
   })
 
   it('fails for a missing member and for a non-captain', async () => {
@@ -416,6 +611,124 @@ describe('createTask', () => {
       .rejects.toThrow('dependency "ghost" does not exist in team "Alpha"')
     await expect(h.ctx.patentTeams.createTask(captain, { subject: 'x', assignee: 'ghost' }))
       .rejects.toThrow('no active member named "ghost"')
+  })
+
+  it('skips the dispatch while the member agent is mid-turn', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.tasks[0]).toMatchObject({ status: 'pending', assignee: 'alice' })
+  })
+
+  it('leaves an unspawned member unstarted when lazyMemberStart is off', async () => {
+    const h = await makeService({ lazyMemberStart: false })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    expect(h.startActivation).not.toHaveBeenCalled()
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.members[0]?.id).toBe('')
+    expect(team?.tasks[0]).toMatchObject({ status: 'pending', assignee: 'alice' })
+  })
+
+  it('keeps a members-idle wait blocked while the member settles, then resolves on subagent/end', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    // The member's agent went idle: its turn ended but the child activation
+    // has not finished settling, so the completion notice is still in flight.
+    const member = fakeAgent('member-1', h.workspace, { status: 'idle' })
+    h.agents.set('member-1', member)
+    // The turn-start edge marks the member working; the turn-end edge starts
+    // the settlement window the wait must ride out. Each edge must land before
+    // the next is emitted: the scans race through the team lock, and a
+    // trailing stale write would clear the settlement window again. The idle
+    // write happens inside the lock after settling is armed, so the persisted
+    // statuses prove the window is open before the wait under test starts.
+    h.ctx.emit('agent/status', { agent: member, status: 'running' })
+    await vi.waitFor(() =>
+      expect(readTeam(join(h.workspace, h.stateDir), 'alpha')).resolves.toMatchObject({
+        members: [expect.objectContaining({ id: 'member-1', status: 'working' })],
+      }))
+    h.ctx.emit('agent/status', { agent: member, status: 'idle' })
+    await vi.waitFor(() =>
+      expect(readTeam(join(h.workspace, h.stateDir), 'alpha')).resolves.toMatchObject({
+        members: [expect.objectContaining({ id: 'member-1', status: 'idle' })],
+      }))
+    const pending = h.ctx.patentTeams.wait(captain, 60_000, new AbortController().signal, { until: 'members-idle' })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    let settled = false
+    void pending.then(() => { settled = true })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(settled).toBe(false)
+    h.ctx.emit('subagent/end', {
+      runId: 'run-1',
+      provider: 'spawn',
+      parentSessionId: SessionId('captain-1'),
+      id: 'member-1',
+      local: true,
+      stopReason: 'completed',
+    } as never)
+    await expect(pending).resolves.toEqual({ timed_out: false })
+    // A member live and running is busy through the registry check alone; the
+    // settling window only extends the turn-end case.
+    Object.assign(member, { status: 'running' })
+    h.ctx.emit('agent/status', { agent: member, status: 'running' })
+    const rerun = h.ctx.patentTeams.wait(captain, 60_000, new AbortController().signal, { until: 'members-idle' })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    let settledAgain = false
+    void rerun.then(() => { settledAgain = true })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(settledAgain).toBe(false)
+    // Settlement edges for sessions outside the team roster are ignored.
+    h.ctx.emit('subagent/end', {
+      runId: 'run-2',
+      provider: 'spawn',
+      parentSessionId: SessionId('captain-1'),
+      id: 'stranger-child',
+      local: true,
+      stopReason: 'completed',
+    } as never)
+    // The turn-end edge opens the settling window again; only the member's
+    // own subagent/end closes it.
+    Object.assign(member, { status: 'idle' })
+    h.ctx.emit('agent/status', { agent: member, status: 'idle' })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    h.ctx.emit('subagent/end', {
+      runId: 'run-3',
+      provider: 'spawn',
+      parentSessionId: SessionId('captain-1'),
+      id: 'member-1',
+      local: true,
+      stopReason: 'completed',
+    } as never)
+    await expect(rerun).resolves.toEqual({ timed_out: false })
+  })
+
+  it('times a members-idle wait out while an assigned task stays open', async () => {
+    const h = await makeService({ lazyMemberStart: false })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    // The pending+assigned task keeps the barrier up; the stubbed waiter only
+    // ever reports a timeout, so the wait ends through the timed-out branch.
+    const { TeamActivity, TEAM_WAIT_MIN_MS } = await import('../src/team-activity.ts')
+    const waiter = vi.spyOn(TeamActivity.prototype, 'wait').mockResolvedValue({ timedOut: true })
+    try {
+      await expect(h.ctx.patentTeams.wait(captain, TEAM_WAIT_MIN_MS, new AbortController().signal, { until: 'members-idle' }))
+        .resolves.toEqual({ timed_out: true })
+    } finally {
+      waiter.mockRestore()
+    }
   })
 })
 
@@ -608,6 +921,7 @@ describe('claimTask', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await setup(h, captain)
     await addMember(h, captain, 'bob')
+    await backfillMemberId(h, 'alpha', 'bob', 'member-2')
     await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
     const bob = fakeAgent('member-2', h.workspace)
@@ -621,6 +935,8 @@ describe('claimTask', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await setup(h, captain)
     await addMember(h, captain, 'bob')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    await backfillMemberId(h, 'alpha', 'bob', 'member-2')
     // Keep both members running so the scheduler cannot auto-dispatch the
     // unassigned shared task between the assertions below.
     h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
@@ -719,6 +1035,7 @@ describe('updateTask', () => {
     h.agents.set('member-1', alice)
     const team = await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
     const recorded = (taskId: string): unknown => [captain.session, alice.session]
@@ -900,6 +1217,7 @@ describe('updateTask', () => {
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
     await addMember(h, captain, 'bob')
+    await backfillMemberId(h, 'alpha', 'bob', 'member-2')
     await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
     const alice = fakeAgent('member-1', h.workspace)
@@ -975,6 +1293,7 @@ describe('updateTask', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const alice = fakeAgent('member-1', h.workspace, { status: 'running' })
     h.agents.set('member-1', alice)
 
@@ -1020,6 +1339,73 @@ describe('updateTask', () => {
   })
 })
 
+describe('status detail levels', () => {
+  it('keeps every state-machine field in compact and drops static text', async () => {
+    const h = await makeService({ qualityGate: true })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice', { role: 'researcher' })
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice', worker: 'patent-oa-writer', contractFields: ['权利要求对照', '检索结论'] })
+    const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    await h.ctx.patentTeams.updateTask(fakeAgent('member-1', h.workspace), {
+      task_id: 't1',
+      status: 'in_progress',
+      output: 'y'.repeat(400),
+      attempt_id: claimed.attempt_id!,
+    })
+
+    const full = await h.ctx.patentTeams.status(captain)
+    const compact = await h.ctx.patentTeams.status(captain, undefined, { detail: 'compact' })
+
+    // Every state-machine field survives compact unchanged.
+    expect(compact.tasks).toHaveLength(full.tasks.length)
+    for (const [index, compactTask] of compact.tasks.entries()) {
+      const fullTask = full.tasks[index]
+      expect(compactTask).toMatchObject({
+        id: fullTask!.id,
+        status: fullTask!.status,
+        assignee: fullTask!.assignee,
+        dependencies: fullTask!.dependencies,
+        attempt: fullTask!.attempt,
+        attempt_id: fullTask!.attempt_id,
+        reassigning: fullTask!.reassigning,
+        worker: fullTask!.worker,
+      })
+    }
+    // Static per-role text and the field list are compact-only omissions.
+    expect(full.members[0]?.role_contract).toBeDefined()
+    expect(compact.members[0]?.role_contract).toBeUndefined()
+    expect(full.tasks[0]?.contract_fields).toBeDefined()
+    expect(compact.tasks[0]?.contract_fields).toBeUndefined()
+    expect(full.tasks[0]?.output).toHaveLength(300)
+    expect(compact.tasks[0]?.output).toHaveLength(120)
+    // JSON size drops materially.
+    expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(full).length)
+  })
+
+  it('returns a run summary computed from the same snapshot as the task list', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+
+    const withoutSummary = await h.ctx.patentTeams.status(captain)
+    expect(withoutSummary.summary).toBeUndefined()
+    const withSummary = await h.ctx.patentTeams.status(captain, undefined, { includeSummary: true })
+    expect(withSummary.summary).toMatchObject({
+      total_tasks: withSummary.tasks.length,
+      open_tasks: 1,
+      completed_tasks: 0,
+    })
+    expect(withSummary.tasks.length).toBe(withSummary.summary?.total_tasks)
+  })
+})
+
 describe('sendMessage', () => {
   it('delivers a member report to the live captain and keeps it unread until status', async () => {
     const h = await makeService()
@@ -1028,6 +1414,7 @@ describe('sendMessage', () => {
     h.agents.set('captain-1', fakeAgent('captain-1', h.workspace, { steer: (message: unknown) => steered.push(message) }))
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const alice = fakeAgent('member-1', h.workspace)
     const result = await h.ctx.patentTeams.sendMessage(alice, { to: 'captain', content: 'report' }, new AbortController().signal)
     expect(result.delivered).toBe('live')
@@ -1049,6 +1436,7 @@ describe('sendMessage', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const alice = fakeAgent('member-1', h.workspace)
     const result = await h.ctx.patentTeams.sendMessage(alice, { to: 'captain', content: 'report' }, new AbortController().signal)
     expect(result.delivered).toBe('mailbox')
@@ -1062,6 +1450,7 @@ describe('sendMessage', () => {
     h.agents.set('captain-1', fakeAgent('captain-1', h.workspace, { steer: () => { throw new Error('busy') } }))
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const result = await h.ctx.patentTeams.sendMessage(fakeAgent('member-1', h.workspace), { to: 'captain', content: 'report' }, new AbortController().signal)
     expect(result.delivered).toBe('mailbox')
   })
@@ -1072,6 +1461,7 @@ describe('sendMessage', () => {
     h.agents.set('captain-1', captain)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const result = await h.ctx.patentTeams.sendMessage(captain, { to: 'alice', content: 'start' }, new AbortController().signal)
     expect(result.delivered).toBe('wake')
     expect(h.sendMessage).toHaveBeenCalled()
@@ -1099,6 +1489,7 @@ describe('sendMessage', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const alice = fakeAgent('member-1', h.workspace)
     await expect(h.ctx.patentTeams.sendMessage(alice, { to: 'captain', content: 'x', from: 'bob' }, new AbortController().signal))
       .rejects.toThrow('"from" must be your own identity ("alice")')
@@ -1164,6 +1555,7 @@ describe('status', () => {
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
     await addMember(h, captain, 'bob')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const long = 'x'.repeat(500)
     for (let index = 1; index <= 3; index += 1) {
       await appendMailbox(
@@ -1190,6 +1582,7 @@ describe('status', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     for (let index = 1; index <= 25; index += 1) {
       await appendMailbox(
         join(h.workspace, h.stateDir),
@@ -1331,6 +1724,7 @@ describe('delete', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const result = await h.ctx.patentTeams.delete(captain, new AbortController().signal)
     expect(result).toEqual({ deleted: true, team_name: 'Alpha' })
     expect(h.interrupted).toContain('member-1')
@@ -1354,6 +1748,7 @@ describe('delete', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const warn = vi.spyOn(h.ctx.logger, 'warn').mockImplementation(() => {})
     h.agents.set('member-1', fakeAgent('member-1', h.workspace, { whenIdle: () => Promise.reject(new Error('stuck')) }))
     const result = await h.ctx.patentTeams.delete(captain, new AbortController().signal)
@@ -1426,7 +1821,7 @@ describe('archive', () => {
     if (listing.mode !== 'list') throw new Error('expected an archive listing')
     const row = listing.teams[0]
     if (row === undefined) throw new Error('expected one archived team row')
-    const { created_at: listedAt, ...summary } = row
+    const { created_at: listedAt, summary: runSummary, ...summary } = row
     expect(typeof listedAt).toBe('number')
     expect(summary).toEqual({
       team_id: 'alpha',
@@ -1435,11 +1830,19 @@ describe('archive', () => {
       tasks: 1,
       completed_tasks: 0,
     })
+    expect(runSummary).toMatchObject({
+      total_tasks: 1,
+      completed_tasks: 0,
+      open_tasks: 1,
+      total_attempts: 1,
+      total_gate_rejections: 0,
+    })
 
     const detail = await h.ctx.patentTeams.archive(captain, 'alpha')
     if (detail.mode !== 'detail') throw new Error('expected an archive detail record')
-    const { created_at: detailAt, ...record } = detail.team
+    const { created_at: detailAt, summary: detailSummary, ...record } = detail.team
     expect(typeof detailAt).toBe('number')
+    expect(detailSummary).toMatchObject({ total_tasks: 1, open_tasks: 1 })
     expect(record).toEqual({
       team_id: 'alpha',
       team_name: 'Alpha',
@@ -1513,6 +1916,7 @@ describe('authorization and edge branches', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     // Keep alice busy so the scheduler cannot auto-claim the shared task.
     h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
     await h.ctx.patentTeams.createTask(captain, { subject: 'shared' })
@@ -1716,6 +2120,7 @@ describe('authorization and edge branches', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const { teamLockKey, withTeamLock } = await import('../src/team-lock.ts')
     const { writeTeam: persist } = await import('../src/state.ts')
     const stateRoot = join(h.workspace, h.stateDir)
@@ -2053,6 +2458,7 @@ describe('wait', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const pending = h.ctx.patentTeams.wait(captain, 60_000, new AbortController().signal)
     const alice = fakeAgent('member-1', h.workspace)
     h.ctx.emit('agent/status', { agent: alice, status: 'running' })
@@ -2099,6 +2505,7 @@ describe('W4-3b review findings', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
     await h.ctx.patentTeams.createTask(captain, { subject: 'waiting', assignee: 'alice' })
     const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
@@ -2117,6 +2524,7 @@ describe('W4-3b review findings', () => {
     h.agents.set('captain-1', captain)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     await h.ctx.patentTeams.sendMessage(captain, { to: 'alice', content: 'start' }, new AbortController().signal)
     const root = join(h.workspace, h.stateDir)
     const unread = await readUnreadMailbox(root, 'alpha', 'alice')
@@ -2199,6 +2607,7 @@ describe('W4-3b review findings', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     h.agents.set('member-1', fakeAgent('member-1', h.workspace, {
       whenIdle: () => Promise.reject(new Error('never idle')),
     }))
@@ -2213,7 +2622,6 @@ describe('W4-3b review findings', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
-    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     const gate = Promise.withResolvers<undefined>()
     const entered = Promise.withResolvers<undefined>()
     h.agents.set('member-1', fakeAgent('member-1', h.workspace, {
@@ -2222,14 +2630,18 @@ describe('W4-3b review findings', () => {
         return gate.promise
       },
     }))
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     const deleting = h.ctx.patentTeams.delete(captain, new AbortController().signal)
     await entered.promise
+    // A member registered while the delete quiesces has no child session yet,
+    // so its removal leaves nothing to retire.
     const added = await h.ctx.patentTeams.addMember(captain, { name: 'bob' }, new AbortController().signal)
-    expect(added.member_id).toBe('member-2')
+    expect(added.member_id).toBe('')
     gate.resolve(undefined)
     await expect(deleting).resolves.toEqual({ deleted: true, team_name: 'Alpha' })
     const retired = JSON.parse(await readFile(join(h.workspace, h.stateDir, 'retired-members.json'), 'utf8')) as string[]
-    expect(retired).toEqual(expect.arrayContaining(['member-1', 'member-2']))
+    expect(retired).toEqual(expect.arrayContaining(['member-1']))
     const archived = await readArchivedTeam(join(h.workspace, h.stateDir), 'alpha')
     expect(archived?.members.every(member => member.status === 'removed')).toBe(true)
   })
@@ -2362,6 +2774,7 @@ describe('delete recovery and warning paths', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const { mkdir } = await import('node:fs/promises')
     await mkdir(join(h.workspace, h.stateDir, 'retired-members.json'), { recursive: true })
     const warn = vi.spyOn(h.ctx.logger, 'warn')

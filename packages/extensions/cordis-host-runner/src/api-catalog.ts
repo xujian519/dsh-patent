@@ -4472,16 +4472,27 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the message identity and delivery path.',
       },
       {
-        signature: 'async wait(agent: Agent, timeoutMs: number, signal: AbortSignal): Promise<{ timed_out: boolean }>',
-        description: 'Wait for the team\'s next committed change: a task transition, a mailbox delivery, a roster change, or a member status edge. The captain leads by waiting on work instead of polling for it. A wait observes announcements only, so durable team state stays authoritative — re-read it after waking.',
-        parameters: [{ name: 'agent', description: 'the calling captain.' }, { name: 'timeoutMs', description: 'bounded wait from {@link TEAM_WAIT_MIN_MS} through {@link TEAM_WAIT_MAX_MS}.' }, { name: 'signal', description: 'caller cancellation for this wait only.' }],
-        returns: 'whether the wait ended by timeout rather than by a change.',
+        signature: 'async wait( agent: Agent, timeoutMs: number, signal: AbortSignal, options?: { until?: \'change\' | \'members-idle\' }, ): Promise<{ timed_out: boolean }>',
+        description: 'Wait for the team\'s next committed change: a task transition, a mailbox delivery, a roster change, or a member status edge. The captain leads by waiting on work instead of polling for it. A wait observes announcements only, so durable team state stays authoritative — re-read it after waking.\n\nWith `until: \'members-idle\'` the wait instead blocks until the dispatched work has settled: no member is mid-turn and no assigned task is still open (pending, claimed, or in progress), re-checking the fresh state on every change — the captain\'s "everything reported" barrier after dispatching a work batch.',
+        parameters: [{ name: 'agent', description: 'the calling captain.' }, { name: 'timeoutMs', description: 'bounded wait from {@link TEAM_WAIT_MIN_MS} through {@link TEAM_WAIT_MAX_MS}.' }, { name: 'signal', description: 'caller cancellation for this wait only.' }, { name: 'options', description: '`until` selects what the wait blocks on: the next change (default) or the dispatched batch settling.' }],
+        returns: 'whether the wait ended by timeout rather than by a change or by the batch settling.',
       },
       {
-        signature: 'async status(agent: Agent, signal?: AbortSignal): Promise<PatentTeamsStatus>',
+        signature: 'async status(agent: Agent, signal?: AbortSignal, options?: { includeSummary?: boolean; detail?: \'full\' | \'compact\' }): Promise<PatentTeamsStatus>',
         description: 'Team snapshot: members with live activity and tasks with status, assignee, dependencies, and output. Captains also see every team mailbox; members see only their own inbox. Reading is a snapshot: it acknowledges only the inbox page it shows and never schedules or wakes a member.',
-        parameters: [{ name: 'agent', description: 'the calling captain or member.' }, { name: 'signal', description: 'caller cancellation, checked while building the snapshot.' }],
+        parameters: [{ name: 'agent', description: 'the calling captain or member.' }, { name: 'signal', description: 'caller cancellation, checked while building the snapshot.' }, { name: 'options', description: '`includeSummary` adds the run summary computed from the same snapshot; `detail` selects full or compact member/task text.' }],
         returns: 'the full team status payload.',
+      },
+      {
+        signature: 'async reconcile(workspace: string, teamId: string): Promise<ReconcileResult>',
+        description: 'Clean one team\'s cold-recovery leftovers (dead-process reassignment flags, open tasks owned by removed members) and run one scheduler dispatch pass. A handoff this process is still settling is never touched; the sweep is idempotent, so repeated calls change nothing once the leftovers are gone.',
+        parameters: [{ name: 'workspace', description: 'the team\'s workspace (only consulted for a relative stateDir).' }, { name: 'teamId', description: 'the team to reconcile.' }],
+        returns: 'the task ids the cleanup changed.',
+      },
+      {
+        signature: 'runMountReconcile(): void',
+        description: 'Sweep every persisted team once for cold-recovery leftovers and arm each cleaned team for its captain\'s first live turn. Absolute state roots only; failures are logged, never thrown, so a mount cannot fail on recovery.',
+        parameters: [],
       },
       {
         signature: 'async delete( agent: Agent, signal: AbortSignal, options?: { callId?: ToolCallId; teamId?: string }, ): Promise<{ deleted: boolean; team_name: string }>',
@@ -14246,11 +14257,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentTeamsArchiveDetail',
-    declaration: 'export interface PatentTeamsArchiveDetail {\n    team_id: string;\n    team_name: string;\n    created_at: number;\n    description?: string;\n    members: {\n        name: string;\n        role: string;\n    }[];\n    tasks: {\n        id: string;\n        subject: string;\n        status: string;\n        assignee: string;\n        dependencies: string[];\n        output?: string;\n    }[];\n}',
+    declaration: 'export interface PatentTeamsArchiveDetail {\n    team_id: string;\n    team_name: string;\n    created_at: number;\n    description?: string;\n    members: {\n        name: string;\n        role: string;\n    }[];\n    tasks: {\n        id: string;\n        subject: string;\n        status: string;\n        assignee: string;\n        dependencies: string[];\n        output?: string;\n    }[];\n    summary: TeamRunSummary;\n}',
   },
   {
     name: 'PatentTeamsArchiveSummary',
-    declaration: 'export interface PatentTeamsArchiveSummary {\n    team_id: string;\n    team_name: string;\n    created_at: number;\n    members: number;\n    tasks: number;\n    completed_tasks: number;\n}',
+    declaration: 'export interface PatentTeamsArchiveSummary {\n    team_id: string;\n    team_name: string;\n    created_at: number;\n    members: number;\n    tasks: number;\n    completed_tasks: number;\n    summary: TeamRunSummary;\n}',
   },
   {
     name: 'PatentTeamsMemberInbox',
@@ -14258,7 +14269,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentTeamsStatus',
-    declaration: 'export interface PatentTeamsStatus {\n    team_id: string;\n    team_name: string;\n    description: string;\n    viewer: string;\n    members: PatentTeamsStatusMember[];\n    tasks: PatentTeamsStatusTask[];\n    captain_inbox: PatentTeamsStatusMessage[];\n    captain_inbox_omitted: number;\n    captain_inbox_leased: number;\n    member_inboxes: Record<string, PatentTeamsMemberInbox>;\n    mailbox_warnings: string[];\n    mailbox_warning_count: number;\n    lifecycle_warnings: string[];\n}',
+    declaration: 'export interface PatentTeamsStatus {\n    team_id: string;\n    team_name: string;\n    description: string;\n    viewer: string;\n    members: PatentTeamsStatusMember[];\n    tasks: PatentTeamsStatusTask[];\n    captain_inbox: PatentTeamsStatusMessage[];\n    captain_inbox_omitted: number;\n    captain_inbox_leased: number;\n    member_inboxes: Record<string, PatentTeamsMemberInbox>;\n    mailbox_warnings: string[];\n    mailbox_warning_count: number;\n    lifecycle_warnings: string[];\n    summary?: TeamRunSummary;\n}',
   },
   {
     name: 'PatentTeamsStatusMember',
@@ -14999,6 +15010,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RecommendationDetails',
     declaration: 'export type RecommendationDetails = {\n    readonly status: \'available\';\n    readonly title: LocalizedText;\n    readonly description: LocalizedText;\n    readonly icon?: string | undefined;\n    readonly enabled: boolean;\n    readonly connector?: true;\n} | {\n    readonly status: \'installable\';\n    readonly title: LocalizedText;\n    readonly description: LocalizedText;\n    readonly icon: string;\n} | {\n    readonly status: \'refused\';\n    readonly reason: \'unknown\' | \'unavailable\' | \'not-live-root\' | \'closing\';\n};',
+  },
+  {
+    name: 'ReconcileResult',
+    declaration: 'export interface ReconcileResult {\n    readonly clearedHandoffs: string[];\n    readonly returnedToPool: string[];\n}',
   },
   {
     name: 'ReconnectConfig',
@@ -17267,6 +17282,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TargetKind',
     declaration: 'export type TargetKind = (typeof TARGET_KINDS)[number];',
+  },
+  {
+    name: 'TeamRunSummary',
+    declaration: 'export interface TeamRunSummary {\n    readonly total_tasks: number;\n    readonly completed_tasks: number;\n    readonly failed_tasks: number;\n    readonly cancelled_tasks: number;\n    readonly open_tasks: number;\n    readonly completion_ratio: number;\n    readonly completion_ratio_excluding_cancelled: number;\n    readonly total_attempts: number;\n    readonly total_gate_rejections: number;\n    readonly wall_duration_ms: number;\n}',
   },
   {
     name: 'TeamTaskAction',

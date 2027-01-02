@@ -12,8 +12,13 @@
  * chain), a required stage the scenario omits, and a citation order that
  * contradicts the manifest order.
  *
- * It judges citations only. Team tasks, assignees, dependencies, and the
- * manifest-versus-team responsibility column are the skill's own content.
+ * It judges stage citations and manifest references: the four scenarios that
+ * cite a manifest by id (立案、复审、无效、侵权) must name a manifest that
+ * exists, must not cite a different one, and their named stages must exist;
+ * the 补正 scenario's no-manifest exemption must stay anchored. Task ids,
+ * owners, dependencies, and member counts are held by
+ * `verify-patent-team-roster`; the manifest-versus-team responsibility column
+ * is the skill's own content.
  */
 
 import { readFileSync } from 'node:fs'
@@ -76,6 +81,27 @@ export const SCENARIO_CONTRACTS: readonly ScenarioStageContract[] = [
       'approval',
     ],
   },
+]
+
+/** One scenario the gate holds by manifest reference instead of by full chain citation. */
+export interface ScenarioManifestReference {
+  /** Level-three heading prefix that opens the scenario section. */
+  heading: string
+  /** The manifest id the section's `manifestId=<id>` citations must name, when the scenario has an entry. */
+  manifestId?: string
+  /** Stage ids the scenario prose names; each must exist in {@link ScenarioManifestReference.manifestId}. */
+  namedStages?: readonly string[]
+  /** Text the section must contain when the scenario deliberately has no manifest entry. */
+  exemptionAnchor?: string
+}
+
+/** The scenarios held by manifest reference; 补正 stays exempt and must keep its anchor. */
+export const MANIFEST_REFERENCES: readonly ScenarioManifestReference[] = [
+  { heading: '### 场景一：立案包', manifestId: 'patent_patentability_v1' },
+  { heading: '### 场景四：补正包', exemptionAnchor: '补正无内置 manifest 入口' },
+  { heading: '### 场景五：复审包', manifestId: 'patent_reexamination_v1', namedStages: ['grounds'] },
+  { heading: '### 场景六：无效宣告包', manifestId: 'patent_invalidation_v1', namedStages: ['grounds'] },
+  { heading: '### 场景七：侵权诉讼包', manifestId: 'patent_infringement_v1', namedStages: ['report'] },
 ]
 
 /**
@@ -200,6 +226,58 @@ export function scenarioDrift(
 }
 
 /**
+ * Compare one scenario's manifest citations with its reference contract: a
+ * contract with a manifest id requires that citation and rejects others; an
+ * exempt scenario must keep its anchor and must not grow a citation.
+ * @param reference - the scenario and its expected manifest usage.
+ * @param section - the scenario's section text.
+ * @param manifests - the builtin manifest list.
+ * @returns one message per divergence; empty when the section agrees.
+ */
+export function manifestReferenceDrift(
+  reference: ScenarioManifestReference,
+  section: string,
+  manifests: readonly { id: string; stages: readonly { id: string }[] }[],
+): string[] {
+  const problems: string[] = []
+  const cited = [...new Set(
+    [...section.matchAll(/manifestId=([a-z0-9_]+)/gu)]
+      .map(match => match[1] ?? '')
+      .filter(id => id !== ''),
+  )]
+  if (reference.exemptionAnchor !== undefined) {
+    if (!section.includes(reference.exemptionAnchor)) {
+      problems.push(`场景缺少豁免锚点 "${reference.exemptionAnchor}"`)
+    }
+    if (cited.length > 0) {
+      problems.push(`豁免场景引用了 manifest "${cited.join('", "')}"（契约声明无内置入口）`)
+    }
+    return problems
+  }
+  if (reference.manifestId === undefined) return problems
+  const manifest = manifests.find(entry => entry.id === reference.manifestId)
+  if (manifest === undefined) {
+    problems.push(`契约指向的 manifest "${reference.manifestId}" 不在 builtinPatentManifests 中（契约写错）`)
+    return problems
+  }
+  for (const id of cited) {
+    if (id !== reference.manifestId) {
+      problems.push(`场景引用了契约之外的 manifest "${id}"（应为 "${reference.manifestId}"）`)
+    }
+  }
+  if (!cited.includes(reference.manifestId)) {
+    problems.push(`场景未引用 manifest "${reference.manifestId}"（收口任务的 manifestId= 引用缺失）`)
+  }
+  const owned = new Set(manifest.stages.map(stage => stage.id))
+  for (const stage of reference.namedStages ?? []) {
+    if (!owned.has(stage)) {
+      problems.push(`场景点名的阶段 "${stage}" 不在 "${reference.manifestId}" 中（契约写错）`)
+    }
+  }
+  return problems
+}
+
+/**
  * Run the gate: report every drift and set a non-zero exit code.
  * @param repositoryRoot - repository root to read the skill from.
  */
@@ -234,6 +312,19 @@ export function main(repositoryRoot: string = root): void {
     }
   }
 
+  let referencesChecked = 0
+  for (const reference of MANIFEST_REFERENCES) {
+    const section = scenarioSection(markdown, reference.heading)
+    if (section === undefined) {
+      problems.push(`找不到场景标题 "${reference.heading}"`)
+      continue
+    }
+    referencesChecked += 1
+    for (const problem of manifestReferenceDrift(reference, section, builtinPatentManifests)) {
+      problems.push(`"${reference.heading}"：${problem}`)
+    }
+  }
+
   if (problems.length > 0) {
     console.error('verify-patent-team-stages failed:\n')
     for (const problem of problems) console.error(`  ${problem}`)
@@ -241,7 +332,7 @@ export function main(repositoryRoot: string = root): void {
     process.exitCode = 1
     return
   }
-  console.log(`verify-patent-team-stages: ${checked} stage citation(s) agree with ${SCENARIO_CONTRACTS.length} manifest(s).`)
+  console.log(`verify-patent-team-stages: ${checked} stage citation(s) agree with ${SCENARIO_CONTRACTS.length} manifest(s); ${referencesChecked} manifest reference(s) resolve.`)
 }
 
 if (import.meta.main) main(rootArg(process.argv.slice(2), root))

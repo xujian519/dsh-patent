@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readArchivedTeam } from '../src/state.ts'
-import { fakeAgent, makeService } from './support/service-harness.ts'
+import { backfillMemberId, fakeAgent, makeService } from './support/service-harness.ts'
 
 describe('coverage completion: tasks and deletion', () => {
   it('leaves completed tasks untouched when deleting a member', async () => {
@@ -38,6 +38,7 @@ describe('coverage completion: tasks and deletion', () => {
     await h.ctx.patentTeams.addMember(captain, { name: 'alice' }, new AbortController().signal)
     // Keep the member busy so the shared scheduler does not auto-claim tasks
     // between the createTask calls; the test controls claiming itself.
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     h.agents.set('member-1', { ...fakeAgent('member-1', h.workspace), status: 'working' } as unknown as Agent)
     await h.ctx.patentTeams.createTask(captain, { subject: 'open', description: 'unclaimed work' })
     await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
@@ -89,6 +90,7 @@ describe('coverage completion: tasks and deletion', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await h.ctx.patentTeams.create(captain, 'Alpha')
     await h.ctx.patentTeams.addMember(captain, { name: 'alice' }, new AbortController().signal)
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
     const alice = fakeAgent('member-1', h.workspace)
     const status = await h.ctx.patentTeams.status(alice)
     expect(status.member_inboxes).toEqual({})

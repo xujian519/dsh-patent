@@ -49,6 +49,18 @@ function sampleArchiveDetail(): PatentTeamsArchive {
         { id: 't1', subject: 'search prior art', status: 'completed', assignee: 'alice', dependencies: [], output: 'z'.repeat(400) },
         { id: 't2', subject: 'draft claims', status: 'cancelled', assignee: '', dependencies: ['t1'] },
       ],
+      summary: {
+        total_tasks: 2,
+        completed_tasks: 1,
+        failed_tasks: 0,
+        cancelled_tasks: 1,
+        open_tasks: 0,
+        completion_ratio: 0.5,
+        completion_ratio_excluding_cancelled: 1,
+        total_attempts: 3,
+        total_gate_rejections: 0,
+        wall_duration_ms: 9000,
+      },
     },
   }
 }
@@ -140,7 +152,10 @@ describe('registerPatentTeamsTools', () => {
     expect(service.sendMessage).toHaveBeenCalledWith(exec.agent, { to: 'captain', content: 'hi' }, exec.signal)
 
     await tools.get('patent_teams_status')!.execute({} as never, exec)
-    expect(service.status).toHaveBeenCalledWith(exec.agent, exec.signal)
+    expect(service.status).toHaveBeenCalledWith(exec.agent, exec.signal, { includeSummary: false })
+
+    await tools.get('patent_teams_status')!.execute({ detail: 'compact', include_summary: true } as never, exec)
+    expect(service.status).toHaveBeenCalledWith(exec.agent, exec.signal, { includeSummary: true, detail: 'compact' })
 
     await tools.get('patent_teams_archive')!.execute({ team_id: 'alpha' } as never, exec)
     expect(service.archive).toHaveBeenCalledWith(exec.agent, 'alpha')
@@ -215,17 +230,33 @@ describe('registerPatentTeamsTools', () => {
     expect(render('patent_teams_archive', {
       mode: 'list',
       teams: [
-        { team_id: 'alpha', team_name: 'Alpha', created_at: 1, members: 2, tasks: 3, completed_tasks: 1 },
-        { team_id: 'beta', team_name: 'Beta', created_at: 2, members: 1, tasks: 0, completed_tasks: 0 },
+        {
+          team_id: 'alpha', team_name: 'Alpha', created_at: 1, members: 2, tasks: 3, completed_tasks: 1,
+          summary: {
+            total_tasks: 3, completed_tasks: 1, failed_tasks: 0, cancelled_tasks: 1, open_tasks: 1,
+            completion_ratio: 1 / 3, completion_ratio_excluding_cancelled: 0.5,
+            total_attempts: 2, total_gate_rejections: 0, wall_duration_ms: 45_000,
+          },
+        },
+        {
+          team_id: 'beta', team_name: 'Beta', created_at: 2, members: 1, tasks: 0, completed_tasks: 0,
+          summary: {
+            total_tasks: 0, completed_tasks: 0, failed_tasks: 0, cancelled_tasks: 0, open_tasks: 0,
+            completion_ratio: 0, completion_ratio_excluding_cancelled: 0,
+            total_attempts: 0, total_gate_rejections: 0, wall_duration_ms: 61_000,
+          },
+        },
       ],
     }))
-      .toContain('  - alpha "Alpha" (1/3 tasks completed, 2 members)')
+      .toContain('  - alpha "Alpha" (1/3 tasks completed, 2 members, 50% excl. cancelled, wall 45s)')
     expect(render('patent_teams_archive', sampleArchiveDetail()))
       .toContain('Archived team "Alpha" (id alpha)')
     expect(render('patent_teams_archive', sampleArchiveDetail()))
       .toContain('  - alice [researcher]')
     expect(render('patent_teams_archive', sampleArchiveDetail()))
       .toContain('  - bob')
+    expect(render('patent_teams_archive', sampleArchiveDetail()))
+      .toContain('Run summary: 1/2 completed (50%; 100% excl. cancelled), 0 open, 0 failed, 1 cancelled, attempts 3, gate rejections 0, wall 9s (includes approval waits)')
     expect(render('patent_teams_archive', sampleArchiveDetail()))
       .toContain('  - t1 [completed] search prior art → alice')
     expect(render('patent_teams_archive', sampleArchiveDetail()))
@@ -471,7 +502,7 @@ describe('patent_teams_wait', () => {
     const signal = new AbortController().signal
     const agent = makeAgent()
     const result = await tools.get('patent_teams_wait')!.execute({} as never, { agent, signal })
-    expect(service.wait).toHaveBeenCalledWith(agent, 30_000, signal)
+    expect(service.wait).toHaveBeenCalledWith(agent, 30_000, signal, undefined)
     expect(result).toEqual({ timed_out: false })
     expect(tools.get('patent_teams_wait')!.output.render({}, result)[0]!.text)
       .toBe('Team change observed. Re-read patent_teams_status for the authoritative state.')
@@ -485,7 +516,25 @@ describe('patent_teams_wait', () => {
       { timeout_ms: 600_000 } as never,
       { agent: makeAgent(), signal: new AbortController().signal },
     )
-    expect(service.wait).toHaveBeenCalledWith(expect.anything(), 600_000, expect.anything())
+    expect(service.wait).toHaveBeenCalledWith(expect.anything(), 600_000, expect.anything(), undefined)
+  })
+
+  it('forwards the members-idle mode and renders its two outcomes', async () => {
+    const service = makeService()
+    const tools = register(new Context(), service)
+    await tools.get('patent_teams_wait')!.execute(
+      { timeout_ms: 600_000, until: 'members-idle' } as never,
+      { agent: makeAgent(), signal: new AbortController().signal },
+    )
+    expect(service.wait).toHaveBeenCalledWith(
+      expect.anything(), 600_000, expect.anything(), { until: 'members-idle' },
+    )
+    const tool = tools.get('patent_teams_wait')!
+    const [timedOut] = tool.output.render({ until: 'members-idle' }, { timed_out: true })
+    expect(timedOut!.text).toContain('Not every member went idle')
+    const [settled] = tool.output.render({ until: 'members-idle' }, { timed_out: false })
+    expect(settled!.text).toContain('Every member is between turns')
+    expect(tool.parameters).toHaveProperty('properties.until.enum')
   })
 
   it('explains a timeout as a decision point, not a reason to wait again', async () => {

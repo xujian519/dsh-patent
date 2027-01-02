@@ -13,6 +13,29 @@ async function tmpWorkspace(): Promise<string> {
   return await mkdtemp(join(tmpdir(), 'patent-teams-cov-'))
 }
 
+/**
+ * Backfill a member's child session id, as a member started in an earlier
+ * process or by an earlier lazy start already has. Member-perspective tests
+ * resolve their fake agent through this id.
+ * @param h - the harness whose state directory holds the team.
+ * @param teamId - the team id (default `alpha`).
+ * @param name - the member name to fill.
+ * @param id - the child session id to record.
+ */
+export async function backfillMemberId(
+  h: { workspace: string; stateDir: string },
+  teamId: string,
+  name: string,
+  id: string,
+): Promise<void> {
+  const { readTeam, writeTeam } = await import('../../src/state.ts')
+  const team = (await readTeam(join(h.workspace, h.stateDir), teamId))!
+  const member = team.members.find(candidate => candidate.name === name)
+  if (member === undefined) throw new Error(`no member named ${name}`)
+  member.id = id
+  await writeTeam(join(h.workspace, h.stateDir), team)
+}
+
 export function fakeAgent(id: string, cwd: string): Agent {
   const session = createDetachedSessionSync(SessionId(id), [], {
     version: SESSION_FORMAT_VERSION,
@@ -43,6 +66,8 @@ interface Harness {
 }
 
 export async function makeService(options: {
+  /** Absolute state root override; the default is a workspace-relative `.patent-teams`. */
+  stateDir?: string
   maxMembers?: number
   memberModel?: string
   memberMaxDepth?: number
@@ -52,9 +77,14 @@ export async function makeService(options: {
   maxTaskOutputChars?: number
   approveCreation?: boolean
   approveClosure?: boolean
+  staleTaskWarningMs?: number
+  gateRejectionWarningThreshold?: number
+  autoReconcileOnMount?: boolean
+  lazyMemberStart?: boolean
+  roleModelRoutes?: Record<string, { provider?: string; model?: string; reasoningEffort?: string }>
 } = {}): Promise<Harness> {
   const ctx = new Context()
-  const stateDir = '.patent-teams'
+  const stateDir = options.stateDir ?? '.patent-teams'
   const workspace = await tmpWorkspace()
   const agents = new Map<string, Agent>()
   const sendMessage = vi.fn(async () => 'msg')
@@ -90,6 +120,11 @@ export async function makeService(options: {
     ...options.maxTaskOutputChars === undefined ? {} : { maxTaskOutputChars: options.maxTaskOutputChars },
     ...options.approveCreation === undefined ? {} : { approveCreation: options.approveCreation },
     ...options.approveClosure === undefined ? {} : { approveClosure: options.approveClosure },
+    staleTaskWarningMs: options.staleTaskWarningMs ?? 120_000,
+    gateRejectionWarningThreshold: options.gateRejectionWarningThreshold ?? 3,
+    autoReconcileOnMount: options.autoReconcileOnMount ?? false,
+    lazyMemberStart: options.lazyMemberStart ?? true,
+    roleModelRoutes: options.roleModelRoutes ?? {},
   })
   return { ctx, workspace, stateDir, agents, sendMessage }
 }

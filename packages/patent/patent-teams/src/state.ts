@@ -253,8 +253,12 @@ export async function recordRetiredMemberIds(stateRoot: string, memberIds: reado
   })
 }
 
-/** Read every live team record under the state root (missing root = none). */
-async function scanTeams(stateRoot: string): Promise<TeamState[]> {
+/**
+ * Read every live team record under the state root (missing root = none).
+ * @param stateRoot - the patent-teams state root holding one directory per team.
+ * @returns the live teams in directory order, skipping retired and malformed entries.
+ */
+export async function listTeams(stateRoot: string): Promise<TeamState[]> {
   let entries
   try {
     entries = await readdir(stateRoot, { withFileTypes: true })
@@ -285,7 +289,7 @@ async function findTeamOnce(
   ambiguityMessage: (first: TeamState, second: TeamState) => string,
 ): Promise<TeamState | undefined> {
   let found: TeamState | undefined
-  for (const team of await scanTeams(stateRoot)) {
+  for (const team of await listTeams(stateRoot)) {
     if (!matches(team)) continue
     if (found !== undefined) throw new Error(ambiguityMessage(found, team))
     found = team
@@ -429,8 +433,13 @@ function isTeamState(value: unknown, expectedId: string): value is TeamState {
   const memberKeys = new Set<string>()
   for (const member of members) {
     const key = sanitizeKey(member.name)
-    if (member.id === '' || key === CAPTAIN_KEY || memberIds.has(member.id) || memberKeys.has(key)) return false
-    memberIds.add(member.id)
+    if (key === CAPTAIN_KEY || memberKeys.has(key)) return false
+    // An empty id is the registered-but-not-yet-spawned lazy-start state; a
+    // spawned member's id must be unique and must not collide with the captain.
+    if (member.id !== '') {
+      if (member.id === value['captainSessionId'] || memberIds.has(member.id)) return false
+      memberIds.add(member.id)
+    }
     memberKeys.add(key)
   }
   const taskIds = new Set<string>()

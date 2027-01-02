@@ -13,14 +13,19 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { expectGateCli } from './gate-cli.fixture.ts'
+import { DEFAULT_MAX_MEMBERS } from '../packages/patent/patent-teams/src/types.ts'
 import {
   ROSTER_SKILL_PATH,
+  parseDeclaredMemberCount,
+  parseDependencyCell,
   parseRosterRoleIds,
   parseScenarioMemberNames,
+  parseScenarioMemberNamesDetailed,
   parseScenarioRosters,
   roleIdsByDisplayName,
   rosterDrift,
   scenarioRosterDrift,
+  scenarioTaskTableDrift,
 } from './verify-patent-team-roster.ts'
 
 const FIXTURE = [
@@ -152,6 +157,122 @@ describe('scenarioRosterDrift', () => {
   })
 })
 
+describe('parseScenarioMemberNamesDetailed', () => {
+  it('splits required members from the optional parenthetical member', () => {
+    expect(parseScenarioMemberNamesDetailed('成员：检索员、撰写员（+ 技术调查官，高价值案件）。目标：交付。'))
+      .toEqual({ required: ['检索员', '撰写员'], optional: ['技术调查官'] })
+  })
+
+  it('returns no optional member without the note', () => {
+    expect(parseScenarioMemberNamesDetailed('成员：检索员、撰写员。')).toEqual({
+      required: ['检索员', '撰写员'],
+      optional: [],
+    })
+  })
+})
+
+describe('parseDeclaredMemberCount', () => {
+  it('reads a fixed count and an en-dash range', () => {
+    expect(parseDeclaredMemberCount('场景一：立案包（5 成员）')).toEqual({ min: 5, max: 5 })
+    expect(parseDeclaredMemberCount('场景七：侵权诉讼包（7–8 成员）')).toEqual({ min: 7, max: 8 })
+  })
+
+  it('returns nothing when the heading states no count', () => {
+    expect(parseDeclaredMemberCount('场景八：其他包')).toBeUndefined()
+  })
+})
+
+describe('parseDependencyCell', () => {
+  it('strips parenthetical notes and splits on the comma variants', () => {
+    expect(parseDependencyCell('t3（与 t4 并行）')).toEqual(['t3'])
+    expect(parseDependencyCell('t2, t3、t2a')).toEqual(['t2', 't3', 't2a'])
+  })
+
+  it('treats the em-dash placeholder and an absent cell as no dependency', () => {
+    expect(parseDependencyCell('—')).toEqual([])
+    expect(parseDependencyCell(undefined)).toEqual([])
+  })
+})
+
+describe('parseScenarioRosters task tables', () => {
+  it('parses task rows with dependencies and owners across four- and five-column tables', () => {
+    const scenarios = parseScenarioRosters(SCENARIO_FIXTURE)
+    expect(scenarios[0]?.tasks).toEqual([
+      { id: 't1', dependencies: [], assignee: '撰写员' },
+      { id: 't2', dependencies: ['t1'], assignee: 'captain' },
+    ])
+    expect(scenarios[1]?.tasks).toEqual([{ id: 't1', dependencies: [], assignee: '裁判' }])
+    expect(scenarios[0]?.declaredMembers).toEqual({ min: 7, max: 7 })
+    expect(scenarios[0]?.requiredMembers).toEqual(['检索员', '撰写员', '制图员'])
+    expect(scenarios[0]?.optionalMembers).toEqual(['技术调查官'])
+  })
+
+  it('records a task-id cell that is neither an id nor a separator', () => {
+    const scenarios = parseScenarioRosters(
+      '### 场景一：立案包（5 成员）\n\n| 任务 | 负责人 | 依赖 |\n|---|---|---|\n| t1 | 检索员 | — |\n| 坏行 | 撰写员 | t1 |',
+    )
+    expect(scenarios[0]?.invalidTaskIds).toEqual(['坏行'])
+    expect(scenarios[0]?.tasks).toEqual([{ id: 't1', dependencies: [], assignee: '检索员' }])
+  })
+})
+
+describe('scenarioTaskTableDrift', () => {
+  it('rejects unknown dependencies and cycles with the closing path', () => {
+    const base = { heading: '场景九：草案', members: ['检索员', '撰写员'], assignees: [] }
+    const unknown = scenarioTaskTableDrift({ ...base, tasks: [{ id: 't1', dependencies: ['ghost'] }] })
+    expect(unknown.join('\n')).toContain('依赖 "ghost" 不存在')
+
+    const cycle = scenarioTaskTableDrift({
+      ...base,
+      tasks: [
+        { id: 't1', dependencies: ['t2'] },
+        { id: 't2', dependencies: ['t1'] },
+      ],
+    })
+    expect(cycle.join('\n')).toContain('任务依赖成环：t1 → t2 → t1')
+  })
+
+  it('rejects an owner outside the member line and a roster beyond the plugin cap', () => {
+    const orphan = scenarioTaskTableDrift({
+      heading: '场景九：草案',
+      members: ['检索员'],
+      assignees: [],
+      tasks: [{ id: 't1', dependencies: [], assignee: '幽灵' }],
+    })
+    expect(orphan.join('\n')).toContain('负责人 "幽灵" 不在允许名单中')
+
+    const names = Array.from({ length: 9 }, (_, index) => `成员${index}`)
+    const over = scenarioTaskTableDrift({
+      heading: '场景九：草案（9 成员）',
+      members: names,
+      assignees: [],
+      declaredMembers: { min: 9, max: 9 },
+      requiredMembers: names,
+      optionalMembers: [],
+      tasks: [{ id: 't1', dependencies: [] }],
+    })
+    expect(over.join('\n')).toContain(`超过插件默认 maxMembers ${DEFAULT_MAX_MEMBERS}`)
+  })
+
+  it('holds the heading count to the member line', () => {
+    const mismatch = scenarioTaskTableDrift({
+      heading: '场景九：草案（5 成员）',
+      members: ['检索员', '撰写员'],
+      assignees: [],
+      declaredMembers: { min: 5, max: 5 },
+      requiredMembers: ['检索员', '撰写员'],
+      optionalMembers: [],
+      tasks: [{ id: 't1', dependencies: [] }],
+    })
+    expect(mismatch).toContainEqual('"场景九：草案（5 成员）" 标题声明 5 名成员，成员行必填成员为 2 名')
+  })
+
+  it('reports a scenario whose task table disappeared', () => {
+    const missing = scenarioTaskTableDrift({ heading: '场景九：草案', members: ['检索员'], assignees: [], tasks: [] })
+    expect(missing.join('\n')).toContain('没有可解析的任务行')
+  })
+})
+
 describe('shipped roster', () => {
   it('matches the registered roles and scenario rosters', () => {
     const markdown = readFileSync(resolve(import.meta.dirname, '..', ROSTER_SKILL_PATH), 'utf8')
@@ -164,6 +285,17 @@ describe('shipped roster', () => {
     expect(scenarios.length).toBeGreaterThanOrEqual(7)
     for (const scenario of scenarios) {
       expect(scenarioRosterDrift(scenario, roleIdByName)).toEqual([])
+    }
+  })
+})
+
+describe('shipped task tables', () => {
+  it('pass the DAG, owner, and member-count checks in every scenario', () => {
+    const markdown = readFileSync(resolve(import.meta.dirname, '..', ROSTER_SKILL_PATH), 'utf8')
+    const scenarios = parseScenarioRosters(markdown)
+    expect(scenarios.length).toBeGreaterThanOrEqual(7)
+    for (const scenario of scenarios) {
+      expect(scenarioTaskTableDrift(scenario), scenario.heading).toEqual([])
     }
   })
 })

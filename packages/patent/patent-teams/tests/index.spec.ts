@@ -1,5 +1,7 @@
 // Plugin entry: Config schema validation and apply() wiring (service mount,
 // usage section, tool registration). Service internals are stubbed away.
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
@@ -30,6 +32,11 @@ describe('Config schema', () => {
       maxTaskOutputChars: 100_000,
       approveCreation: false,
       approveClosure: false,
+      staleTaskWarningMs: 120_000,
+      gateRejectionWarningThreshold: 3,
+      autoReconcileOnMount: true,
+      lazyMemberStart: true,
+      roleModelRoutes: {},
     })
   })
 
@@ -46,6 +53,13 @@ describe('Config schema', () => {
       maxTaskOutputChars: 2_000,
       approveCreation: true,
       approveClosure: true,
+      staleTaskWarningMs: 5_000,
+      gateRejectionWarningThreshold: 2,
+      autoReconcileOnMount: false,
+      lazyMemberStart: false,
+      roleModelRoutes: {
+        researcher: { model: 'model-x', reasoningEffort: 'high' },
+      },
     })).toEqual({
       stateDir: 'state',
       memberProvider: 'fork',
@@ -59,11 +73,20 @@ describe('Config schema', () => {
       maxTaskOutputChars: 2_000,
       approveCreation: true,
       approveClosure: true,
+      staleTaskWarningMs: 5_000,
+      gateRejectionWarningThreshold: 2,
+      autoReconcileOnMount: false,
+      lazyMemberStart: false,
+      roleModelRoutes: {
+        researcher: { model: 'model-x', reasoningEffort: 'high' },
+      },
     })
     expect(() => Config({ maxMembers: 0 })).toThrow()
     expect(() => Config({ memberMaxDepth: -1 })).toThrow()
     expect(() => Config({ mailboxDeliveryLeaseMs: 0 })).toThrow()
     expect(() => Config({ maxTaskOutputChars: 0 })).toThrow()
+    expect(() => Config({ staleTaskWarningMs: 0 })).toThrow()
+    expect(() => Config({ gateRejectionWarningThreshold: 0 })).toThrow()
   })
 })
 
@@ -123,6 +146,52 @@ describe('apply', () => {
     expect(sections[0]!.text).toContain('you are the captain of a multi-agent team')
     expect(sections[0]!.text).toContain('patent_teams_reassign_task first')
     expect(sections[0]!.text).toContain('never sleep, poll, or loop on status')
+  })
+
+  it('sweeps persisted teams once at mount for cold-recovery leftovers', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'patent-teams-mount-'))
+    try {
+      await mkdir(join(root, 'alpha'), { recursive: true })
+      await writeFile(join(root, 'alpha', 'team.json'), JSON.stringify({
+        id: 'alpha',
+        name: 'Alpha',
+        captainSessionId: 'captain-1',
+        createdAt: 0,
+        members: [],
+        taskSeq: 1,
+        tasks: [{
+          id: 't1',
+          subject: 'work',
+          status: 'pending',
+          dependencies: [],
+          createdAt: 0,
+          updatedAt: 0,
+          reassigning: true,
+          handoffId: 'stale-handoff',
+        }],
+      }))
+      const { ctx } = harness({ stateDir: root })
+      await vi.waitFor(() => {
+        expect(ctx.patentTeams).toBeDefined()
+      })
+      const { readTeam } = await import('../src/state.ts')
+      await vi.waitFor(async () => {
+        const team = await readTeam(root, 'alpha')
+        expect(team?.tasks[0]).toMatchObject({ status: 'pending', reassigning: false })
+        expect(team?.tasks[0]?.handoffId).toBeUndefined()
+      })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects role routes with unknown roles, empty routes, or a provider without a model', () => {
+    expect(() => harness({ roleModelRoutes: { ghost: { model: 'm' } } }))
+      .toThrow('unknown role in roleModelRoutes: ghost')
+    expect(() => harness({ roleModelRoutes: { researcher: {} } }))
+      .toThrow('must set at least one of provider, model, or reasoningEffort')
+    expect(() => harness({ roleModelRoutes: { researcher: { provider: 'p2' } } }))
+      .toThrow('provider for "researcher" requires its model')
   })
 
   it('uses the default prompt-section order when not configured', () => {

@@ -1772,6 +1772,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   AddMemberArgs: 'service-local member-admission arguments are owned by packages/patent/patent-teams/src/member-runtime.ts',
   AddMemberResult: 'service-local member-admission result is owned by packages/patent/patent-teams/src/member-runtime.ts',
   RemoveMemberResult: 'service-local member-removal result is owned by packages/patent/patent-teams/src/member-runtime.ts',
+  ReconcileResult: 'service-local cold-recovery reconcile result is owned by packages/patent/patent-teams/src/reconcile.ts',
   PluginMarketSource: 'catalog source record is owned by packages/host/plugin-market/README.md',
   CatalogQuery: 'catalog query contract is owned by packages/host/plugin-market/README.md',
   CatalogPage: 'catalog page contract is owned by packages/host/plugin-market/README.md',

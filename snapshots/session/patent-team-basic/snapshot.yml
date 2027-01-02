@@ -1,0 +1,11 @@
+version: 1
+scenario: patent-team-basic
+profile: headless
+composition: patent-team
+recording: authored
+header:
+  class: patent-team
+  pin: true
+  toolSchemasSource: ptc-turn-scoped
+  childSystemPrompts: [1]
+  childToolSchemas: [1]

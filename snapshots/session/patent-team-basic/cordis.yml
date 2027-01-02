@@ -1,0 +1,25 @@
+# Composition owner for the patent-team scenarios. The patent-teams plugin
+# mounts with plugin defaults (no approval gates — the create-rejected
+# scenario overrides them in its own runtime patch). The suite's native-call
+# patch is reverted after it applies: these scenarios drive the team tools
+# through the PTC program surface (`run_code`), which lets a member chain its
+# claim result into its updates inside one program instead of echoing the
+# generated attempt id in model-visible arguments.
+- id: agent-instructions
+  disabled: true
+
+- id: tool-registry-ptc
+  disabled: false
+
+- id: tool-registry-native
+  disabled: true
+
+- insert:
+    - id: patent-team-state-fixture
+      name: './patent-team-state-fixture.mjs'
+
+    - id: patent-teams
+      name: '@deepseek-ai/dsh-patent-teams'
+      config:
+        qualityGate: false
+        stateDir: /tmp/dsh-patent-team-snapshot-state

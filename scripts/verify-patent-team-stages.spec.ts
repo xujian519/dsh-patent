@@ -13,11 +13,13 @@ import { describe, expect, it } from 'vitest'
 
 import { expectGateCli } from './gate-cli.fixture.ts'
 import {
+  MANIFEST_REFERENCES,
   SCENARIO_CONTRACTS,
   TEAM_SKILL_PATH,
   chainRow,
   citedStages,
   knownStageIds,
+  manifestReferenceDrift,
   scenarioDrift,
   scenarioSection,
 } from './verify-patent-team-stages.ts'
@@ -149,6 +151,54 @@ describe('shipped skill', () => {
     const row = chainRow(section, KNOWN) ?? ''
     expect(row).toContain('slop_gate')
     expect(row).not.toContain('slop_clean')
+  })
+})
+
+describe('manifestReferenceDrift', () => {
+  it('requires the contracted manifest citation and rejects foreign ones', () => {
+    const reference = { heading: 'x', manifestId: DISCLOSURE }
+    expect(manifestReferenceDrift(reference, '用 `patent_workflow_run(manifestId=patent_disclosure_v1)` 收口', builtinPatentManifests)).toEqual([])
+    expect(manifestReferenceDrift(reference, '没有 manifest 引用', builtinPatentManifests))
+      .toEqual(['场景未引用 manifest "patent_disclosure_v1"（收口任务的 manifestId= 引用缺失）'])
+    expect(manifestReferenceDrift(reference, '`patent_workflow_run(manifestId=patent_invalidation_v1)`', builtinPatentManifests))
+      .toEqual([
+        '场景引用了契约之外的 manifest "patent_invalidation_v1"（应为 "patent_disclosure_v1"）',
+        '场景未引用 manifest "patent_disclosure_v1"（收口任务的 manifestId= 引用缺失）',
+      ])
+  })
+
+  it('rejects a contract naming a manifest that does not exist', () => {
+    const reference = { heading: 'x', manifestId: 'patent_ghost_v1' }
+    expect(manifestReferenceDrift(reference, '`patent_workflow_run(manifestId=patent_ghost_v1)`', builtinPatentManifests))
+      .toEqual(['契约指向的 manifest "patent_ghost_v1" 不在 builtinPatentManifests 中（契约写错）'])
+  })
+
+  it('holds named stages to the contract manifest', () => {
+    const reference = { heading: 'x', manifestId: OA, namedStages: ['parse', 'ghost_stage'] }
+    expect(manifestReferenceDrift(reference, '`patent_workflow_run(manifestId=patent_oa_response_v1)`', builtinPatentManifests))
+      .toEqual(['场景点名的阶段 "ghost_stage" 不在 "patent_oa_response_v1" 中（契约写错）'])
+  })
+
+  it('keeps an exempt scenario anchored and citation-free', () => {
+    const reference = { heading: 'x', exemptionAnchor: '补正无内置 manifest 入口' }
+    expect(manifestReferenceDrift(reference, '补正无内置 manifest 入口，以替换页对照记录替代', builtinPatentManifests)).toEqual([])
+    expect(manifestReferenceDrift(reference, '没有任何说明', builtinPatentManifests))
+      .toEqual(['场景缺少豁免锚点 "补正无内置 manifest 入口"'])
+    expect(manifestReferenceDrift(reference, '补正无内置 manifest 入口；另见 `manifestId=patent_oa_response_v1`', builtinPatentManifests))
+      .toEqual(['豁免场景引用了 manifest "patent_oa_response_v1"（契约声明无内置入口）'])
+  })
+})
+
+describe('shipped manifest references', () => {
+  const markdown = readFileSync(resolve(import.meta.dirname, '..', TEAM_SKILL_PATH), 'utf8')
+
+  it('resolves every reference contract against the shipped skill', () => {
+    expect(MANIFEST_REFERENCES.length).toBeGreaterThanOrEqual(5)
+    for (const reference of MANIFEST_REFERENCES) {
+      const section = scenarioSection(markdown, reference.heading)
+      expect(section, `${reference.heading} 缺失`).toBeDefined()
+      expect(manifestReferenceDrift(reference, section ?? '', builtinPatentManifests), reference.heading).toEqual([])
+    }
   })
 })
 

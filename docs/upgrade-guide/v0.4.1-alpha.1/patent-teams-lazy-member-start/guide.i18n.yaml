@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/patent-teams-lazy-member-start/guide.md
+/:
+  en: adbd18ce1072c2f1
+  zh: de9a31d0324e2a0b
+/patent-team-members-start-lazily-on-their-first-work-item:
+  en: a8508fec090dedbf
+  zh: 02a949e9faa861fe
+/patent-team-members-start-lazily-on-their-first-work-item/change:
+  en: 303da8ecf4006a5b
+  zh: 22e6fd539b4e8342
+/patent-team-members-start-lazily-on-their-first-work-item/migration:
+  en: 5572f15c447eba43
+  zh: 6aac6fbf7519f8a4

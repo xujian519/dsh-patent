@@ -171,6 +171,16 @@ export interface UpdateTaskArgs {
  */
 const activeHandoffs = new Set<string>()
 
+/**
+ * Whether a persisted handoff id belongs to a handoff this process is still
+ * settling. Cold-recovery reconciliation clears only flags outside this set.
+ * @param handoffId - the task's recorded handoff generation id.
+ * @returns whether the handoff is live in this process.
+ */
+export function hasActiveHandoff(handoffId: string): boolean {
+  return activeHandoffs.has(handoffId)
+}
+
 /** The task's state after an accepted update. */
 export interface UpdateTaskResult {
   task_id: string

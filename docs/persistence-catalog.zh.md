@@ -971,7 +971,8 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 ```ts persistence-catalog
 /**
- * Records one team member.
+ * Records one team member when its child first spawns; lazy start defers
+ * this past `patent_teams_add_member`, so an unstarted member has no event.
  * @param data - team identity, member child session, and display identity.
  */
 'patent-teams/member-added': PatentTeamsMemberAddedData

@@ -11,18 +11,16 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { roleContract } from '@deepseek-ai/dsh-patent-workflow'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { appendTeamEvent, captainSessionOf } from './events.ts'
 import { PatentTeamsTeamId } from './ids.ts'
 import {
   interruptMember,
   resolveMemberLlmSelection,
-  spawnMember,
   waitForMemberIdle,
-  type MemberRuntimeConfig,
 } from './members.ts'
 import { kickAfterPersist, type TeamScheduler } from './scheduler.ts'
+import type { RoleModelRoute } from './service.ts'
 import { CAPTAIN_KEY, invalidateTaskAttempt, recordRetiredMemberIds, writeTeam } from './state.ts'
 import { captainTeam, freshCaptainTeam, requireAddableMember, requireMember } from './team-access.ts'
 import type { TeamActivity } from './team-activity.ts'
@@ -40,12 +38,14 @@ export interface MemberOpsHost {
   readonly ctx: Context
   /** State directory name under the captain's workspace. */
   readonly stateDir: string
-  /** Member subagent provider name. */
-  readonly memberProvider: string
-  /** Optional member model override. */
+  /**
+   * Optional deployment-wide member model override, applied at registration when
+   * the member call names no model of its own; the lazy spawn replays the
+   * persisted route.
+   */
   readonly memberModel?: string
-  /** Member delegation depth cap. */
-  readonly memberMaxDepth?: number
+  /** Per-role default routes consulted when the member call names no route of its own. */
+  readonly roleModelRoutes: Record<string, RoleModelRoute>
   /** Team size cap (members). */
   readonly maxMembers: number
   /** Scheduler that dispatches work the roster change leaves ready. */
@@ -63,9 +63,10 @@ export interface AddMemberArgs {
   reasoning_effort?: string
 }
 
-/** The new member's identity and the route it was spawned on. */
+/** The registered member's identity and its resolved route. */
 export interface AddMemberResult {
   member_name: string
+  /** The child session id; empty until the member's first lazy dispatch spawns it. */
   member_id: string
   provider: string
   model: string
@@ -115,17 +116,18 @@ async function freshAdmitted(
 }
 
 /**
- * Add a durable continuable member. By default it snapshots the captain's
- * current LLM route and effort; supply provider/model only for an explicitly
- * requested role-specific route. The route resolution and the child spawn
- * run outside the team lock so one add never stalls the team's other tools;
- * admission and persistence revalidate inside the lock, and a spawn that
- * loses a concurrent race is retired before its failure surfaces.
+ * Register a durable member without spawning it (lazy start). By default it
+ * snapshots the captain's current LLM route and effort onto the record; supply
+ * provider/model only for an explicitly requested role-specific route. The
+ * member persists with an empty session id and spawns when the scheduler first
+ * has work for it (a ready task or undelivered mail), so an idle member never
+ * burns a welcome turn. The `member-added` event rides that first spawn,
+ * because only then does the member have a real child session id to carry.
  * @param host - the owning service's member-lifecycle dependencies.
  * @param agent - the calling captain.
  * @param args - member name, role, optional route/effort.
- * @param signal - caller cancellation, forwarded to the spawn.
- * @returns the created member's identity.
+ * @param signal - caller cancellation, forwarded to route resolution.
+ * @returns the registered member's identity; `member_id` is empty until the first dispatch starts the member.
  */
 export async function addMember(
   host: MemberOpsHost,
@@ -146,17 +148,18 @@ export async function addMember(
     maxMembers: host.maxMembers,
     ...args.role === undefined ? {} : { role: args.role },
   }
-  // Read-only spawn view: the persona reads immutable team identity; a
-  // concurrent task change can only stale the welcome's task count.
-  const snapshot = await withTeamLock(
-    teamLockKey(stateRoot, team.id),
-    () => freshAdmitted(stateRoot, team.id, agent.id, admission),
-  )
+  // Route priority: the member call's explicit route wins, then the role's
+  // configured default, then the deployment-wide member model, then the
+  // captain's current route (resolved inside resolveMemberLlmSelection).
+  const roleRoute = args.role === undefined ? undefined : host.roleModelRoutes[args.role]
+  const routeProvider = args.provider ?? roleRoute?.provider
+  const routeModel = args.model ?? roleRoute?.model
+  const routeEffort = args.reasoning_effort ?? roleRoute?.reasoningEffort
   const selection = await resolveMemberLlmSelection(host.ctx, agent, {
-    ...args.provider === undefined ? {} : { provider: args.provider },
-    ...args.model === undefined ? {} : { model: args.model },
+    ...routeProvider !== undefined ? { provider: routeProvider } : {},
+    ...routeModel !== undefined ? { model: routeModel } : {},
     ...host.memberModel === undefined ? {} : { defaultModel: host.memberModel },
-    ...args.reasoning_effort === undefined ? {} : { reasoningEffort: args.reasoning_effort },
+    ...routeEffort !== undefined ? { reasoningEffort: routeEffort } : {},
   }, signal)
   const member: TeamMember = {
     id: '',
@@ -168,60 +171,24 @@ export async function addMember(
     joinedAt: Date.now(),
     status: 'idle',
   }
-  const memberContract = args.role === undefined ? undefined : roleContract(args.role)
-  await spawnMember(
-    host.ctx,
-    memberRuntime(host),
-    selection,
-    agent,
-    snapshot,
-    member,
-    host.stateDir,
-    signal,
-    memberContract,
-  )
-  let created: AddMemberResult
-  try {
-    created = await withTeamLock(teamLockKey(stateRoot, team.id), async () => {
-      const fresh = await freshAdmitted(stateRoot, team.id, agent.id, admission)
-      fresh.members.push(member)
-      await writeTeam(stateRoot, fresh)
-      appendTeamEvent(host.ctx, captainSessionOf(host.ctx, SessionId(fresh.captainSessionId), agent.session), 'patent-teams/member-added', {
-        teamId: PatentTeamsTeamId(fresh.id),
-        memberId: SessionId(member.id),
-        name: member.name,
-        ...member.role !== undefined ? { role: member.role } : {},
-      })
-      host.activity.notify(fresh.id)
-      return {
-        member_name: member.name,
-        member_id: member.id,
-        provider: selection.provider,
-        model: selection.model,
-        ...selection.reasoningEffort === undefined
-          ? {}
-          : { reasoning_effort: selection.reasoningEffort },
-        status: member.status,
-      }
-    })
-  } catch (error: unknown) {
-    // v8 ignore next -- spawnMember fills the id before this lock is entered
-    if (member.id !== '') {
-      // The continuable child is already live, but the durable team record
-      // never saw it: every throwing statement inside the lock callback
-      // precedes writeTeam (appendTeamEvent contains its own failure
-      // handling), so reaching this catch means the persist never landed.
-      // Retire the orphan so it disappears from subagent listings and
-      // cannot be resumed, then surface the failure. A failed retirement write
-      // leaves a resumable child behind, so report it instead of dropping it.
-      await recordRetiredMemberIds(stateRoot, [member.id]).catch((retireError: unknown) => {
-        host.ctx.logger.warn(`patent-teams: failed to retire orphan member ${member.id}: ${String(retireError)}`)
-      })
-      interruptMember(host.ctx, agent, member.id)
+  const created = await withTeamLock(teamLockKey(stateRoot, team.id), async () => {
+    const fresh = await freshAdmitted(stateRoot, team.id, agent.id, admission)
+    fresh.members.push(member)
+    await writeTeam(stateRoot, fresh)
+    host.activity.notify(fresh.id)
+    return {
+      member_name: member.name,
+      member_id: member.id,
+      provider: selection.provider,
+      model: selection.model,
+      ...selection.reasoningEffort === undefined
+        ? {}
+        : { reasoning_effort: selection.reasoningEffort },
+      status: member.status,
     }
-    throw error
-  }
-  host.scheduler.trackMember(member.id, team.id, member.name)
+  })
+  // The kick decides whether work already exists for this member; if so the
+  // lazy start runs right away, otherwise no child is spawned at all.
   await kickAfterPersist(host.ctx, `dispatch after adding member ${created.member_name}`, () =>
     host.scheduler.kickMember(workspace, team.id, created.member_name, agent, signal))
   return created
@@ -259,14 +226,17 @@ export async function removeMember(
     }
     member.status = 'removed'
     await writeTeam(stateRoot, fresh)
-    appendTeamEvent(host.ctx, captainSessionOf(host.ctx, SessionId(fresh.captainSessionId), agent.session), 'patent-teams/member-removed', {
-      teamId: PatentTeamsTeamId(fresh.id),
-      memberId: SessionId(member.id),
-    })
+    // The event carries a real child session id; a member that never spawned
+    // has none, and its removal leaves no session-event trace to fold.
+    if (member.id !== '') {
+      appendTeamEvent(host.ctx, captainSessionOf(host.ctx, SessionId(fresh.captainSessionId), agent.session), 'patent-teams/member-removed', {
+        teamId: PatentTeamsTeamId(fresh.id),
+        memberId: SessionId(member.id),
+      })
+    }
     host.activity.notify(fresh.id)
     return { member: { ...member }, requeued }
   })
-  // v8 ignore next -- every persisted member was spawned, so the id is never empty
   if (revoked.member.id !== '') {
     host.scheduler.untrackMember(revoked.member.id)
     try {
@@ -290,17 +260,5 @@ export async function removeMember(
     member_name: revoked.member.name,
     status: revoked.member.status,
     requeued_tasks: revoked.requeued,
-  }
-}
-
-/**
- * Build the member runtime knobs handed to member helpers.
- * @param host - the owning service's member-lifecycle dependencies.
- * @returns the provider and depth knobs the spawn consumes.
- */
-function memberRuntime(host: MemberOpsHost): MemberRuntimeConfig {
-  return {
-    provider: host.memberProvider,
-    ...host.memberMaxDepth === undefined ? {} : { maxDepth: host.memberMaxDepth },
   }
 }

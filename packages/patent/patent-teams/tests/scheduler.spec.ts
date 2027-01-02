@@ -85,25 +85,40 @@ function makeState(overrides: Partial<TeamState> = {}): TeamState {
 async function makeHarness(options?: {
   live?: Map<string, Agent>
   sendMessage?: (captain: Agent, childId: SessionId) => Promise<unknown>
+  startActivation?: ReturnType<typeof vi.fn>
 }) {
   const ctx = new Context()
   const stateDir = '.patent-teams-scheduler'
   const workspace = await tmpWorkspace()
   const live = options?.live ?? new Map<string, Agent>()
   const sendMessage = options?.sendMessage ?? (async () => 'msg')
+  let activationSeq = 0
+  const startActivation = options?.startActivation
+    ?? vi.fn(async () => ({ childId: SessionId(`member-${++activationSeq}`), messageId: 'msg' }))
   ctx.provide('agents', {
     get: (id: string) => live.get(id),
   } as never)
   ctx.provide('subagents', {
     sendMessage,
     interrupt: () => {},
+    startActivation,
+    getProvider: () => ({
+      name: 'spawn',
+      capabilities: { persona: true, toolFilter: true },
+      inheritsParentContext: false,
+      start: async () => { throw new Error('unused') },
+      continuable: true,
+    }),
+    list: () => ['spawn'],
   } as never)
   const scheduler = installTeamScheduler(ctx, {
     stateDir,
     activity: new TeamActivity(),
     deliveryLeaseMs: 60_000,
+    memberRuntime: { provider: 'spawn' },
+    lazyMemberStart: true,
   })
-  return { ctx, workspace, stateDir, scheduler, live }
+  return { ctx, workspace, stateDir, scheduler, live, startActivation }
 }
 
 afterEach(() => {
@@ -132,6 +147,49 @@ describe('installTeamScheduler kickTeam', () => {
     const { workspace, stateDir, scheduler } = await makeHarness()
     await createTeamDir(join(workspace, stateDir), makeState())
     await expect(scheduler.kickTeam(workspace, 'team1')).resolves.toBeUndefined()
+  })
+
+  it('dispatches to members concurrently and contains one member failure', async () => {
+    const inFlight = new Set<number>()
+    let overlapped = false
+    const { workspace, stateDir, scheduler, ctx } = await makeHarness({
+      sendMessage: async () => {
+        // While one delivery is in flight another must already have started.
+        if (inFlight.size > 0) overlapped = true
+        let token: number | undefined = inFlight.size + 1
+        inFlight.add(token)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        inFlight.delete(token)
+        token = undefined
+        return 'msg'
+      },
+    })
+    const captain = fakeAgent('captain-1', workspace)
+    await createTeamDir(join(workspace, stateDir), makeState({
+      members: [
+        { id: 'member-1', name: 'alice', joinedAt: 1, status: 'idle' },
+        { id: 'member-2', name: 'bob', joinedAt: 1, status: 'idle' },
+        { id: 'member-3', name: 'charlie', joinedAt: 1, status: 'idle' },
+      ],
+      tasks: [
+        makeTask({ id: 't1', subject: 'a', assignee: 'alice' }),
+        makeTask({ id: 't2', subject: 'b', assignee: 'bob' }),
+      ],
+      taskSeq: 2,
+    }))
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    // charlie's kick fails; the two real dispatches still overlap and complete.
+    const kickMember = scheduler.kickMember.bind(scheduler)
+    vi.spyOn(scheduler, 'kickMember').mockImplementation(async (...args: Parameters<typeof kickMember>) => {
+      if (args[2] === 'charlie') throw new Error('stuck queue')
+      return kickMember(...args)
+    })
+    await scheduler.kickTeam(workspace, 'team1', captain)
+    expect(overlapped).toBe(true)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('member charlie failed: Error: stuck queue'))
+    const team = await readTeam(join(workspace, stateDir), 'team1')
+    expect(team?.tasks[0]?.status).toBe('claimed')
+    expect(team?.members[0]?.status).toBe('working')
   })
 
   it('kicks every live member and skips removed ones', async () => {
@@ -518,6 +576,80 @@ describe('installTeamScheduler kickMember', () => {
     await scheduler.kickMember(workspace, 'team1', 'alice', fakeAgent('captain-1', workspace))
     const team = await readTeam(join(workspace, stateDir), 'team1')
     expect(team!.members[0]!.status).toBe('idle')
+  })
+})
+
+describe('lazyStartMember edges', () => {
+  it('skips an unspawned member without tasks or mailbox messages', async () => {
+    const { workspace, stateDir, scheduler, startActivation } = await makeHarness()
+    await createTeamDir(join(workspace, stateDir), makeState({
+      members: [{ id: '', name: 'alice', joinedAt: 1, status: 'idle' }],
+    }))
+    await scheduler.kickTeam(workspace, 'team1', fakeAgent('captain-1', workspace))
+    expect(startActivation).not.toHaveBeenCalled()
+  })
+
+  it('skips a member removed between the kick snapshot and the lazy lock re-read', async () => {
+    const { workspace, stateDir, scheduler, startActivation } = await makeHarness()
+    const stateRoot = join(workspace, stateDir)
+    await createTeamDir(stateRoot, makeState({
+      members: [{ id: '', name: 'alice', joinedAt: 1, status: 'idle' }],
+    }))
+    const snapshot = await readTeam(stateRoot, 'team1')
+    // The durable roster has already dropped alice: the stale snapshot's kick
+    // must not spawn an orphan member.
+    await writeTeam(stateRoot, makeState({
+      members: [{ id: '', name: 'alice', joinedAt: 1, status: 'removed' }],
+    }))
+    await scheduler.kickTeam(workspace, 'team1', fakeAgent('captain-1', workspace), undefined, snapshot)
+    expect(startActivation).not.toHaveBeenCalled()
+    const fresh = await readTeam(stateRoot, 'team1')
+    expect(fresh?.members[0]?.id).toBe('')
+  })
+
+  it('skips a team deleted between the kick snapshot and the lazy lock re-read', async () => {
+    const { workspace, stateDir, scheduler, startActivation } = await makeHarness()
+    const stateRoot = join(workspace, stateDir)
+    await createTeamDir(stateRoot, makeState({
+      members: [{ id: '', name: 'alice', joinedAt: 1, status: 'idle' }],
+    }))
+    const snapshot = await readTeam(stateRoot, 'team1')
+    await rm(join(stateRoot, 'team1'), { recursive: true })
+    await scheduler.kickTeam(workspace, 'team1', fakeAgent('captain-1', workspace), undefined, snapshot)
+    expect(startActivation).not.toHaveBeenCalled()
+  })
+
+  it('warns when releasing the mail lease fails after a failed lazy mail spawn', async () => {
+    const { workspace, stateDir, scheduler, ctx, startActivation } = await makeHarness({
+      startActivation: vi.fn(async () => {
+        // The mail claim already wrote; the release then fails on the frozen inbox directory.
+        await chmod(join(workspace, stateDir, 'team1', 'inbox'), 0o555)
+        throw new Error('spawn down')
+      }),
+    })
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    await createTeamDir(join(workspace, stateDir), makeState({
+      members: [{ id: '', name: 'alice', joinedAt: 1, status: 'idle' }],
+    }))
+    const message = createMessage('captain', 'alice', 'handle this')
+    await appendMailbox(join(workspace, stateDir), 'team1', 'alice', message)
+    await scheduler.kickTeam(workspace, 'team1', fakeAgent('captain-1', workspace))
+    await chmod(join(workspace, stateDir, 'team1', 'inbox'), 0o755)
+    expect(startActivation).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed to release mail lease'))
+  })
+
+  it('spawns through the runtime provider fallback and carries the member reasoning effort', async () => {
+    const { workspace, stateDir, scheduler, startActivation } = await makeHarness()
+    await createTeamDir(join(workspace, stateDir), makeState({
+      members: [{ id: '', name: 'alice', joinedAt: 1, status: 'idle', reasoningEffort: 'low' }],
+      tasks: [makeTask({ id: 't1', subject: 'a', assignee: 'alice' })],
+    }))
+    await scheduler.kickTeam(workspace, 'team1', fakeAgent('captain-1', workspace))
+    expect(startActivation).toHaveBeenCalledTimes(1)
+    const team = await readTeam(join(workspace, stateDir), 'team1')
+    expect(team?.members[0]?.id).not.toBe('')
+    expect(team?.tasks[0]?.status).toBe('claimed')
   })
 })
 

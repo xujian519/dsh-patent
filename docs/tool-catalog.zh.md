@@ -14002,12 +14002,25 @@ Source: [`packages/patent/patent-teams/src/index.ts`](../packages/patent/patent-
 
 ### `patent_teams_status`
 
-Team snapshot: members with live activity and tasks with status/assignee/dependencies/output. Captains also see every team mailbox; members see only their own inbox. Read it before dispatching and again after patent_teams_wait returns; it is a point-in-time snapshot, so never poll it in a loop.
+Team snapshot: members with live activity and tasks with status/assignee/dependencies/output. Captains also see every team mailbox; members see only their own inbox. Read it before dispatching and again after patent_teams_wait returns; it is a point-in-time snapshot, so never poll it in a loop. Pass include_summary once at a run boundary to get the reproducible task/run counters.
 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "include_summary": {
+      "type": "boolean",
+      "description": "Also return the run summary (task counters and wall-clock duration); default false keeps the read free of time-dependent fields."
+    },
+    "detail": {
+      "type": "string",
+      "description": "Payload detail. \"full\" (default) includes role contracts and 300-character output previews. \"compact\" keeps every task state-machine field but drops the per-role static contract text and shortens output previews to 120 characters — use it for routine wait→read loops.",
+      "enum": [
+        "full",
+        "compact"
+      ]
+    }
+  }
 }
 ```
 
@@ -14054,7 +14067,7 @@ Source: [`packages/patent/patent-teams/src/index.ts`](../packages/patent/patent-
 
 ### `patent_teams_wait`
 
-Wait until the team's next change — a task transition, a teammate report, a roster change, or a member starting or stopping work — and return as soon as it happens. Captain only. After every dispatch, call this once instead of polling: it blocks until work moves, so a timeout means nothing moved in that window (dispatch, take over, or ask the user — do not wait again for the same thing). It never wakes a member. Team state is durable and authoritative: re-read patent_teams_status when the wait returns.
+Wait until the team's next change — a task transition, a teammate report, a roster change, or a member starting or stopping work — and return as soon as it happens. Captain only. After every dispatch, call this once instead of polling: it blocks until work moves, so a timeout means nothing moved in that window (dispatch, take over, or ask the user — do not wait again for the same thing). It never wakes a member. With until="members-idle" it instead blocks until every member is between turns, which settles all in-flight member work before the next read. Team state is durable and authoritative: re-read patent_teams_status when the wait returns.
 
 ```json
 {
@@ -14063,6 +14076,14 @@ Wait until the team's next change — a task transition, a teammate report, a ro
     "timeout_ms": {
       "type": "integer",
       "description": "Wait duration in milliseconds, from 10000 through 3600000. Defaults to 30000."
+    },
+    "until": {
+      "type": "string",
+      "description": "What to wait for. \"change\" (default) resolves at the team's next change. \"members-idle\" resolves once every member is between turns — use it after dispatching a work batch when the next step needs every member's result settled.",
+      "enum": [
+        "change",
+        "members-idle"
+      ]
     }
   }
 }

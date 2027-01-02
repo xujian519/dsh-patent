@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { roleContract } from '@deepseek-ai/dsh-patent-workflow'
 // Declaration merge only: makes ctx.llm, ctx.subagents and ctx.systemPrompt visible.
 import type {} from '@deepseek-ai/dsh-llm'
 import {
@@ -26,9 +27,10 @@ import {
 } from '@deepseek-ai/dsh-patent-case-policy'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import { PatentTeamsService, type PatentTeamsConfig } from './service.ts'
+import { PatentTeamsService, type PatentTeamsConfig, type RoleModelRoute } from './service.ts'
 import { installRetiredMemberGuard } from './members.ts'
 import { DEFAULT_MAILBOX_DELIVERY_LEASE_MS } from './mailbox.ts'
+import { DEFAULT_MAX_MEMBERS } from './types.ts'
 import { PATENT_TEAMS_TOOL_NAMES, registerPatentTeamsTools } from './tools.ts'
 
 // Re-export the service class so the Typert catalog projection can render
@@ -42,6 +44,27 @@ export const name = 'patent-teams'
 // can be created, tasked, and reported on before any member spawns, and
 // member activity falls back to "unknown" without the agent registry.
 export const inject = ['tools', 'systemPrompt', 'subagents']
+
+/**
+ * Validate the per-role routes at load: keys must name registered roles, each
+ * route must set at least one field, and a provider must come with its model
+ * (`model` alone keeps the captain's provider).
+ * @param routes - the configured routes.
+ * @returns the routes unchanged, so the helper can inline into the projection.
+ */
+function validateRoleModelRoutes(routes: Record<string, RoleModelRoute>): void {
+  for (const [role, route] of Object.entries(routes)) {
+    if (roleContract(role) === undefined) {
+      throw /* plain-error: load-time config validation must fail loud with a plain actionable message */ new Error(`unknown role in roleModelRoutes: ${role}`)
+    }
+    if (route.provider === undefined && route.model === undefined && route.reasoningEffort === undefined) {
+      throw /* plain-error: load-time config validation must fail loud with a plain actionable message */ new Error(`role route for "${role}" must set at least one of provider, model, or reasoningEffort`)
+    }
+    if (route.provider !== undefined && route.model === undefined) {
+      throw /* plain-error: load-time config validation must fail loud with a plain actionable message */ new Error(`role route provider for "${role}" requires its model`)
+    }
+  }
+}
 
 /**
  * Plugin configuration, as the schema resolves it: every default below is
@@ -96,6 +119,36 @@ export interface Config {
    * leads a case but does not close it alone (default `false`).
    */
   approveClosure: boolean
+  /**
+   * Age after which `patent_teams_status` reports a claimed/in-progress task
+   * whose member is not running as stale (default 120000).
+   */
+  staleTaskWarningMs: number
+  /**
+   * Rejected quality-gate completions after which `patent_teams_status`
+   * reports an unfinished task as circling (default 3).
+   */
+  gateRejectionWarningThreshold: number
+  /**
+   * Sweep persisted teams once at plugin mount for cold-recovery leftovers
+   * (dead-process reassignment flags, owners gone) and arm each cleaned team
+   * for its captain's first live turn. Absolute state roots only (default `true`).
+   */
+  autoReconcileOnMount: boolean
+  /**
+   * Register a member without spawning it and start the child only when the
+   * scheduler first has a ready task or undelivered mail for it, whose text
+   * becomes the member's first prompt instead of an idle welcome turn
+   * (default `true`; `false` restores spawn-on-add).
+   */
+  lazyMemberStart: boolean
+  /**
+   * Per-role default member routes, applied when the `patent_teams_add_member`
+   * call names no route of its own. Keys must be registered role ids; `model`
+   * may stand alone (the captain's provider is kept) while `provider` requires
+   * its `model` (default `{}`, so every member keeps inheriting the captain).
+   */
+  roleModelRoutes: Record<string, RoleModelRoute>
 }
 
 export const Config: z<Partial<Config>, Config> = z.object({
@@ -103,7 +156,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   memberProvider: z.string().default('spawn'),
   memberModel: z.string().required(false),
   memberMaxDepth: z.natural().default(1),
-  maxMembers: z.natural().min(1).default(8),
+  maxMembers: z.natural().min(1).default(DEFAULT_MAX_MEMBERS),
   promptSectionOrder: z.natural().default(117),
   qualityGate: z.boolean().default(false),
   passThreshold: z.number().min(0.01).max(1).default(0.7),
@@ -111,13 +164,22 @@ export const Config: z<Partial<Config>, Config> = z.object({
   maxTaskOutputChars: z.natural().min(1).default(100_000),
   approveCreation: z.boolean().default(false),
   approveClosure: z.boolean().default(false),
+  staleTaskWarningMs: z.natural().min(1).default(120_000),
+  gateRejectionWarningThreshold: z.natural().min(1).default(3),
+  autoReconcileOnMount: z.boolean().default(true),
+  lazyMemberStart: z.boolean().default(true),
+  roleModelRoutes: z.dict(z.object({
+    provider: z.string().min(1).required(false),
+    model: z.string().min(1).required(false),
+    reasoningEffort: z.string().min(1).required(false),
+  })).default({}),
 })
 
 /** The model-facing usage policy: when and how to drive PatentTeams. */
 function usageSectionText(toolNames: string): string {
   return `When the user asks to run something with PatentTeams (e.g. "use PatentTeams to do X"), you are the captain of a multi-agent team. Follow this protocol:
 1. Call patent_teams_create with a team name and the goal as description. You become the captain and may lead one team at a time.
-2. Call patent_teams_add_member once per role the goal needs, using a registered role id (researcher, drafter, illustrator, ...). Members are durable subagents: they wait for your messages, then work a full turn. By default a member on your current provider/model snapshots your current reasoning effort; a member routed to a different provider or model automatically uses that target model's default effort. Never ask the user to choose these per member; only pass provider/model when the user explicitly requests a different route for that role, and reasoning_effort only when the user explicitly requests a particular effort ("default" explicitly selects the target model's default).
+2. Call patent_teams_add_member once per role the goal needs, using a registered role id (researcher, drafter, illustrator, ...). Members are durable subagents registered without a running session: each starts automatically on its first ready task or message, with that work as its first turn. By default a member on your current provider/model snapshots your current reasoning effort; a member routed to a different provider or model automatically uses that target model's default effort. Never ask the user to choose these per member; only pass provider/model when the user explicitly requests a different route for that role, and reasoning_effort only when the user explicitly requests a particular effort ("default" explicitly selects the target model's default).
 3. Break the goal into tasks with patent_teams_create_task and wire dependencies. Assign role-specific work when useful; unassigned ready work belongs to the shared pool. The scheduler automatically claims one ready task for each truly idle member and wakes it, including across later rounds.
 4. Lead by delegation: assign work with patent_teams_create_task, send guidance with patent_teams_send_message, and let idle teammates execute ready work. Then wait with patent_teams_wait and re-read patent_teams_status when it returns — the wait blocks until a task moves, a teammate reports, or a member starts or stops working, so never sleep, poll, or loop on status to pass the time. Do not duplicate a teammate's work merely because its turn is slow.
 5. If work is blocked, stale, or needs takeover, always call patent_teams_reassign_task first. Reassign to another idle member, or use assignee=captain before doing it yourself. Reassignment revokes the old attempt and waits for that member to quiesce, preventing late results from overwriting the new attempt.
@@ -128,7 +190,9 @@ Tools: ${toolNames}`
 }
 
 export function apply(ctx: Context, config: Config): void {
+  validateRoleModelRoutes(config.roleModelRoutes)
   const resolved: PatentTeamsConfig = {
+    roleModelRoutes: config.roleModelRoutes,
     stateDir: config.stateDir === '' ? join(resolveDshHome(), 'patent-teams') : config.stateDir,
     memberProvider: config.memberProvider,
     ...config.memberModel === undefined ? {} : { memberModel: config.memberModel },
@@ -140,6 +204,10 @@ export function apply(ctx: Context, config: Config): void {
     maxTaskOutputChars: config.maxTaskOutputChars,
     approveCreation: config.approveCreation,
     approveClosure: config.approveClosure,
+    staleTaskWarningMs: config.staleTaskWarningMs,
+    gateRejectionWarningThreshold: config.gateRejectionWarningThreshold,
+    autoReconcileOnMount: config.autoReconcileOnMount,
+    lazyMemberStart: config.lazyMemberStart,
   }
 
   // Provider registration is a sibling plugin's effect (`subagent-spawn` /
@@ -153,6 +221,7 @@ export function apply(ctx: Context, config: Config): void {
   // registers the service on the current (plugin) fiber, which parent contexts
   // resolve through the fiber chain; the fiber disposes it on unload.
   new PatentTeamsService(ctx, resolved)
+  ctx.patentTeams.runMountReconcile()
 
   // The host exposes no targeted forget/retire seam, so the plugin owns the
   // per-child retirement boundary: retired members must disappear from

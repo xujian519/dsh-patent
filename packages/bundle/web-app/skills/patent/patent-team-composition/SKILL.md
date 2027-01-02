@@ -81,12 +81,12 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 | t5 | 权项复核：只读 `claim_strategy` 策略表与 `draft_claims` 草稿，核对特征编号、原文锚点、多路从权引用方向；指出越界或漏特征，**不重写权项** | 团队 | 申请人代理 | t4 |
 | t6 | 说明书互证：`enablement_report`（A26.3 充分公开）与 `claim_breadth`（A26.4 概括范围）逐条复核，核对实施例摘录与原文锚点，并核对实施例索引只收录交底原文已定位的替代，缺口不补写 | 团队 | 对立审查员 | t4 |
 | t7 | 技术真实性核验：实施例、效果数据、参数合理性（与 t6 并行，输入不同） | 团队 | 技术专家 | t4 |
-| t8 | `draft_review` 结果处置：按回退类别定位返工面（`draft-review:enablement`/`support`/`amendment`→说明书，`clarity`→权项，`unity`→策略），由 captain 重跑 manifest 对应段；`revision_ledger` 按 finding 逐条给出已销账／仍存在／修订新增，未清账即返工依据，三轮后仍有争议交人工复核 | 团队判定 + manifest 执行 | captain | t5, t6, t7 |
+| t8 | `draft_review` 结果处置：按回退类别定位返工面（`draft-review:enablement`/`support`/`amendment`→说明书，`clarity`→权项，`unity`→策略），由 captain 重跑该 manifest（重跑时按 `retry` 配置与信号路由决定回退起点并执行下游；没有只跑任意指定阶段的外部入口），重跑前如需先让用户过目返工范围，按「人工确认点」确认后执行；`revision_ledger` 按 finding 逐条给出已销账／仍存在／修订新增，未清账即返工依据，三轮后仍有争议交人工复核 | 团队判定 + manifest 执行 | captain | t5, t6, t7 |
 | t9 | 过 `review_gate`（HITL 确认权项布局与说明书）并重跑收口 | manifest | captain | t8 |
 | t10 | 文档输出：权利要求书+说明书审阅稿（claims-spec 渲染）矫正 + 美化；正式提交件由 `build_patent_filing(deliveryProfile=formal)` 过预检、审核与签认后成文 | 团队 | 文档专员 | t9 |
 | t11 | 交付收口：产物登记 + HITL 放行 | 团队 | captain | t10 |
 
-返工纪律：t8 的返工**只能重跑 manifest**（重跑时审批门再次询问用户；`approveStageIds` 只在关闭 `approveStageGates` 的部署使用，本部署传入会被拒绝），成员不得手写替换说明书或权利要求。成员的职责是判断「缺哪一类、由谁解释」，不是代写。
+返工纪律：t8 的返工**只能由 captain 重跑 manifest**，两种入口分开：返工触发的重跑按 `retry` 配置与信号路由决定回退起点并执行下游，**不带 `resumePaused` 的普通重跑是整次重跑**（重跑时审批门再次询问用户；`approveStageIds` 只在关闭 `approveStageGates` 的部署使用，本部署传入会被拒绝）；审批门暂停后的续跑走 `resumePaused`（见「执行面纪律」的审批门续跑条目），复用门前产出、审批门重新询问。成员不得手写替换说明书或权利要求。成员的职责是判断「缺哪一类、由谁解释」，不是代写。
 
 `slop_clean` 是 warn 级：未通过只报告，不阻断交付，不得据此打回。带特征编号的实施例块另按部署给出的每块可见字符预算计篇幅，超预算同样只报告；绝对化套话仍计入整篇评分。质量判定由 `spec_check`/`enablement_report`/`claim_breadth` 承担，`draft_quality` 把这三门与 `revision_ledger`、`legal_gaps` 的判定折叠成逐条矩阵和 0–100 标量，未运行的门记未评估、不计入通过。33 条替代未在交底原文定位时，`legal_gaps` 以 warn 级报告，不回退、不补写。
 
@@ -211,9 +211,10 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 
 `patent_workflow_run` 只有「整 manifest」与「graph」两条路径，`approveStageIds` 只在关闭 `approveStageGates` 的部署用于跳过已批准的审批门（本部署开启时传入会被拒绝），没有「只跑某几个阶段」的入口；`flexible_plan` 的 `run` 只执行调用方自定义的 stage，不是内置 manifest 切片。因此：
 
-- **执行权单向**：captain 用 `patent_workflow_run` 跑完整 manifest 到审批门，前台运行在门前取用户决策（放行继续，拒绝暂停）；后台运行同样停在审批门，须改前台重跑让门询问（本部署开启 `approveStageGates`，任何运行方式传 `approveStageIds` 都会被拒绝），成员只读该次运行的阶段产出。成员不得声明「已执行 `claim_strategy`」「已跑 `tighten`」——它没有这个入口，声称执行只会掩盖手写产物。
+- **执行权单向**：captain 用 `patent_workflow_run` 跑完整 manifest 到审批门，前台运行在门前取用户决策（放行继续，拒绝暂停）；后台运行同样停在审批门，须按「审批门续跑」条目转前台（本部署开启 `approveStageGates`，任何运行方式传 `approveStageIds` 都会被拒绝），成员只读该次运行的阶段产出。成员不得声明「已执行 `claim_strategy`」「已跑 `tighten`」——它没有这个入口，声称执行只会掩盖手写产物。
+- **审批门续跑**：后台运行停在审批门后，前台用**同一 `caseId`** 加 `resumePaused: true` 续跑——门前已完成阶段复用，审批门重新询问；`approveStageGates` 开启时仍不得传 `approveStageIds`（工具会拒绝）。三条前置约束：首次后台运行就必须传 `caseId`，否则没有可定位的持久中断记录，`resumePaused` 缺 `caseId` 会被参数校验拒绝；`resumePaused` 不能与 `artifacts` 或 `approveStageIds` 同用，前台续跑不要把上一轮 `artifacts` 原样带上；返回 `resumeNote` 写明「未找到可恢复的中断记录，本次整次重跑」时恢复点缺失或过期、本次会整跑，须如实告知用户成本，不得宣称已复用。
 - **成员动作用词**：复核、互证、验收、解释、判定返工类别。不写「代写」「补写」「重排」说明书或权利要求。
-- **返工只能重跑**：需要改写说明书、权利要求或答复正文时，由 captain 重跑 manifest，重跑时由用户在审批门再次放行。成员手写的替换稿不进交付链，因为它绕过了 `claim_strategy`/`draft_claims` 的确定性渲染与 `spec_check`/`enablement_report` 的判定。
+- **返工只能重跑**：需要改写说明书、权利要求或答复正文时，由 captain 重跑 manifest（按 `retry` 回退区间执行下游，不带 `resumePaused` 的普通重跑是整次重跑），重跑时由用户在审批门再次放行；审批门暂停后的续跑走「审批门续跑」条目，不算返工重跑。成员手写的替换稿不进交付链，因为它绕过了 `claim_strategy`/`draft_claims` 的确定性渲染与 `spec_check`/`enablement_report` 的判定。
 - **派工「禁止」段的固定末句**：任务派工文本须附「不自行执行或重跑 manifest 阶段；发现缺口即上报类别，不重试、不代写」。
 
 ## 等待纪律
@@ -223,6 +224,7 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 - `patent_teams_wait` 阻塞到团队下一次变化为止——任务状态迁移、成员来信、名册变化、成员开工或收工——随即返回，所以正常情况是秒级返回，而不是等满超时。队长专用；成员由调度器唤醒，不需要它。
 - 等待时长由 `patent_teams_wait` 的 timeout_ms 参数给出：默认 30000，可设 10 秒 ~ 1 小时。**超时只说明该窗口内没有任何人推进**：据此派活、接管，或把裁定交给用户，不要对同一件事再等一轮。
 - 它从不唤醒成员，也不会替你做事。若超时且成员都空闲，先确认是不是该 `patent_teams_send_message` 唤醒成员，还是该自己收口。
+- 例行醒来读状态可传 `patent_teams_status` 的 `detail: "compact"`：任务状态机字段一个不少，但省掉每个角色重复的静态契约文本、输出预览截到 120 字。遇到 `valid: false`、告警或需要完整输出细节时，再用默认 `detail: "full"` 补齐上下文；`patent_teams_wait` 仍是核心等待路径，不要用高频 compact 轮询替代它。
 - 等待期间成员来信照常投递并会立刻唤醒等待；即便如此，醒来后仍要重读 `patent_teams_status`——持久状态才是唯一事实源，不要凭记忆推进。
 - 一次只等一件明确的事：依赖链长时用小窗口多轮 wait，而不是一次等满上限；`ask_user_question` 与 wait 都不要设成小时级，否则夜间无人值守时整条链会被钉死。
 

@@ -303,6 +303,8 @@ describe('patent-teams full tool runtime coverage', () => {
     ['patent_teams_update_task', {}],
     ['patent_teams_send_message', { to: 42, content: 'x' }],
     ['patent_teams_wait', { timeout_ms: 'soon' }],
+    ['patent_teams_wait', { timeout_ms: 30_000, until: 'sometimes' }],
+    ['patent_teams_status', { detail: 'verbose' }],
     ['patent_teams_status', 'not-an-object'],
     ['patent_teams_archive', { team_id: 42 }],
     ['patent_teams_delete', 'not-an-object'],

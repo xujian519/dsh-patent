@@ -28,7 +28,12 @@ export interface PatentTeamsTeamCreatedData {
   readonly description?: string
 }
 
-/** Records one member after its continuable subagent is spawned. */
+/**
+ * Records one member after its continuable subagent is spawned. Under lazy
+ * start the event is deferred from `patent_teams_add_member` to that first
+ * spawn, so it always carries a real child session id and a member that never
+ * received work leaves no `member-added` at all.
+ */
 interface PatentTeamsMemberAddedData {
   readonly teamId: PatentTeamsTeamId
   /** The member's durable child session id. */
@@ -113,7 +118,8 @@ declare module '@deepseek-ai/dsh-session/types' {
      */
     'patent-teams/team-created': PatentTeamsTeamCreatedData
     /**
-     * Records one team member.
+     * Records one team member when its child first spawns; lazy start defers
+     * this past `patent_teams_add_member`, so an unstarted member has no event.
      * @param data - team identity, member child session, and display identity.
      */
     'patent-teams/member-added': PatentTeamsMemberAddedData

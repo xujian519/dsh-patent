@@ -38,7 +38,11 @@ export interface MemberOpsHost {
   readonly ctx: Context
   /** State directory name under the captain's workspace. */
   readonly stateDir: string
-  /** Optional member model override, re-resolved at the lazy first spawn. */
+  /**
+   * Optional deployment-wide member model override, applied at registration when
+   * the member call names no model of its own; the lazy spawn replays the
+   * persisted route.
+   */
   readonly memberModel?: string
   /** Per-role default routes consulted when the member call names no route of its own. */
   readonly roleModelRoutes: Record<string, RoleModelRoute>
@@ -59,9 +63,10 @@ export interface AddMemberArgs {
   reasoning_effort?: string
 }
 
-/** The new member's identity and the route it was spawned on. */
+/** The registered member's identity and its resolved route. */
 export interface AddMemberResult {
   member_name: string
+  /** The child session id; empty until the member's first lazy dispatch spawns it. */
   member_id: string
   provider: string
   model: string

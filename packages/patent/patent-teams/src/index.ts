@@ -60,7 +60,7 @@ export const inject = ['tools', 'systemPrompt', 'subagents']
  * @param routes - the configured routes.
  * @returns the routes unchanged, so the helper can inline into the projection.
  */
-function validateRoleModelRoutes(routes: Record<string, RoleModelRoute>): Record<string, RoleModelRoute> {
+function validateRoleModelRoutes(routes: Record<string, RoleModelRoute>): void {
   for (const [role, route] of Object.entries(routes)) {
     if (roleContract(role) === undefined) {
       throw new Error(`unknown role in roleModelRoutes: ${role}`)
@@ -72,7 +72,6 @@ function validateRoleModelRoutes(routes: Record<string, RoleModelRoute>): Record
       throw new Error(`role route provider for "${role}" requires its model`)
     }
   }
-  return routes
 }
 
 /**
@@ -199,8 +198,9 @@ Tools: ${toolNames}`
 }
 
 export function apply(ctx: Context, config: Config): void {
+  validateRoleModelRoutes(config.roleModelRoutes)
   const resolved: PatentTeamsConfig = {
-    ...validateRoleModelRoutes(config.roleModelRoutes),
+    roleModelRoutes: config.roleModelRoutes,
     stateDir: config.stateDir === '' ? join(resolveDshHome(), 'patent-teams') : config.stateDir,
     memberProvider: config.memberProvider,
     ...config.memberModel === undefined ? {} : { memberModel: config.memberModel },
@@ -216,7 +216,6 @@ export function apply(ctx: Context, config: Config): void {
     gateRejectionWarningThreshold: config.gateRejectionWarningThreshold,
     autoReconcileOnMount: config.autoReconcileOnMount,
     lazyMemberStart: config.lazyMemberStart,
-    roleModelRoutes: config.roleModelRoutes,
   }
 
   // Provider registration is a sibling plugin's effect (`subagent-spawn` /

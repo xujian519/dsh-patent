@@ -1164,6 +1164,26 @@ describe('status detail levels', () => {
     // JSON size drops materially.
     expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(full).length)
   })
+
+  it('returns a run summary computed from the same snapshot as the task list', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await backfillMemberId(h, 'alpha', 'alice', 'member-1')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+
+    const withoutSummary = await h.ctx.patentTeams.status(captain)
+    expect(withoutSummary.summary).toBeUndefined()
+    const withSummary = await h.ctx.patentTeams.status(captain, undefined, { includeSummary: true })
+    expect(withSummary.summary).toMatchObject({
+      total_tasks: withSummary.tasks.length,
+      open_tasks: 1,
+      completed_tasks: 0,
+    })
+    expect(withSummary.tasks.length).toBe(withSummary.summary?.total_tasks)
+  })
 })
 
 describe('sendMessage', () => {

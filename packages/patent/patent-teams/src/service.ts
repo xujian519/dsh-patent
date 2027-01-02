@@ -542,25 +542,22 @@ export class PatentTeamsService extends Service {
    * inbox page it shows and never schedules or wakes a member.
    * @param agent - the calling captain or member.
    * @param signal - caller cancellation, checked while building the snapshot.
+   * @param options - `includeSummary` adds the run summary computed from the same snapshot;
+   *   `detail` selects full or compact member/task text.
    * @returns the full team status payload.
    */
   async status(agent: Agent, signal?: AbortSignal, options?: { includeSummary?: boolean; detail?: 'full' | 'compact' }): Promise<PatentTeamsStatus> {
-    const payload = await buildTeamStatus({
+    return buildTeamStatus({
       ctx: this.ctx,
       stateDir: this.config.stateDir,
       deliveryLeaseMs: this.config.mailboxDeliveryLeaseMs,
       staleTaskWarningMs: this.config.staleTaskWarningMs,
       gateRejectionWarningThreshold: this.config.gateRejectionWarningThreshold,
       detail: options?.detail ?? 'full',
+      // The summary carries a wall-clock duration, so it is opt-in: the default
+      // read stays byte-identical for replays and for repeated captain reads.
+      includeSummary: options?.includeSummary === true,
     }, agent, signal)
-    // The summary carries a wall-clock duration, so it is opt-in: the default
-    // read stays byte-identical for replays and for repeated captain reads.
-    if (options?.includeSummary !== true) return payload
-    const team = await readTeam(stateRootFor(agent, this.config.stateDir), payload.team_id)
-    return {
-      ...payload,
-      ...team === undefined ? {} : { summary: summarizeTeam(team) },
-    }
   }
 
   /**

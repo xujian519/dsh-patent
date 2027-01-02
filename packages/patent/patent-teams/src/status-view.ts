@@ -20,6 +20,7 @@ import { taskBase } from './task-view.ts'
 import { freshParticipant, participantTeam } from './team-access.ts'
 import { teamLockKey, withTeamLock } from './team-lock.ts'
 import type { PatentTeamsMemberInbox, PatentTeamsStatus, PatentTeamsStatusTask } from './service.ts'
+import { summarizeTeam } from './run-summary.ts'
 import type { TeamTask } from './types.ts'
 
 /** Dependencies the status projection reads from the owning service. */
@@ -36,6 +37,8 @@ interface StatusViewHost {
   readonly gateRejectionWarningThreshold: number
   /** Payload detail level; `compact` drops repeated static fields and shortens previews. */
   readonly detail: 'full' | 'compact'
+  /** Whether the payload carries the run summary; it adds a wall-clock field, so the default read omits it. */
+  readonly includeSummary: boolean
 }
 
 /**
@@ -297,6 +300,9 @@ export async function buildTeamStatus(
     mailbox_warnings: mailboxWarnings,
     mailbox_warning_count: mailboxWarningCount,
     lifecycle_warnings: lifecycleWarnings,
+    // The summary is computed from the same locked snapshot as the task list,
+    // and its wall-clock field keeps it opt-in so a plain read stays byte-stable.
+    ...host.includeSummary ? { summary: summarizeTeam(fresh) } : {},
   }
   const acknowledged = identity.kind === 'captain'
     ? visibleCaptainInbox.map(message => message.id)

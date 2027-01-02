@@ -166,7 +166,7 @@ describe('installTeamScheduler kickTeam', () => {
     }))
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     // charlie's kick fails; the two real dispatches still overlap and complete.
-    const kickMember = scheduler.kickMember
+    const kickMember = scheduler.kickMember.bind(scheduler)
     vi.spyOn(scheduler, 'kickMember').mockImplementation(async (...args: Parameters<typeof kickMember>) => {
       if (args[2] === 'charlie') throw new Error('stuck queue')
       return kickMember(...args)

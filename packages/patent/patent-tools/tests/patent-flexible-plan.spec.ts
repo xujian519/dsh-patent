@@ -543,3 +543,132 @@ describe('flexible_plan', () => {
     expect((err as { message: string }).message).toContain('load-boom')
   })
 })
+describe('flexible_plan insight seeds', () => {
+  const SOURCE = '本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动，从而提高换热效率。'
+  const TRIPLES = [
+    { id: 'T1', problem: '有限空间内换热效率不足', insight: '螺旋通道组织介质', features: ['螺旋形通道'], effects: ['提高换热效率'] },
+  ]
+  it('把 pfeTriples 注入状态键 pfe_triples 供阶段消费', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-flex-seed-'))
+    const tool = createFlexiblePlanTool({ store: new MemoryPlanStore(), model: fakeModel(), cwd: temp })
+    await tool.execute({
+      action: 'create',
+      caseId: 'c',
+      caseType: 'disclosure_analysis',
+      inputText: SOURCE,
+      stages: [{ id: 'consistency', name: '一致性', goal: '检查', strategy: 'chain', atom: 'pfe-consistency' }],
+    }, exec)
+    const run = (await tool.execute({
+      action: 'run',
+      caseId: 'c',
+      pfeTriples: TRIPLES,
+    }, exec)) as FlexiblePlanOutput
+    expect(run.run?.completed).toBe(true)
+    expect(run.run?.stages[0]?.output).toContain('PFIE 一致性检查通过')
+  })
+  it('在任何阶段执行前拒绝非法 pfeTriples 与无签发方的凭证引用', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-flex-seed-'))
+    const tool = createFlexiblePlanTool({ store: new MemoryPlanStore(), model: fakeModel(), cwd: temp })
+    await tool.execute({
+      action: 'create',
+      caseId: 'c',
+      caseType: 'disclosure_analysis',
+      inputText: SOURCE,
+      stages: [{ id: 'consistency', name: '一致性', goal: '检查', strategy: 'chain', atom: 'pfe-consistency' }],
+    }, exec)
+    await expect(tool.execute({
+      action: 'run',
+      caseId: 'c',
+      pfeTriples: [{ id: 'T1' }],
+    }, exec)).rejects.toThrow(/pfeTriples 不合法/)
+    await expect(tool.execute({
+      action: 'run',
+      caseId: 'c',
+      insightConfirmations: [`insight_confirmation@${'0'.repeat(64)}`],
+    }, exec)).rejects.toThrow(/未配置发明认知确认签发方/)
+    const issuerOnly = createFlexiblePlanTool({
+      store: new MemoryPlanStore(),
+      model: fakeModel(),
+      cwd: temp,
+      insightConfirmationIssuer: 'dsh-host',
+    })
+    await issuerOnly.execute({
+      action: 'create',
+      caseId: 'c3',
+      caseType: 'disclosure_analysis',
+      inputText: SOURCE,
+      stages: [{ id: 'consistency', name: '一致性', goal: '检查', strategy: 'chain', atom: 'pfe-consistency' }],
+    }, exec)
+    await expect(issuerOnly.execute({
+      action: 'run',
+      caseId: 'c3',
+      insightConfirmations: [`insight_confirmation@${'0'.repeat(64)}`],
+    }, exec)).rejects.toThrow(/未配置发明认知确认签发方或签名密钥/)
+    const withIssuer = createFlexiblePlanTool({
+      store: new MemoryPlanStore(),
+      model: fakeModel(),
+      cwd: temp,
+      insightConfirmationIssuer: 'dsh-host',
+      insightConfirmationKey: 'key',
+    })
+    await withIssuer.execute({
+      action: 'create',
+      caseId: 'c2',
+      caseType: 'disclosure_analysis',
+      inputText: SOURCE,
+      stages: [{ id: 'consistency', name: '一致性', goal: '检查', strategy: 'chain', atom: 'pfe-consistency' }],
+    }, exec)
+    await expect(withIssuer.execute({
+      action: 'run',
+      caseId: 'c2',
+      insightConfirmations: [`insight_confirmation@${'0'.repeat(64)}`],
+    }, exec)).rejects.toThrow(/确认凭证 .* 不可用/)
+  })
+  it('忽略阶段 params 中保留的 insight_confirmations 键', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-flex-seed-'))
+    const store = new MemoryPlanStore()
+    const tool = createFlexiblePlanTool({ store, model: fakeModel(), cwd: temp })
+    const created = (await tool.execute({
+      action: 'create',
+      caseId: 'c',
+      caseType: 'disclosure_analysis',
+      inputText: SOURCE,
+      stages: [{
+        id: 'strategy',
+        name: '策略',
+        goal: '检查',
+        strategy: 'chain',
+        atom: 'claim-strategy',
+        params: { insight_confirmations: [], review_context: '保留' },
+      }],
+    }, exec)) as FlexiblePlanOutput
+    expect(created.plan?.stages[0]?.params).toEqual({ review_context: '保留' })
+    await tool.execute({
+      action: 'create',
+      caseId: 'c4',
+      caseType: 'disclosure_analysis',
+      inputText: SOURCE,
+      stages: [{ id: 'consistency', name: '一致性', goal: '检查', strategy: 'chain', atom: 'pfe-consistency' }],
+    }, exec)
+    const added = (await tool.execute({
+      action: 'add',
+      caseId: 'c4',
+      stage: {
+        id: 'strategy',
+        name: '策略',
+        goal: '检查',
+        strategy: 'chain',
+        atom: 'claim-strategy',
+        params: { insight_confirmations: [] },
+      },
+    }, exec)) as FlexiblePlanOutput
+    expect(added.plan?.stages.find(stage => stage.id === 'strategy')?.params).toEqual({})
+    const first = created.plan?.stages[0]
+    if (first === undefined || created.plan === undefined) throw new Error('expected created stage')
+    const legacy = structuredClone(created.plan)
+    legacy.stages[0] = { ...first, params: { insight_confirmations: [] } }
+    await store.savePlan(legacy)
+    const loaded = (await tool.execute({ action: 'get', caseId: 'c' }, exec)) as FlexiblePlanOutput
+    expect(loaded.plan?.stages[0]?.params).toEqual({})
+  })
+})

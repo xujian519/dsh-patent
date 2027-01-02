@@ -95,6 +95,7 @@ export const claimBreadthAtom: Atom = {
     'pfe_triples',
     'merge_result',
     'features',
+    'insight_confirmations',
     'tech_domain',
     'resolved_tech_domain',
   ],

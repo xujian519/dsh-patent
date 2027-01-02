@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { ClaimBreadthHandler, type StageProvider } from '@deepseek-ai/dsh-patent-core'
+import {
+  ClaimBreadthHandler,
+  approvalCaseId,
+  buildInsightConfirmationPayload,
+  type StageProvider,
+} from '@deepseek-ai/dsh-patent-core'
 import { claimBreadthAtom } from '../src/atoms/handlers/builtin/claim-breadth.ts'
 
 /** 构造只返回指定 JSON 的 provider，并捕获提示词与 schema。 */
@@ -67,7 +72,7 @@ describe('claim-breadth 原子', () => {
       'claim_breadth_records',
       'claim_breadth_failed',
     ])
-    for (const key of ['specification', 'claims_draft', 'pfe_triples', 'tech_domain']) {
+    for (const key of ['specification', 'claims_draft', 'pfe_triples', 'insight_confirmations', 'tech_domain']) {
       expect(claimBreadthAtom.inputSchema).toContain(key)
     }
   })
@@ -425,7 +430,7 @@ describe('claim-breadth 原子', () => {
       state: {
         specification: SPEC,
         claims_draft: CLAIMS,
-        pfe_triples: [{ problem: '加热不均', feature: '螺旋通道', effect: '均匀加热' }],
+        pfe_triples: [{ id: 'T1', problem: '加热不均', features: ['螺旋通道'], effects: ['均匀加热'] }],
       },
       provider: providerFor(SUPPORTED_RECORD, triples),
     })
@@ -438,6 +443,67 @@ describe('claim-breadth 原子', () => {
       provider: providerFor(SUPPORTED_RECORD, features),
     })
     expect(features.prompt).toContain('螺旋形加热通道')
+  })
+
+  it('未确认的发明认知不进入提示词，已确认的保留，非法三元组回退且不泄露', async () => {
+    const triple = {
+      id: 'T1',
+      problem: '加热不均',
+      insight: '螺旋流道组织介质流动',
+      features: ['螺旋通道'],
+      effects: ['均匀加热'],
+    }
+    const built = buildInsightConfirmationPayload({ triples: [triple], sourceText: SPEC, unitIds: ['T1'] })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    const receipt = {
+      version: 1 as const,
+      caseId: approvalCaseId('case-1'),
+      decision: 'approved' as const,
+      reviewer: 'user',
+      reviewedAt: '2027-01-02T00:00:00.000Z',
+      issuer: 'dsh-host',
+      ...built.value,
+    }
+    const unconfirmed: { prompt?: string } = {}
+    await handler.execute({
+      state: {
+        source_text: SPEC,
+        specification: SPEC,
+        claims_draft: CLAIMS,
+        pfe_triples: [triple],
+      },
+      provider: providerFor(SUPPORTED_RECORD, unconfirmed),
+    })
+    expect(unconfirmed.prompt).toContain('加热不均')
+    expect(unconfirmed.prompt).not.toContain('螺旋流道组织介质流动')
+
+    const confirmed: { prompt?: string } = {}
+    await handler.execute({
+      state: {
+        source_text: SPEC,
+        specification: SPEC,
+        claims_draft: CLAIMS,
+        pfe_triples: [triple],
+        insight_confirmations: [receipt],
+      },
+      provider: providerFor(SUPPORTED_RECORD, confirmed),
+    })
+    expect(confirmed.prompt).toContain('螺旋流道组织介质流动')
+
+    const malformed: { prompt?: string } = {}
+    await handler.execute({
+      state: {
+        source_text: SPEC,
+        specification: SPEC,
+        claims_draft: CLAIMS,
+        pfe_triples: [{ id: 'T1', problem: '', insight: '泄漏的发明认知' }],
+        features: ['回退特征'],
+      },
+      provider: providerFor(SUPPORTED_RECORD, malformed),
+    })
+    expect(malformed.prompt).not.toContain('泄漏的发明认知')
+    expect(malformed.prompt).toContain('回退特征')
   })
 
   it('模型调用失败时降级', async () => {

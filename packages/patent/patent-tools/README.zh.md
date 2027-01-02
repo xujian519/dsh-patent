@@ -40,6 +40,7 @@ kind: "package-reference"
 | `pfie_relation_review` | 分析 | 按 `pfieRelationReviewEnabled` 开启；只读审查 Insight→方案、方案→问题、方案→效果三类语义关系，程序校验状态、原文引用与 PFIE 版本，不修改事实层或触发回退 |
 | `pfie_core_summary` | 分析 | 按 `pfieCoreSummaryEnabled` 开启；为每个顶层 PFIE 根生成只读派生摘要，字段分别标记支持或待确认并附子树节点依据，多根分别处理，不制造全局 T0 |
 | `pfie_explore` | 分析 | 按 `pfieExplorationEnabled` 开启；围绕选定 PFIE 节点执行 clarify/decompose/evaluate/extend，只产生待确认候选，不写入事实层或正式文稿；随包 `patent` 预设在受控试点默认开启 |
+| `record_insight_confirmation` | 分析 | 按 `pfieInsightConfirmationEnabled` 开启；向部署 `approval` 服务提问并取得一次人工决定，签发绑定交底书摘要与逐条确认 `(unitId, insight)` 内容的 `insight_confirmation@` 凭证并写入内容寻址存储；采纳候选时返回派生的 `promoted_pfe_triples` 快照。凭证不写回 `pfe_triples`；审批被拒、取消或缺少审批服务时不产生凭证并失败 |
 | `draft_claims` | 撰写 | 确定性 |
 | `draft_specification` | 撰写 | 确定性 |
 | `validate_specification` | 质量 | 确定性 |
@@ -141,6 +142,7 @@ Schemastery 配置，所有字段可选。
 | `pfieRelationReviewEnabled` | boolean | `false` | 注册按需的 `pfie_relation_review` 工具。关闭时默认工具面和披露工作流不变；随包 `patent` 预设为受控试点默认开启。 |
 | `pfieCoreSummaryEnabled` | boolean | `false` | 注册按需的 `pfie_core_summary` 工具。摘要只读，不进入默认工作流或权项策略；随包 `patent` 预设为受控试点默认开启。 |
 | `pfieExplorationEnabled` | boolean | `false` | 注册按需的 `pfie_explore` 工具；候选始终待人工确认，不写入事实层或正式文稿。随包 `patent` 预设为受控试点默认开启。 |
+| `pfieInsightConfirmationEnabled` | boolean | `false` | 注册 `record_insight_confirmation`；确认凭证绑定交底书摘要与已确认发明认知内容，不写回 `pfe_triples`。随包 `patent` 预设为受控试点默认开启。 |
 | `figureConsistencyEnabled` | boolean | `true` | 是否在披露链与可专利性链运行确定性的 `figure-consistency` 阶段。设为 `false` 时阶段仍运行，但只写不适用报告，`legal-gaps` 记为 `not-applicable` 而不是通过。 |
 | `maxSearchRounds` | number（1–10） | `1` | `search` 原子内部的轮次硬上限（含首轮）。达到覆盖度门槛即提前停止，因此它是上限而非常规轮数；`1` 保持单次检索行为。 |
 | `coverageThreshold` | number（0–4） | `0` | `search` 停止前必须满足的覆盖维度数（关键词族 / 来源多样性 / 时间跨度 / 申请人）。`0` 同时关闭覆盖度判定与多轮检索。未达标只作为 `legal-gaps` 的 warn 项报告，不阻断交付。 |
@@ -172,6 +174,8 @@ Schemastery 配置，所有字段可选。
 | `figureApprovalKey` | string | — | 审批 receipt 的部署签名密钥。与 `figureApprovalIssuer` 同时配置后，`record_figure_review` 用 HMAC-SHA256 给 canonical receipt 签名，校验方拒绝缺失或签名不符的信封。空白或纯空白密钥会被拒绝；非空密钥原样保留（trim 会改变 HMAC）。必须放在模型不可读的配置里。 |
 | `figureWaiverApprovalIssuer` | string | — | 专用于 `cad-admission-waiver` receipt 的签发方。必须与 `figureWaiverApprovalKey` 一起配置，且不得等于 `figureApprovalIssuer`；否则无法签发或信任豁免回执。 |
 | `figureWaiverApprovalKey` | string | — | `cad-admission-waiver` receipt 的独立 HMAC 签名密钥。校验方只在该 scope 使用它，使豁免授权与普通语义、证据和交付审批分离。 |
+| `pfieInsightConfirmationIssuer` | string | — | 发明认知确认凭证的签发方身份。`record_insight_confirmation` 把它写入 `issuer`，`flexible_plan` 校验收件引用时只信任该签发方；未配置时签发工具报 `setup_required`，全部收件引用校验失败。 |
+| `pfieInsightConfirmationKey` | string | — | 发明认知确认凭证的部署签名密钥。配置后签发工具用 HMAC-SHA256 签名 canonical receipt，校验方拒绝缺失或签名不符的信封。必须放在模型不可读的配置里。 |
 | `provideFigureCapabilities` | boolean | `false` | 在本插件的服务领域内发布 `patentFigureCapabilities`：本包的 `FigureVerification`（同时校验 artifact 的语义 receipt），以及 `dsh-patent-workflow` 的验收/制品读取、审批校验与交付记录器。`build_patent_filing` 消费方必须共享该领域；缺少服务时，带证据的成文在 `figureEvidenceGate: error` 下报 `setup_required`。 |
 | `cadSourcesEnabled` | boolean | `false` | 注册 `import_cad_source`，并在本插件服务领域内发布宿主拥有的 `patentCadSources` provider 门面。提供方桥接插件必须挂载在同一领域；legacy 导入把原始字节与来源清单写入受限案卷 CAD 目录。 |
 | `cadSourceGate` | `'off' \| 'warning' \| 'error'` | `'off'` | 正式 `build_pdir_figure_artifact` 对已验证 CAD 来源的门禁。文件缺失/被篡改、摘要不符、清单非法与跨引用冲突在任何档位都失败；未传来源的旧调用记为 `not_assessed` 并继续放行；有效 `authored` 在三档都通过；有效 `export-only` 在 `off` 下记录限制后通过、在 `warning` 下给出明确警告后通过、在 `error` 下因不能重建建模过程而拒绝。`generate_structure_figure` 是非正式预览，不应用本门禁。 |

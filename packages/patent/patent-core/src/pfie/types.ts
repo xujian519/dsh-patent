@@ -132,3 +132,51 @@ export type PfieCandidate = {
   readonly pfeDigest: string
   readonly sourceDigest: string
 }
+
+/** 发明人确认的一条既有节点发明认知。 */
+export type ConfirmedInsightEntry = {
+  readonly unitId: string
+  readonly insight: string
+}
+
+/** 采纳候选要写入的目标：补既有节点发明认知，或晋升为新节点。 */
+export type InsightCandidateTarget =
+  | { readonly kind: 'fill-insight'; readonly unitId: string }
+  | { readonly kind: 'new-unit'; readonly parentId?: string; readonly resultUnitId: string }
+
+/** 调用方给出的候选目标；`resultUnitId` 由程序分配。 */
+export type InsightCandidateInputTarget =
+  | { readonly kind: 'fill-insight'; readonly unitId: string }
+  | { readonly kind: 'new-unit'; readonly parentId?: string }
+
+/** 一次确认凭证里被采纳的候选及其内容。 */
+export type InsightCandidateAcceptance = {
+  readonly candidateId: string
+  readonly sourceUnitId: string
+  readonly candidateDigest: string
+  readonly target: InsightCandidateTarget
+  readonly insight: string
+  readonly problem?: string
+  readonly features?: readonly string[]
+  readonly effects?: readonly string[]
+}
+
+/** 调用方提交的候选内容；摘要与 `resultUnitId` 尚未计算。 */
+export type InsightCandidateInput = {
+  readonly candidateId: string
+  readonly sourceUnitId: string
+  readonly target: InsightCandidateInputTarget
+  readonly insight: string
+  readonly problem?: string
+  readonly features?: readonly string[]
+  readonly effects?: readonly string[]
+}
+
+/** 发明认知确认凭证绑定的内容。 */
+export type InsightConfirmationPayload = {
+  readonly scope: 'insight-confirmation'
+  readonly pfeDigest: string
+  readonly sourceDigest: string
+  readonly confirmedUnits: readonly ConfirmedInsightEntry[]
+  readonly acceptedCandidates: readonly InsightCandidateAcceptance[]
+}

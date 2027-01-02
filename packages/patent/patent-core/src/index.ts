@@ -238,7 +238,17 @@ export {
   renderPfeRelationPilotEvaluation,
 } from './pfie/evaluation.ts'
 export { requestPfieCandidates } from './pfie/candidates.ts'
-export type { PfeCoreField } from './pfie/types.ts'
+export {
+  applyConfirmedCandidates,
+  buildInsightConfirmationPayload,
+} from './pfie/insight-confirmation.ts'
+export type {
+  InsightCandidateInput,
+  InsightCandidateInputTarget,
+  InsightConfirmationPayload,
+  PFETriple,
+  PfeCoreField,
+} from './pfie/types.ts'
 
 // Claim-chart engine (element validation / mapping / gap / pin-cite / rendering).
 export type {
@@ -1005,6 +1015,7 @@ export { parseSvgAttributes, scanSvgVisibleTexts } from './figure/svg-visibility
 
 // 审批凭证：由宿主签发，普通 JSON 字段不能替代；解析与校验拒绝未发布版本与伪造引用。
 export {
+  approvalArtifactName,
   approvalCaseId,
   /** @public signature helper named in the v0.2.3-alpha.4 patent-approval-receipt-key guide; expires 2027-06-30 */
   approvalReceiptSignature,

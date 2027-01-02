@@ -84,6 +84,8 @@ export interface Config {
   pfieCoreSummaryEnabled?: boolean
   /** 是否注册按需的 `pfie_explore` 工具；缺省 false，随包 `patent` 预设在受控试点中开启；候选始终待人工确认。 */
   pfieExplorationEnabled?: boolean
+  /** 是否注册 `record_insight_confirmation` 工具（签发发明认知确认凭证）；缺省 false，随包 `patent` 预设在受控试点中开启。 */
+  pfieInsightConfirmationEnabled?: boolean
   /**
    * 附图标记双向一致性检查开关；缺省 `true`。`false` 时 `figure-consistency`
    * 阶段仍运行，但只写不适用报告，`legal_gaps` 记 `not-applicable` 而不是通过。
@@ -229,6 +231,17 @@ export interface Config {
   /** CAD 准入豁免 receipt 的独立签名密钥；未配置时拒绝该 scope。 */
   figureWaiverApprovalKey?: string
   /**
+   * 发明认知确认凭证的签发方标识。`record_insight_confirmation` 用它写入 `issuer`，
+   * `flexible_plan` 校验收件引用时只接受该可信签发方；未配置时签发工具报
+   * `setup_required`，引用校验拒绝全部确认凭证。
+   */
+  pfieInsightConfirmationIssuer?: string
+  /**
+   * 发明认知确认凭证的部署签名密钥。给出时签发工具用 HMAC-SHA256 签名 receipt，
+   * 校验方拒绝缺失或签名不符的信封。密钥必须放在模型不可读的部署配置里。
+   */
+  pfieInsightConfirmationKey?: string
+  /**
    * 在插件的服务领域内发布 `patentFigureCapabilities`，供同一领域内的
    * `patent-filing` 在成文前重算附图证据。未发布时成文按 `figureEvidenceGate`
    * 报 `setup_required` 或提示。默认不发布，与只注册工具的部署保持兼容。
@@ -362,6 +375,7 @@ export const Config: z<Config> = z.object({
   pfieRelationReviewEnabled: z.boolean().default(false),
   pfieCoreSummaryEnabled: z.boolean().default(false),
   pfieExplorationEnabled: z.boolean().default(false),
+  pfieInsightConfirmationEnabled: z.boolean().default(false),
   figureConsistencyEnabled: z.boolean().default(true),
   noteDir: z.string(),
   figureIndexFile: z.string(),
@@ -395,6 +409,8 @@ export const Config: z<Config> = z.object({
   figureApprovalKey: z.string(),
   figureWaiverApprovalIssuer: z.string(),
   figureWaiverApprovalKey: z.string(),
+  pfieInsightConfirmationIssuer: z.string(),
+  pfieInsightConfirmationKey: z.string(),
   provideFigureCapabilities: z.boolean().default(false),
   cadSourcesEnabled: z.boolean().default(false),
   cadSourceGate: z.union(['off', 'warning', 'error']).default('off'),

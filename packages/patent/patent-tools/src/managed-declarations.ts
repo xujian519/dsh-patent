@@ -240,6 +240,9 @@ export function patentToolDeclarations(config: Config): readonly ManagedToolDecl
   if (config.pfieExplorationEnabled === true) {
     declarations.push(denied('pfie_explore', '模型旁路工具未声明受管案件作用域与资源限制'))
   }
+  if (config.pfieInsightConfirmationEnabled === true) {
+    declarations.push(denied('record_insight_confirmation', '模型旁路工具未声明受管案件作用域与资源限制', 'write'))
+  }
   if (config.cadSourcesEnabled === true) {
     declarations.push(
       denied('import_cad_source', '写本地 CAD 来源状态与工作台文件，未接入受管案件作用域', 'write'),

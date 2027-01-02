@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { PipelineState, StageProvider } from '@deepseek-ai/dsh-patent-core'
 import { ClaimStrategyHandler } from '../src/atoms/handlers/builtin/claim-strategy.ts'
+import { approvalCaseId } from '../src/figure/approval.ts'
+import { buildInsightConfirmationPayload } from '../src/pfie/insight-confirmation.ts'
 
 const SOURCE = '一种灌溉装置，包括控制模块、图像采集模块和无线通信模块。'
 const NOVELTY = 'D1 公开了一种灌溉装置，区别特征为图像采集模块。'
@@ -272,7 +274,7 @@ describe('ClaimStrategyHandler', () => {
       })
 
     const withTriples = await capture({
-      pfe_triples: [{ id: 'T1', problem: '加热不均', feature: '螺旋通道', effect: '均匀加热' }],
+      pfe_triples: [{ id: 'T1', problem: '加热不均', features: ['螺旋通道'], effects: ['均匀加热'] }],
       features: ['不应进入提示词的特性数组'],
     })
     expect(withTriples._error).toBeUndefined()
@@ -469,6 +471,76 @@ describe('ClaimStrategyHandler', () => {
     expect(prompt).toContain('带 parentId 时表示它是该上位条目的下位拆解')
     expect(prompt).toContain('每一个顶层条目（无 parentId）')
     expect(prompt).toContain('先判断它们是否共享同一特定技术特征（第31条第1款）')
+  })
+
+  it('未确认节点的发明认知被剔除，已确认节点保留', async () => {
+    const triples = [
+      { id: 'T1', problem: '加热不均', insight: '螺旋流道组织介质流动', features: ['螺旋通道'], effects: ['均匀加热'] },
+      { id: 'T2', problem: '清洗不便', insight: '可拆内芯便于清洗', features: ['可拆内芯'], effects: ['便于清洗'] },
+    ]
+    const built = buildInsightConfirmationPayload({ triples, sourceText: SOURCE, unitIds: ['T1'] })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    const receipt = {
+      version: 1 as const,
+      caseId: approvalCaseId('case-1'),
+      decision: 'approved' as const,
+      reviewer: 'user',
+      reviewedAt: '2027-01-02T00:00:00.000Z',
+      issuer: 'dsh-host',
+      ...built.value,
+    }
+    let prompt = ''
+    const out = await new ClaimStrategyHandler().execute({
+      state: {
+        source_text: SOURCE,
+        novelty_conclusion: NOVELTY,
+        prior_art: PRIOR_ART,
+        pfe_triples: triples,
+        insight_confirmations: [receipt],
+      },
+      provider: {
+        callLLM: async (text) => {
+          prompt = text
+          return modelStrategy()
+        },
+      },
+    })
+    expect(out._error).toBeUndefined()
+    expect(prompt).toContain('螺旋流道组织介质流动')
+    expect(prompt).not.toContain('可拆内芯便于清洗')
+    expect(prompt).toContain('只有已确认的发明认知可视为发明人陈述')
+    let unconfirmedPrompt = ''
+    await new ClaimStrategyHandler().execute({
+      state: { source_text: SOURCE, novelty_conclusion: NOVELTY, prior_art: PRIOR_ART, pfe_triples: triples },
+      provider: {
+        callLLM: async (text) => {
+          unconfirmedPrompt = text
+          return modelStrategy()
+        },
+      },
+    })
+    expect(unconfirmedPrompt).not.toContain('螺旋流道组织介质流动')
+    expect(unconfirmedPrompt).not.toContain('可拆内芯便于清洗')
+    expect(unconfirmedPrompt).toContain('加热不均')
+    let malformedPrompt = ''
+    await new ClaimStrategyHandler().execute({
+      state: {
+        source_text: SOURCE,
+        novelty_conclusion: NOVELTY,
+        prior_art: PRIOR_ART,
+        pfe_triples: [{ id: 'T1', problem: '', insight: '泄漏的发明认知' }],
+        features: ['回退特征'],
+      },
+      provider: {
+        callLLM: async (text) => {
+          malformedPrompt = text
+          return modelStrategy()
+        },
+      },
+    })
+    expect(malformedPrompt).not.toContain('泄漏的发明认知')
+    expect(malformedPrompt).toContain('回退特征')
   })
 })
 

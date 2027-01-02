@@ -60,6 +60,37 @@ describe('approval receipt storage', () => {
     })
   })
 
+  it('stores insight-confirmation receipts under insight_confirmation and rejects the figure prefix', async () => {
+    await withCase(async (caseDir) => {
+      const value: ApprovalReceipt = {
+        version: 1,
+        caseId,
+        scope: 'insight-confirmation',
+        decision: 'approved',
+        reviewer: 'user',
+        reviewedAt: '2027-01-02T00:00:00.000Z',
+        issuer: 'dsh-host',
+        pfeDigest: digest('1'),
+        sourceDigest: digest('2'),
+        confirmedUnits: [{ unitId: 'T1', insight: '螺旋通道组织介质' }],
+        acceptedCandidates: [],
+      }
+      const envelope = await putApprovalReceipt(caseDir, value, undefined, undefined, 'insight_confirmation')
+      expect(envelope.receiptRef).toMatch(/^insight_confirmation@[0-9a-f]{64}$/)
+      const stored = await readApprovalReceipt(caseDir, envelope.receiptRef, undefined, 'insight_confirmation')
+      expect(stored).toEqual(envelope)
+      await expect(readApprovalReceipt(caseDir, envelope.receiptRef)).rejects.toThrow(/必须以 figure_review 开头/)
+      const expected = {
+        scope: 'insight-confirmation' as const,
+        pfeDigest: digest('1'),
+        sourceDigest: digest('2'),
+        confirmedUnits: [{ unitId: 'T1', insight: '螺旋通道组织介质' }],
+        acceptedCandidates: [],
+      }
+      expect(verifyApprovalReceipt({ trustedIssuers: TRUSTED }, { caseId, envelope: stored, expected }))
+        .toMatchObject({ decision: 'approved' })
+    })
+  })
   it('stores the canonical receipt under its own receiptRef and reads it back', async () => {
     await withCase(async (caseDir) => {
       const value = receipt()

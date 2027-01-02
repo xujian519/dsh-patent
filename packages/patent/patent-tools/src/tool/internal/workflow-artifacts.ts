@@ -29,7 +29,7 @@ export type WorkflowArtifactInput = {
 /** 工作流 state 制品名；附图证据与审批信封不是工作流输入。 */
 type WorkflowArtifactName = Exclude<
   ArtifactName,
-  'drawing_artifact' | 'figure_acceptance' | 'figure_review' | 'filing_review' | 'cad_review_thread'
+  'drawing_artifact' | 'figure_acceptance' | 'figure_review' | 'filing_review' | 'cad_review_thread' | 'insight_confirmation'
 >
 
 /**
@@ -66,7 +66,7 @@ const ARTIFACT_NAME_SET: ReadonlySet<string> = new Set(ARTIFACT_NAMES)
 /** 附图证据、审批信封与审核 receipt 只供成文复核，不能注入工作流 state。 */
 function isWorkflowArtifactName(name: string): name is WorkflowArtifactName {
   return name !== 'drawing_artifact' && name !== 'figure_acceptance' && name !== 'figure_review'
-    && name !== 'filing_review' && name !== 'cad_review_thread'
+    && name !== 'filing_review' && name !== 'cad_review_thread' && name !== 'insight_confirmation'
 }
 
 /** 已解析制品：名字、内容 digest 与产出阶段。 */

@@ -36,6 +36,7 @@ export type ArtifactName =
   | 'figure_review'
   | 'filing_review'
   | 'cad_review_thread'
+  | 'insight_confirmation'
 
 /** 每个制品名的正文扩展名与摘要长度。 */
 type ArtifactNameSpec = {
@@ -60,6 +61,7 @@ const ARTIFACT_SPECS: Readonly<Record<ArtifactName, ArtifactNameSpec>> = {
   figure_review: { extension: 'json', digestLength: 64 },
   filing_review: { extension: 'json', digestLength: 64 },
   cad_review_thread: { extension: 'json', digestLength: 64 },
+  insight_confirmation: { extension: 'json', digestLength: 64 },
 }
 
 /** 全部具名制品；白名单外的名字在写入与解析时拒绝。 */

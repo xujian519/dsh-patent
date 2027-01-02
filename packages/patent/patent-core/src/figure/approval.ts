@@ -9,8 +9,10 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { asRecord } from '@deepseek-ai/dsh-value'
 import { canonicalJson, receiptRef } from './digest.ts'
 import type { CaseId } from './pdir.ts'
+import type { InsightConfirmationPayload } from '../pfie/types.ts'
 
 const APPROVAL_SCOPE_NAMES = [
   'figure-plan',
@@ -19,9 +21,10 @@ const APPROVAL_SCOPE_NAMES = [
   'evidence-confirmation',
   'filing-formal',
   'cad-admission-waiver',
+  'insight-confirmation',
 ] as const
 
-/** 六类审批范围，含独立 CAD 准入豁免授权。 */
+/** 七类审批范围，含独立 CAD 准入豁免授权与发明认知确认。 */
 export type ApprovalScope = (typeof APPROVAL_SCOPE_NAMES)[number]
 
 /** 审批结论。 */
@@ -45,6 +48,7 @@ export type ApprovalScopeDigest =
     /** 当前草案的版本化投影摘要（`sha256:<64 hex>`）。 */
     readonly draftDigest: string
   }
+  | InsightConfirmationPayload
 
 /** 不含 `receiptRef` 的待签发内容；receiptRef 只覆盖这份 payload。 */
 export type ApprovalReceiptBase = {
@@ -90,7 +94,7 @@ export function approvalCaseId(value: string): CaseId {
 }
 
 /** 可信存储中的审批信封引用语法。 */
-const RECEIPT_REF_PATTERN = /^figure_review@[0-9a-f]{64}$/
+const RECEIPT_REF_PATTERN = /^(?:figure_review|insight_confirmation)@[0-9a-f]{64}$/
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/
 
@@ -102,6 +106,16 @@ const APPROVAL_SCOPE_DIGEST_FIELDS: Readonly<Record<ApprovalScope, readonly stri
   'evidence-confirmation': ['evidenceDigest'],
   'filing-formal': ['draftDigest'],
   'cad-admission-waiver': ['waiverDigest'],
+  'insight-confirmation': [],
+}
+
+/**
+ * 每个审批范围写入的制品名。
+ * @param scope - 审批范围。
+ * @returns 附图相关范围使用 `figure_review`，发明认知确认使用 `insight_confirmation`。
+ */
+export function approvalArtifactName(scope: ApprovalScope): 'figure_review' | 'insight_confirmation' {
+  return scope === 'insight-confirmation' ? 'insight_confirmation' : 'figure_review'
 }
 
 /** 审批信封版本或内容不可用。 */
@@ -189,6 +203,8 @@ function validateApprovalReceipt(value: unknown): void {
     if (typeof draftDigest !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(draftDigest)) {
       throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 draftDigest 必须是 sha256:<64 位摘要>')
     }
+  } else if (scope === 'insight-confirmation') {
+    validateInsightConfirmationPayload(record)
   } else {
     for (const field of APPROVAL_SCOPE_DIGEST_FIELDS[scope]) assertDigest(record[field], field)
   }
@@ -196,6 +212,124 @@ function validateApprovalReceipt(value: unknown): void {
   if (signature !== undefined && (typeof signature !== 'string' || !SHA256_PATTERN.test(signature))) {
     throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 signature 必须是完整 64 位摘要')
   }
+}
+
+/** 读取非空字符串的字段值。 */
+function isNonEmptyText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+/**
+ * 校验 `insight-confirmation` 范围的凭证内容。
+ * @param record - 待校验的 receipt 记录。
+ * @throws ApprovalReceiptError 字段缺失、形状非法或 id 重复。
+ */
+function validateInsightConfirmationPayload(record: Record<string, unknown>): void {
+  assertDigest(record['pfeDigest'], 'pfeDigest')
+  assertDigest(record['sourceDigest'], 'sourceDigest')
+  const units = record['confirmedUnits']
+  if (!Array.isArray(units)) {
+    throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 confirmedUnits 必须是数组')
+  }
+  const unitIds = new Set<string>()
+  for (const [index, raw] of units.entries()) {
+    const item = asRecord(raw)
+    if (item === null) {
+      throw new ApprovalReceiptError('shape-invalid', `审批 receipt 的 confirmedUnits 第 ${index + 1} 项不是对象`)
+    }
+    const unitId = item['unitId']
+    if (!isNonEmptyText(unitId) || !isNonEmptyText(item['insight'])) {
+      throw new ApprovalReceiptError('shape-invalid', `审批 receipt 的 confirmedUnits 第 ${index + 1} 项缺少非空 unitId 或 insight`)
+    }
+    if (unitIds.has(unitId)) {
+      throw new ApprovalReceiptError('shape-invalid', `审批 receipt 的 confirmedUnits 含有重复节点 ${unitId}`)
+    }
+    unitIds.add(unitId)
+  }
+  const candidates = record['acceptedCandidates']
+  if (!Array.isArray(candidates)) {
+    throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 acceptedCandidates 必须是数组')
+  }
+  const candidateIds = new Set<string>()
+  const resultIds = new Set<string>()
+  const fillTargets = new Set<string>()
+  for (const [index, raw] of candidates.entries()) {
+    validateInsightCandidate(raw, index, candidateIds, resultIds, fillTargets)
+  }
+  if (units.length === 0 && candidates.length === 0) {
+    throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 confirmedUnits 与 acceptedCandidates 不能同时为空')
+  }
+}
+
+/**
+ * 校验一条被采纳候选的形状与摘要格式。
+ * @param raw - acceptedCandidates 中的一项。
+ * @param index - 数组下标（0 基），用于错误说明。
+ * @param candidateIds - 已出现的候选 id 集合。
+ * @param resultIds - 已分配的 new-unit 目标 id 集合。
+ * @param fillTargets - 已出现的 fill-insight 目标节点 id 集合。
+ * @throws ApprovalReceiptError 字段缺失、形状非法或 id 重复。
+ */
+function validateInsightCandidate(
+  raw: unknown,
+  index: number,
+  candidateIds: Set<string>,
+  resultIds: Set<string>,
+  fillTargets: Set<string>,
+): void {
+  const label = `审批 receipt 的 acceptedCandidates 第 ${index + 1} 项`
+  const item = asRecord(raw)
+  if (item === null) throw new ApprovalReceiptError('shape-invalid', `${label}不是对象`)
+  const candidateId = item['candidateId']
+  if (!isNonEmptyText(candidateId) || !isNonEmptyText(item['sourceUnitId']) || !isNonEmptyText(item['insight'])) {
+    throw new ApprovalReceiptError('shape-invalid', `${label}缺少非空 candidateId、sourceUnitId 或 insight`)
+  }
+  if (candidateIds.has(candidateId)) {
+    throw new ApprovalReceiptError('shape-invalid', `${label}的 candidateId 重复：${candidateId}`)
+  }
+  candidateIds.add(candidateId)
+  assertDigest(item['candidateDigest'], `${label}的 candidateDigest`)
+  if (item['problem'] !== undefined && !isNonEmptyText(item['problem'])) {
+    throw new ApprovalReceiptError('shape-invalid', `${label}的 problem 不是非空字符串`)
+  }
+  for (const field of ['features', 'effects'] as const) {
+    const value = item[field]
+    if (value === undefined) continue
+    if (!Array.isArray(value) || value.some(entry => !isNonEmptyText(entry))) {
+      throw new ApprovalReceiptError('shape-invalid', `${label}的 ${field} 必须是非空字符串数组`)
+    }
+  }
+  const target = asRecord(item['target'])
+  if (target === null) throw new ApprovalReceiptError('shape-invalid', `${label}的 target 不是对象`)
+  if (target['kind'] === 'fill-insight') {
+    const unitId = target['unitId']
+    if (!isNonEmptyText(unitId)) {
+      throw new ApprovalReceiptError('shape-invalid', `${label}的 fill-insight 目标缺少非空 unitId`)
+    }
+    if (fillTargets.has(unitId)) {
+      throw new ApprovalReceiptError('shape-invalid', `${label}重复指向 fill-insight 目标 ${unitId}`)
+    }
+    fillTargets.add(unitId)
+    return
+  }
+  if (target['kind'] === 'new-unit') {
+    const resultUnitId = target['resultUnitId']
+    if (!isNonEmptyText(resultUnitId)) {
+      throw new ApprovalReceiptError('shape-invalid', `${label}的 new-unit 目标缺少非空 resultUnitId`)
+    }
+    if (!isNonEmptyText(item['problem'])) {
+      throw new ApprovalReceiptError('shape-invalid', `${label}的 new-unit 目标缺少非空 problem`)
+    }
+    if (target['parentId'] !== undefined && !isNonEmptyText(target['parentId'])) {
+      throw new ApprovalReceiptError('shape-invalid', `${label}的 new-unit 目标 parentId 不是非空字符串`)
+    }
+    if (resultIds.has(resultUnitId)) {
+      throw new ApprovalReceiptError('shape-invalid', `${label}的 resultUnitId 重复：${resultUnitId}`)
+    }
+    resultIds.add(resultUnitId)
+    return
+  }
+  throw new ApprovalReceiptError('shape-invalid', `${label}的 target.kind 必须是 fill-insight 或 new-unit`)
 }
 
 /**
@@ -318,13 +452,13 @@ function validateApprovalReceiptEnvelope(value: unknown, signatureKey?: string):
   if (typeof ref !== 'string' || !RECEIPT_REF_PATTERN.test(ref)) {
     throw new ApprovalReceiptError(
       'shape-invalid',
-      `审批信封的 receiptRef 必须是 figure_review@<64 位摘要>：${String(ref)}`,
+      `审批信封的 receiptRef 必须是 figure_review@<64 位摘要> 或 insight_confirmation@<64 位摘要>：${String(ref)}`,
     )
   }
   const receiptValue = record['receipt']
   validateApprovalReceipt(receiptValue)
   const receipt = receiptValue as SignedApprovalReceipt
-  const actual = receiptRef(receipt)
+  const actual = receiptRef(receipt, approvalArtifactName(receipt.scope))
   if (actual !== ref) {
     throw new ApprovalReceiptError('receipt-ref-mismatch', `审批信封的 receiptRef ${ref} 与内容 ${actual} 不符`)
   }

@@ -6,5 +6,6 @@ recording: authored
 header:
   class: patent-team
   pin: true
+  toolSchemasSource: ptc-turn-scoped
   childSystemPrompts: [1]
   childToolSchemas: [1]

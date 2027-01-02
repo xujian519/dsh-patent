@@ -154,6 +154,9 @@ describe('registerPatentTeamsTools', () => {
     await tools.get('patent_teams_status')!.execute({} as never, exec)
     expect(service.status).toHaveBeenCalledWith(exec.agent, exec.signal, { includeSummary: false })
 
+    await tools.get('patent_teams_status')!.execute({ detail: 'compact', include_summary: true } as never, exec)
+    expect(service.status).toHaveBeenCalledWith(exec.agent, exec.signal, { includeSummary: true, detail: 'compact' })
+
     await tools.get('patent_teams_archive')!.execute({ team_id: 'alpha' } as never, exec)
     expect(service.archive).toHaveBeenCalledWith(exec.agent, 'alpha')
     await tools.get('patent_teams_archive')!.execute({} as never, exec)

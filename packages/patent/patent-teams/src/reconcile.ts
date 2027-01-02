@@ -145,6 +145,7 @@ function armColdResumeTrigger(ctx: Context, host: ReconcileHost, candidates: rea
     const teamId = armed.get(agent.id)
     if (teamId === undefined) return
     armed.delete(agent.id)
+    // v8 ignore next -- detached test sessions always carry cwd; the fallback serves only live headers without one
     const workspace = agent.session.header.cwd ?? process.cwd()
     void reconcileTeam(host, workspace, teamId).catch((error: unknown) => {
       ctx.logger.warn(`patent-teams: cold-resume reconcile of team ${teamId} failed: ${String(error)}`)

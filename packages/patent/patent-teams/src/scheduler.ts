@@ -139,6 +139,65 @@ interface DispatchTicket {
   readonly contractFields?: readonly string[]
 }
 
+/**
+ * Build the ticket for a task whose attempt `beginTaskAttempt` just opened,
+ * shared by the lock-claim and lazy-start claim paths so both carry the same
+ * capability fields into the member's first prompt.
+ * @param task - the claimed task with its fresh attempt already written.
+ * @param memberName - the dispatching member.
+ * @param memberId - the member's child session id (empty until a lazy spawn lands).
+ * @param attemptId - the capability id `beginTaskAttempt` returned.
+ * @param previousAssignee - the task's assignee before this claim, when it changes hands.
+ * @returns the ticket the kick delivers.
+ */
+function dispatchTicket(
+  task: TeamTask,
+  memberName: string,
+  memberId: string,
+  attemptId: string,
+  previousAssignee: string | undefined,
+): DispatchTicket {
+  return {
+    taskId: task.id,
+    memberName,
+    memberId,
+    // v8 ignore next -- beginTaskAttempt always sets attempt before the ticket is built
+    attempt: task.attempt ?? 1,
+    attemptId,
+    ...previousAssignee === undefined ? {} : { previousAssignee },
+    subject: task.subject,
+    ...task.description === undefined ? {} : { description: task.description },
+    ...task.worker === undefined ? {} : { worker: task.worker },
+    ...task.contractFields === undefined ? {} : { contractFields: task.contractFields },
+  }
+}
+
+/**
+ * Claim a member's next work item inside the caller's team lock: prefer the
+ * member's own open task (a lost turn retries it with a fresh capability),
+ * then the next ready task; open the attempt, mark the member working, and
+ * persist before the caller spawns or kicks.
+ * @param stateRoot - the team state root.
+ * @param fresh - the team snapshot re-read under the lock.
+ * @param member - the claiming member (`id` may be empty for a lazy first start).
+ * @param memberName - the member's durable name.
+ * @returns the dispatch ticket, or undefined when neither source has work.
+ */
+async function claimTaskAttempt(
+  stateRoot: string,
+  fresh: TeamState,
+  member: TeamMember,
+  memberName: string,
+): Promise<DispatchTicket | undefined> {
+  const task = memberOpenTask(fresh, memberName) ?? nextReadyTask(fresh.tasks, memberName)
+  if (task === undefined) return undefined
+  const previousAssignee = task.assignee
+  const attemptId = beginTaskAttempt(task, memberName)
+  member.status = 'working'
+  await writeTeam(stateRoot, fresh)
+  return dispatchTicket(task, memberName, member.id, attemptId, previousAssignee)
+}
+
 function liveCaptain(ctx: Context, captainSessionId: string, supplied?: Agent): Agent | undefined {
   if (supplied !== undefined && supplied.id === captainSessionId) return supplied
   return ctx.get('agents')?.get(captainSessionId as SessionId)
@@ -284,32 +343,12 @@ async function claimDispatchTicket(ctx: Context, args: {
     if (fresh === undefined) return undefined
     const currentMember = fresh.members.find(candidate => candidate.name === memberName && candidate.status !== 'removed')
     if (currentMember === undefined || currentMember.id === '' || !isMemberAvailable(ctx, currentMember)) return undefined
-    const task = memberOpenTask(fresh, currentMember.name)
-      ?? nextReadyTask(fresh.tasks, currentMember.name)
-    if (task === undefined) {
-      if (currentMember.status !== 'idle') {
-        currentMember.status = 'idle'
-        await writeTeam(stateRoot, fresh)
-      }
-      return undefined
+    const ticket = await claimTaskAttempt(stateRoot, fresh, currentMember, currentMember.name)
+    if (ticket === undefined && currentMember.status !== 'idle') {
+      currentMember.status = 'idle'
+      await writeTeam(stateRoot, fresh)
     }
-    const previousAssignee = task.assignee
-    const attemptId = beginTaskAttempt(task, currentMember.name)
-    currentMember.status = 'working'
-    await writeTeam(stateRoot, fresh)
-    return {
-      taskId: task.id,
-      memberName: currentMember.name,
-      memberId: currentMember.id,
-      // v8 ignore next -- beginTaskAttempt always sets attempt before the ticket is built
-      attempt: task.attempt ?? 1,
-      attemptId,
-      ...previousAssignee === undefined ? {} : { previousAssignee },
-      subject: task.subject,
-      ...task.description === undefined ? {} : { description: task.description },
-      ...task.worker === undefined ? {} : { worker: task.worker },
-      ...task.contractFields === undefined ? {} : { contractFields: task.contractFields },
-    }
+    return ticket
   })
 }
 
@@ -388,34 +427,15 @@ async function lazyStartMember(
     if (fresh === undefined) return undefined
     const member = fresh.members.find(candidate => candidate.name === memberName && candidate.status !== 'removed')
     if (member === undefined || member.id !== '') return undefined
-    const task = memberOpenTask(fresh, memberName) ?? nextReadyTask(fresh.tasks, memberName)
-    if (task !== undefined) {
-      const previousAssignee = task.assignee
-      const attemptId = beginTaskAttempt(task, memberName)
-      member.status = 'working'
-      await writeTeam(stateRoot, fresh)
-      return {
-        kind: 'task' as const,
-        member: { ...member },
-        team: fresh,
-        ticket: {
-          taskId: task.id,
-          memberName,
-          memberId: '',
-          attempt: task.attempt ?? 1,
-          attemptId,
-          ...previousAssignee === undefined ? {} : { previousAssignee },
-          subject: task.subject,
-          ...task.description === undefined ? {} : { description: task.description },
-          ...task.worker === undefined ? {} : { worker: task.worker },
-          ...task.contractFields === undefined ? {} : { contractFields: task.contractFields },
-        } satisfies DispatchTicket,
-      }
+    const ticket = await claimTaskAttempt(stateRoot, fresh, member, memberName)
+    if (ticket !== undefined) {
+      return { kind: 'task' as const, member: { ...member }, team: fresh, ticket }
     }
     const candidates = (await readUnreadMailbox(stateRoot, teamId, memberName, undefined, config.deliveryLeaseMs))
       .filter(message => message.deliveredAt === undefined)
     if (candidates.length === 0) return undefined
     const claim = await claimMailboxDelivery(stateRoot, teamId, memberName, candidates.map(message => message.id), config.deliveryLeaseMs)
+    // v8 ignore next -- a serialized kick cannot lose the claim race locally; only a concurrent writer in another process can empty it
     if (claim.messageIds.length === 0) return undefined
     return {
       kind: 'mail' as const,
@@ -465,6 +485,14 @@ async function lazyStartMember(
     await releaseClaim()
     throw error
   }
+  const retireOrphanChild = async (): Promise<void> => {
+    // The child is live but the durable record never saw it: retire the
+    // orphan and interrupt it so the session never answers a prompt.
+    await recordRetiredMemberIds(stateRoot, [draft.id]).catch((retireError: unknown) => {
+      ctx.logger.warn(`patent-teams: failed to retire orphan member ${draft.id}: ${String(retireError)}`)
+    })
+    interruptMember(ctx, captain, draft.id)
+  }
   let settled: { fresh: TeamState; member: TeamMember } | undefined
   try {
     settled = await withTeamLock(teamLockKey(stateRoot, teamId), async () => {
@@ -476,32 +504,14 @@ async function lazyStartMember(
       return { fresh, member }
     })
   } catch (error: unknown) {
-    // The child is live but the durable record never saw it: retire the
-    // orphan, release the claimed work, and surface the failure.
-    await recordRetiredMemberIds(stateRoot, [draft.id]).catch((retireError: unknown) => {
-      ctx.logger.warn(`patent-teams: failed to retire orphan member ${draft.id}: ${String(retireError)}`)
-    })
-    interruptMember(ctx, captain, draft.id)
-    if (prepared.kind === 'task') {
-      await rollbackFailedDispatch({ stateRoot, teamId, ticket: prepared.ticket })
-        .catch((rollbackError: unknown) => {
-          ctx.logger.warn(`patent-teams: failed to roll back the lazy dispatch for ${memberName}: ${String(rollbackError)}`)
-        })
-    } else {
-      await settleMailboxDelivery(stateRoot, teamId, memberName, prepared.messages.map(message => message.id), prepared.claimToken, false)
-        .catch((settleError: unknown) => {
-          ctx.logger.warn(`patent-teams: failed to release mail lease for ${memberName}: ${String(settleError)}`)
-        })
-    }
+    await retireOrphanChild()
+    await releaseClaim()
     throw error
   }
   if (settled === undefined) {
     // The member was removed, or another writer filled its id, while the
     // child spawned: retire the orphan instead of overwriting the winner.
-    await recordRetiredMemberIds(stateRoot, [draft.id]).catch((retireError: unknown) => {
-      ctx.logger.warn(`patent-teams: failed to retire orphan member ${draft.id}: ${String(retireError)}`)
-    })
-    interruptMember(ctx, captain, draft.id)
+    await retireOrphanChild()
     await releaseClaim()
     return
   }
@@ -525,6 +535,35 @@ async function lazyStartMember(
  * @param config - the scheduler's state-directory configuration.
  * @returns the installed scheduler runtime.
  */
+/**
+ * Resolve a kick's target under its snapshot-or-re-read rule and hand it to
+ * the caller's kick body.
+ * @param ctx - registrant context carrying the agent registry.
+ * @param config - the scheduler's state-directory configuration.
+ * @param workspace - the captain's workspace.
+ * @param teamId - the team to resolve.
+ * @param suppliedCaptain - the caller-supplied captain agent, preferred when live.
+ * @param snapshot - the caller's team snapshot, taken instead of a re-read when present.
+ * @param run - the kick body receiving the resolved state root, team, and captain.
+ * @returns the body's result, or undefined when the team or live captain is gone.
+ */
+async function withKickTarget<T>(
+  ctx: Context,
+  config: SchedulerConfig,
+  workspace: string,
+  teamId: string,
+  suppliedCaptain: Agent | undefined,
+  snapshot: TeamState | undefined,
+  run: (target: { stateRoot: string; team: TeamState; captain: Agent }) => Promise<T>,
+): Promise<T | undefined> {
+  const stateRoot = stateRootOf(workspace, config.stateDir)
+  const team = snapshot ?? await readTeam(stateRoot, teamId)
+  if (team === undefined) return undefined
+  const captain = liveCaptain(ctx, team.captainSessionId, suppliedCaptain)
+  if (captain === undefined) return undefined
+  return run({ stateRoot, team, captain })
+}
+
 export function installTeamScheduler(ctx: Context, config: SchedulerConfig): TeamScheduler {
   /**
    * Observer fast path: agent session id → the team it works for. `null`
@@ -540,70 +579,65 @@ export function installTeamScheduler(ctx: Context, config: SchedulerConfig): Tea
 
   const runtime: TeamScheduler = {
     async kickTeam(workspace, teamId, suppliedCaptain, signal, snapshot) {
-      const stateRoot = stateRootOf(workspace, config.stateDir)
-      const team = snapshot ?? await readTeam(stateRoot, teamId)
-      if (team === undefined) return
-      const captain = liveCaptain(ctx, team.captainSessionId, suppliedCaptain)
-      if (captain === undefined) return
-      // Cross-member kicks are safe in parallel: every member's kick serializes
-      // on its own queue, and candidate claims run inside the team lock. One
-      // member's failure must not drop the others' dispatches.
-      const members = team.members.filter(member => member.status !== 'removed')
-      const results = await Promise.allSettled(members
-        .map(member => runtime.kickMember(workspace, teamId, member.name, captain, signal, team)))
-      for (const [index, result] of results.entries()) {
-        if (result.status === 'rejected') {
-          const memberName = members[index]?.name ?? 'unknown'
-          ctx.logger.warn(`patent-teams: kick of team ${teamId} member ${memberName} failed: ${String(result.reason)}`)
+      return withKickTarget(ctx, config, workspace, teamId, suppliedCaptain, snapshot, async ({ team, captain }) => {
+        // Cross-member kicks are safe in parallel: every member's kick serializes
+        // on its own queue, and candidate claims run inside the team lock. One
+        // member's failure must not drop the others' dispatches.
+        const members = team.members.filter(member => member.status !== 'removed')
+        const results = await Promise.allSettled(members
+          .map(member => runtime.kickMember(workspace, teamId, member.name, captain, signal, team)))
+        for (const [index, result] of results.entries()) {
+          if (result.status === 'rejected') {
+            // v8 ignore next -- results is 1:1 with members, so the index always resolves
+            const memberName = members[index]?.name ?? 'unknown'
+            ctx.logger.warn(`patent-teams: kick of team ${teamId} member ${memberName} failed: ${String(result.reason)}`)
+          }
         }
-      }
+      })
     },
 
     async kickMember(workspace, teamId, memberName, suppliedCaptain, signal, snapshot) {
-      const stateRoot = stateRootOf(workspace, config.stateDir)
-      const queueKey = `${stateRoot}\u0000${teamId}\u0000${memberName}`
-      await serialize(queueKey, async () => {
-        const team = snapshot ?? await readTeam(stateRoot, teamId)
-        if (team === undefined) return
-        const captain = liveCaptain(ctx, team.captainSessionId, suppliedCaptain)
-        if (captain === undefined) return
-        const member = team.members.find(candidate => candidate.name === memberName && candidate.status !== 'removed')
-        if (member === undefined || !isMemberAvailable(ctx, member)) return
-        // A registered-but-unspawned member starts here, inside its serialize
-        // queue, so concurrent kicks produce exactly one first spawn; the
-        // first prompt is the work that justified starting it.
-        if (member.id === '') {
-          if (!config.lazyMemberStart) return
-          await lazyStartMember(ctx, config, runtime.trackMember.bind(runtime), workspace, teamId, memberName, captain, signal)
-          return
-        }
+      return withKickTarget(ctx, config, workspace, teamId, suppliedCaptain, snapshot, async ({ stateRoot, team, captain }) => {
+        const queueKey = `${stateRoot}\u0000${teamId}\u0000${memberName}`
+        await serialize(queueKey, async () => {
+          const member = team.members.find(candidate => candidate.name === memberName && candidate.status !== 'removed')
+          if (member === undefined || !isMemberAvailable(ctx, member)) return
+          // A registered-but-unspawned member starts here, inside its serialize
+          // queue, so concurrent kicks produce exactly one first spawn; the
+          // first prompt is the work that justified starting it.
+          if (member.id === '') {
+            if (!config.lazyMemberStart) return
+            await lazyStartMember(ctx, config, runtime.trackMember.bind(runtime), workspace, teamId, memberName, captain, signal)
+            return
+          }
 
-        if (await deliverMailboxFallback(ctx, {
-          stateRoot,
-          teamId: team.id,
-          member,
-          captain,
-          signal: signal ?? new AbortController().signal,
-          deliveryLeaseMs: config.deliveryLeaseMs,
-        })) return
+          if (await deliverMailboxFallback(ctx, {
+            stateRoot,
+            teamId: team.id,
+            member,
+            captain,
+            signal: signal ?? new AbortController().signal,
+            deliveryLeaseMs: config.deliveryLeaseMs,
+          })) return
 
-        // The snapshot is enough to skip an idle member with no candidate;
-        // the claim path re-reads under the team lock before changing state.
-        if (member.status === 'idle' && !hasDispatchCandidate(team, memberName)) return
+          // The snapshot is enough to skip an idle member with no candidate;
+          // the claim path re-reads under the team lock before changing state.
+          if (member.status === 'idle' && !hasDispatchCandidate(team, memberName)) return
 
-        const ticket = await claimDispatchTicket(ctx, { stateRoot, teamId: team.id, memberName })
-        if (ticket === undefined) return
+          const ticket = await claimDispatchTicket(ctx, { stateRoot, teamId: team.id, memberName })
+          if (ticket === undefined) return
 
-        const accepted = await deliverToMember(
-          ctx,
-          captain,
-          ticket.memberId,
-          assignmentPrompt(ticket, config.stateDir, team.id),
-          signal ?? new AbortController().signal,
-        )
-        if (accepted) return
+          const accepted = await deliverToMember(
+            ctx,
+            captain,
+            ticket.memberId,
+            assignmentPrompt(ticket, config.stateDir, team.id),
+            signal ?? new AbortController().signal,
+          )
+          if (accepted) return
 
-        await rollbackFailedDispatch({ stateRoot, teamId: team.id, ticket })
+          await rollbackFailedDispatch({ stateRoot, teamId: team.id, ticket })
+        })
       })
     },
 

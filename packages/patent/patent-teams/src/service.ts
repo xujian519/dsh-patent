@@ -522,6 +522,7 @@ export class PatentTeamsService extends Service {
         || (task.status === 'pending' && task.assignee !== undefined))
       if (!memberBusy && !workBusy) return { timed_out: false }
       const remaining = deadline - Date.now()
+      // v8 ignore next -- a wake's own timer resolves at the deadline first; this check only guards the wake-after-deadline race
       if (remaining <= 0) return { timed_out: true }
       const { timedOut } = await this.activity.wait(team.id, remaining, signal)
       if (timedOut) return { timed_out: true }

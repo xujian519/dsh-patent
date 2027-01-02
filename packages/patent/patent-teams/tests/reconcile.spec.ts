@@ -34,7 +34,7 @@ function fakeAgent(id: string, cwd: string, overrides: Partial<Agent> = {}): Age
     whenIdle: () => Promise.resolve(),
     steer: () => {},
     ...overrides,
-  } as unknown as Agent
+  } as Agent
   return Object.assign(agent, { ctx: undefined })
 }
 
@@ -116,6 +116,30 @@ describe('service reconcile', () => {
     expect(task.status).toBe('claimed')
     expect(task.attempt).toBe(attemptAfterFirst)
     expect(task.reassigning).toBe(false)
+  })
+
+  it('reports no changes for an unknown team', async () => {
+    const h = await makeService()
+    const cleaned = await h.ctx.patentTeams.reconcile(h.workspace, 'ghost')
+    expect(cleaned).toEqual({ clearedHandoffs: [], returnedToPool: [] })
+  })
+
+  it('returns a dead handoff to the pool when its assignee was removed', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await seedTeam(h, captain, { reassigning: true, handoffId: 'stale-handoff' })
+    const stateRoot = stateRootOf(h.workspace, h.stateDir)
+    const team = (await readTeam(stateRoot, 'alpha'))!
+    const alice = team.members.find(member => member.name === 'alice')!
+    alice.status = 'removed'
+    await writeTeam(stateRoot, team)
+    // The dead flag clears, but the removed owner's direction drops: the task
+    // returns to the shared pool instead of pointing at a gone member.
+    const cleaned = await h.ctx.patentTeams.reconcile(h.workspace, 'alpha')
+    expect(cleaned).toEqual({ clearedHandoffs: ['t1'], returnedToPool: [] })
+    const task = await readTask(h)
+    expect(task).toMatchObject({ status: 'pending', reassigning: false })
+    expect(task.assignee).toBeUndefined()
   })
 
   it('leaves a handoff this process is settling untouched', async () => {
@@ -205,6 +229,68 @@ describe('mount reconcile', () => {
       h.ctx.emit('agent/status', { agent: coldCaptain, status: 'running' })
       await new Promise(resolve => setTimeout(resolve, 20))
       expect(h.sendMessage).toHaveBeenCalledTimes(1)
+    } finally {
+      await rm(absoluteRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('warns and skips arming when one team fails to reconcile at mount', async () => {
+    const absoluteRoot = await mkdtemp(join(tmpdir(), 'patent-teams-reconcile-'))
+    try {
+      const seeded = await makeService({ stateDir: absoluteRoot, autoReconcileOnMount: false })
+      const seedCaptain = makeHarnessAgent(seeded, 'captain-1')
+      await seedTeam(seeded, seedCaptain, { reassigning: true, handoffId: 'stale-handoff' })
+      const { chmod } = await import('node:fs/promises')
+      const teamDir = join(absoluteRoot, 'alpha')
+      await chmod(teamDir, 0o555)
+      const h = await makeService({ stateDir: absoluteRoot, autoReconcileOnMount: true })
+      const warn = vi.spyOn(h.ctx.logger, 'warn')
+      h.ctx.patentTeams.runMountReconcile()
+      await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('mount reconcile of team')) })
+      await chmod(teamDir, 0o755)
+      // The failed team was never armed: its captain's live turn triggers nothing.
+      h.ctx.emit('agent/status', { agent: makeHarnessAgent(h, 'captain-1'), status: 'running' })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(h.sendMessage).toHaveBeenCalledTimes(0)
+      // A non-running status edge never triggers the armed reconcile either.
+      h.ctx.emit('agent/status', { agent: makeHarnessAgent(h, 'captain-1'), status: 'idle' })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(h.sendMessage).toHaveBeenCalledTimes(0)
+    } finally {
+      await rm(absoluteRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('warns when the cold-resume reconcile of an armed team fails', async () => {
+    const absoluteRoot = await mkdtemp(join(tmpdir(), 'patent-teams-reconcile-'))
+    try {
+      const seeded = await makeService({ stateDir: absoluteRoot, autoReconcileOnMount: false })
+      const seedCaptain = makeHarnessAgent(seeded, 'captain-1')
+      await seedTeam(seeded, seedCaptain, { reassigning: true, handoffId: 'stale-handoff' })
+      const h = await makeService({ stateDir: absoluteRoot, autoReconcileOnMount: true })
+      h.ctx.patentTeams.runMountReconcile()
+      // The sweep's own cleanup both marks the sweep complete and arms the team.
+      await vi.waitFor(() => expect(readTask(h)).resolves.toMatchObject({ reassigning: false }))
+      // Fresh stale work exists by the time the captain cold-resumes.
+      const team = (await readTeam(absoluteRoot, 'alpha'))!
+      const task = team.tasks[0]!
+      task.reassigning = true
+      task.handoffId = 'left-behind-handoff'
+      const { chmod } = await import('node:fs/promises')
+      await writeTeam(absoluteRoot, team)
+      // The armed reconcile's cleanup write fails on the frozen team directory.
+      await chmod(join(absoluteRoot, 'alpha'), 0o555)
+      try {
+        const warn = vi.spyOn(h.ctx.logger, 'warn')
+        h.ctx.emit('agent/status', { agent: makeHarnessAgent(h, 'captain-1'), status: 'running' })
+        await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('cold-resume reconcile of team')) })
+        // A non-running status edge never triggers the armed reconcile either.
+        h.ctx.emit('agent/status', { agent: makeHarnessAgent(h, 'captain-1'), status: 'idle' })
+        await new Promise(resolve => setTimeout(resolve, 20))
+        expect(h.sendMessage).toHaveBeenCalledTimes(0)
+      } finally {
+        await chmod(join(absoluteRoot, 'alpha'), 0o755)
+      }
     } finally {
       await rm(absoluteRoot, { recursive: true, force: true })
     }

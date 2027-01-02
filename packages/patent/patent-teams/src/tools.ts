@@ -195,6 +195,34 @@ function renderArchive(archive: PatentTeamsArchive): string {
  * policy belongs to the service so every caller of the capability is gated.
  * @param ctx - the plugin context (injects `tools`); `ctx.patentTeams` must be mounted.
  */
+/**
+ * The reasoning-effort suffix shared by the add_member result render's two
+ * phrasings.
+ * @param reasoningEffort - the member's effort override, when any.
+ * @returns the comma-prefixed suffix, or the empty string.
+ */
+function reasoningSuffix(reasoningEffort: string | undefined): string {
+  return reasoningEffort === undefined ? '' : `, reasoning ${reasoningEffort}`
+}
+
+/**
+ * The wait result line: what happened and what the captain should read next.
+ * The four strings are pinned by the patent-team snapshot.
+ * @param timedOut - whether the wait window elapsed without the awaited condition.
+ * @param until - the selected wait mode.
+ * @returns the model-visible status line.
+ */
+function waitResultText(timedOut: boolean, until: 'change' | 'members-idle' | undefined): string {
+  if (!timedOut) {
+    return until === 'members-idle'
+      ? 'Every member is between turns. Re-read patent_teams_status for the authoritative state.'
+      : 'Team change observed. Re-read patent_teams_status for the authoritative state.'
+  }
+  return until === 'members-idle'
+    ? 'Not every member went idle within the wait window. Re-read patent_teams_status: a member is still mid-turn — wait again or decide without it.'
+    : 'No team change within the wait window. Re-read patent_teams_status: nothing advanced on its own, so decide the next dispatch or hand the decision to the user.'
+}
+
 export function registerPatentTeamsTools(ctx: Context): void {
   const teams: PatentTeamsService = ctx.patentTeams
   registerTeamAndMemberTools(ctx, teams)
@@ -265,8 +293,8 @@ function registerTeamAndMemberTools(ctx: Context, teams: PatentTeamsService): vo
       render: (_args, value) => [{
         type: 'text',
         text: value.member_id === ''
-          ? `Member "${value.member_name}" registered (${value.provider}/${value.model}${value.reasoning_effort === undefined ? '' : `, reasoning ${value.reasoning_effort}`}); the subagent starts on its first ready task or message.`
-          : `Member "${value.member_name}" added (subagent id ${value.member_id}, ${value.provider}/${value.model}${value.reasoning_effort === undefined ? '' : `, reasoning ${value.reasoning_effort}`}, status ${value.status}).`,
+          ? `Member "${value.member_name}" registered (${value.provider}/${value.model}${reasoningSuffix(value.reasoning_effort)}); the subagent starts on its first ready task or message.`
+          : `Member "${value.member_name}" added (subagent id ${value.member_id}, ${value.provider}/${value.model}${reasoningSuffix(value.reasoning_effort)}, status ${value.status}).`,
       }],
     },
     async execute(args, exec) {
@@ -533,13 +561,7 @@ function registerWaitAndStatusTools(ctx: Context, teams: PatentTeamsService): vo
       },
       render: (args: { until?: 'change' | 'members-idle' }, value) => [{
         type: 'text',
-        text: value.timed_out
-          ? args.until === 'members-idle'
-            ? 'Not every member went idle within the wait window. Re-read patent_teams_status: a member is still mid-turn — wait again or decide without it.'
-            : 'No team change within the wait window. Re-read patent_teams_status: nothing advanced on its own, so decide the next dispatch or hand the decision to the user.'
-          : args.until === 'members-idle'
-            ? 'Every member is between turns. Re-read patent_teams_status for the authoritative state.'
-            : 'Team change observed. Re-read patent_teams_status for the authoritative state.',
+        text: waitResultText(value.timed_out, args.until),
       }],
     },
     async execute(args, exec) {

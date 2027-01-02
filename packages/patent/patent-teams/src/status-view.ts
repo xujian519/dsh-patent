@@ -143,6 +143,18 @@ export function lifecycleWarningsFor(tasks: readonly TeamTask[], options: Lifecy
 }
 
 /**
+ * The task's output entry: compact truncates the preview to 120 characters,
+ * full to 300; absent output contributes no field.
+ * @param output - the task's latest output text, when any.
+ * @param detail - the payload detail level.
+ * @returns the spreadable `output` field entry.
+ */
+function outputEntry(output: string | undefined, detail: 'full' | 'compact'): { output?: string } {
+  if (output === undefined) return {}
+  return { output: output.slice(0, detail === 'compact' ? 120 : 300) }
+}
+
+/**
  * Shape persisted tasks for the status payload: the base view plus attempt
  * bookkeeping and the optional contract, gate, and truncated-output projections.
  * @param tasks - the team's persisted tasks.
@@ -154,7 +166,7 @@ function statusTaskEntries(tasks: readonly TeamTask[], detail: 'full' | 'compact
     attempt: task.attempt ?? 0,
     attempt_id: task.attemptId ?? '',
     reassigning: task.reassigning === true,
-    ...task.output !== undefined ? { output: task.output.slice(0, detail === 'compact' ? 120 : 300) } : {},
+    ...outputEntry(task.output, detail),
     ...task.worker !== undefined ? { worker: task.worker } : {},
     // The field list is static per worker contract; compact keeps only the verdict.
     ...(detail === 'compact' || task.contractFields === undefined) ? {} : { contract_fields: task.contractFields },

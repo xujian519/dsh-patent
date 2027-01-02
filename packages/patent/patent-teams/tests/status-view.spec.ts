@@ -100,6 +100,17 @@ describe('lifecycleWarningsFor', () => {
     expect(lifecycleWarningsFor([stranger], options())).toHaveLength(1)
   })
 
+  it('stays silent on a blocked-deadbranch task whose own dependencies are complete', () => {
+    // A dead branch must not flag a task whose dependencies all completed: the
+    // some() false path only runs when the dead set is non-empty.
+    const warnings = lifecycleWarningsFor([
+      task({ id: 't0', status: 'completed' }),
+      task({ id: 't1', status: 'failed' }),
+      task({ id: 't2', status: 'pending', dependencies: ['t0'] }),
+    ], options())
+    expect(warnings.some(warning => warning.includes('blocked by a failed or cancelled dependency'))).toBe(false)
+  })
+
   it('reports gate rejections at the threshold with the recorded feedback', () => {
     const atThreshold = task({
       id: 't1',
@@ -117,6 +128,18 @@ describe('lifecycleWarningsFor', () => {
     // A completed task keeps its rejection history but is done: no warning.
     const done = task({ id: 't4', status: 'completed', gateRejections: 5 })
     expect(lifecycleWarningsFor([done], options())).toEqual([])
+  })
+
+  it('falls back to the gate feedback text when the failure list is empty', () => {
+    const emptyFailures = task({
+      id: 't1',
+      status: 'in_progress',
+      assignee: 'A',
+      gateRejections: 3,
+      gateFeedback: { score: 0.4, satisfied: false, failures: [], feedback: '补全附图' },
+    })
+    const warnings = lifecycleWarningsFor([emptyFailures], options())
+    expect(warnings.some(warning => warning.startsWith('t1 ') && warning.includes('补全附图'))).toBe(true)
   })
 
   it('never warns completed tasks', () => {

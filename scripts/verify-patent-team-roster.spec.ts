@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { expectGateCli } from './gate-cli.fixture.ts'
-import { DEFAULT_MAX_MEMBERS } from '@deepseek-ai/dsh-patent-teams'
+import { DEFAULT_MAX_MEMBERS } from '../packages/patent/patent-teams/src/types.ts'
 import {
   ROSTER_SKILL_PATH,
   parseDeclaredMemberCount,

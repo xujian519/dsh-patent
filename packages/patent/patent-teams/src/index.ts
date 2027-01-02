@@ -30,21 +30,13 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import { PatentTeamsService, type PatentTeamsConfig, type RoleModelRoute } from './service.ts'
 import { installRetiredMemberGuard } from './members.ts'
 import { DEFAULT_MAILBOX_DELIVERY_LEASE_MS } from './mailbox.ts'
+import { DEFAULT_MAX_MEMBERS } from './types.ts'
 import { PATENT_TEAMS_TOOL_NAMES, registerPatentTeamsTools } from './tools.ts'
 
 // Re-export the service class so the Typert catalog projection can render
 // `ctx.patentTeams` onto the patent subsystem page (it models a Context key
 // only when the key's type symbol is part of the package's public exports).
 export { PatentTeamsService, type PatentTeamsConfig } from './service.ts'
-// Re-export the task-graph validator so the repository's scenario-table gate
-// and any future structured-create path enforce one rule set.
-export { validateTaskGraph, type TaskGraphNode, type TaskGraphProblem } from './task-dag.ts'
-
-/**
- * Default cap on one team's member count; deployments override it through
- * `Config.maxMembers`, and the scenario-table gate reads the same constant.
- */
-export const DEFAULT_MAX_MEMBERS = 8
 
 export const name = 'patent-teams'
 // Only the services the plugin cannot function without. `llm` and `agents`
@@ -63,13 +55,13 @@ export const inject = ['tools', 'systemPrompt', 'subagents']
 function validateRoleModelRoutes(routes: Record<string, RoleModelRoute>): void {
   for (const [role, route] of Object.entries(routes)) {
     if (roleContract(role) === undefined) {
-      throw new Error(`unknown role in roleModelRoutes: ${role}`)
+      throw /* plain-error: load-time config validation must fail loud with a plain actionable message */ new Error(`unknown role in roleModelRoutes: ${role}`)
     }
     if (route.provider === undefined && route.model === undefined && route.reasoningEffort === undefined) {
-      throw new Error(`role route for "${role}" must set at least one of provider, model, or reasoningEffort`)
+      throw /* plain-error: load-time config validation must fail loud with a plain actionable message */ new Error(`role route for "${role}" must set at least one of provider, model, or reasoningEffort`)
     }
     if (route.provider !== undefined && route.model === undefined) {
-      throw new Error(`role route provider for "${role}" requires its model`)
+      throw /* plain-error: load-time config validation must fail loud with a plain actionable message */ new Error(`role route provider for "${role}" requires its model`)
     }
   }
 }

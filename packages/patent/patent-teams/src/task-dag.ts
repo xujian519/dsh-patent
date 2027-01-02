@@ -97,12 +97,14 @@ function dependencyCycles(edges: ReadonlyMap<string, readonly string[]>): TaskGr
     if (mark === 'done') return
     if (mark === 'visiting') {
       const start = path.indexOf(id)
+      // v8 ignore next -- a visiting node is always on the path; the 0 fallback only satisfies the slice bound
       const cycle = path.slice(start === -1 ? 0 : start).concat(id)
       problems.set(cycle.join(' → '), { taskId: id, message: `任务依赖成环：${cycle.join(' → ')}` })
       return
     }
     state.set(id, 'visiting')
     path.push(id)
+    // v8 ignore next -- every node gets an edges entry (empty for leaves); the fallback only satisfies the type
     for (const dependency of edges.get(id) ?? []) visit(dependency)
     path.pop()
     state.set(id, 'done')

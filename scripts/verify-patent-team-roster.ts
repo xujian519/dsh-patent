@@ -24,7 +24,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { rootArg } from './gate-root-arg.ts'
 import { defaultRoleContracts } from '@deepseek-ai/dsh-patent-workflow'
-import { DEFAULT_MAX_MEMBERS, validateTaskGraph } from '@deepseek-ai/dsh-patent-teams'
+import { validateTaskGraph } from '../packages/patent/patent-teams/src/task-dag.ts'
+import { DEFAULT_MAX_MEMBERS } from '../packages/patent/patent-teams/src/types.ts'
 
 const root = resolve(import.meta.dirname, '..')
 

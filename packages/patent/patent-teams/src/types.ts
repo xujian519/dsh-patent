@@ -215,3 +215,9 @@ export interface TeamState {
   /** Monotonic task id counter. */
   taskSeq: number
 }
+
+/**
+ * Default cap on one team's member count; deployments override it through
+ * `Config.maxMembers`, and the scenario-table gate reads the same constant.
+ */
+export const DEFAULT_MAX_MEMBERS = 8

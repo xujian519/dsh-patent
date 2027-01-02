@@ -24,6 +24,7 @@
  */
 
 import { resolveInventionTitle } from '../../../disclosure-text.ts'
+import { buildPfeReference } from '../../../pfie/prompt-reference.ts'
 import { tryParseJson } from '../../../llm-json.ts'
 import { type Atom } from '../../atom.ts'
 import {
@@ -73,6 +74,7 @@ export const claimStrategyAtom: Atom = {
     'title',
     'invention_title',
     'confirmed_features',
+    'insight_confirmations',
   ],
   outputSchema: ['claim_strategy', 'claim_strategy_report', 'resolved_tech_domain'],
   usesModel: true,
@@ -123,11 +125,13 @@ export class ClaimStrategyHandler implements StageHandler {
       if (missing) return missing
       const pfeTriples = getStateArray(state, 'pfe_triples')
       const pfeFeatures = getStateArray(state, 'features')
-      const pfe = pfeTriples.length > 0
-        ? JSON.stringify(pfeTriples, null, 2)
-        : pfeFeatures.length > 0
-          ? JSON.stringify(pfeFeatures, null, 2)
-          : getStateString(state, 'merge_result')
+      const pfe = buildPfeReference(
+        pfeTriples,
+        source,
+        getStateArray(state, 'insight_confirmations'),
+        getStateString(state, 'merge_result'),
+        pfeFeatures,
+      )
       const priorArtText = priorArt.length > 0 ? JSON.stringify(priorArt, null, 2) : '(无已过滤文献)'
       const prompt = withStageWritingSkills([
         '你是专利代理师，负责在撰写权利要求正文前确定特征归属与从权分层。',
@@ -143,7 +147,8 @@ export class ClaimStrategyHandler implements StageHandler {
         ...(maxClaimCount === undefined
           ? []
           : [`- 本次撰写指令的权项上限为 ${maxClaimCount} 项：dependent_tree 至多 ${maxClaimCount - 1} 项从权；优先保留与独立权利要求有结构关系的从权，其余特征不列或写入 notes。`]),
-        '- PFIE 条目带 parentId 时表示它是该上位条目的下位拆解：独权的必要特征必须覆盖每一个顶层条目（无 parentId）的问题与发明认知；下位条目的特征进可选特征（kind 取 fallback 或 preferred），其从权项挂在承接该上位条目特征的那一项下；',
+        '- PFIE 条目带 parentId 时表示它是该上位条目的下位拆解：独权的必要特征必须覆盖每一个顶层条目（无 parentId）的问题与已确认的发明认知；未确认的发明认知已被剔除，不得作为依据；下位条目的特征进可选特征（kind 取 fallback 或 preferred），其从权项挂在承接该上位条目特征的那一项下；',
+        '- 【PFIE 参考】中只保留已确认的发明认知；只有已确认的发明认知可视为发明人陈述，未确认的发明认知不能作为独立权利要求的依据；',
         '- 出现两个以上顶层条目时，先判断它们是否共享同一特定技术特征（第31条第1款）：共享则写一个独权并把各顶层特征归入必要特征，不共享则只为主构思写独权，其余在 notes 里说明应分案；',
         '- anchor 必须逐字摘录技术交底书原文，用于程序复核；摘录不得改写、拼接或转述；',
         '- prior_art_ref 只写新颖性结论或已过滤文献中出现的编号；没有点名最接近现有技术时写 null。',

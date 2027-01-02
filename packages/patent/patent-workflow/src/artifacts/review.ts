@@ -10,6 +10,7 @@
 import {
   ApprovalReceiptError,
   FigureCapabilityError,
+  approvalArtifactName,
   assertApprovalReceipt,
   assertApprovalReceiptEnvelope,
   canonicalJson,
@@ -59,7 +60,8 @@ export type ApprovalReceiptVerifierOptions = {
  * @param receipt - 宿主审批服务放行后构造的 canonical receipt。
  * @param signatureKey - 部署签名密钥；给出时把签名一并写入存储。
  * @param store - 制品存储；缺省不设根。写入生产调用点应传入绑定案卷根的受限实例。
- * @returns 可按 `figure_review@<64 位摘要>` 读取的信封。
+ * @param artifactName - 制品名前缀；缺省 `figure_review`，发明认知确认使用 `insight_confirmation`。
+ * @returns 可按 `<artifactName>@<64 位摘要>` 读取的信封。
  * @throws ApprovalReceiptError 内容不合法。
  * @throws ArtifactError 案卷目录越界或制品写入失败。
  */
@@ -68,8 +70,9 @@ export async function putApprovalReceipt(
   receipt: ApprovalReceipt,
   signatureKey?: string,
   store: ArtifactStore = createUnconfinedArtifactStore(),
+  artifactName: 'figure_review' | 'insight_confirmation' = 'figure_review',
 ): Promise<ApprovalReceiptEnvelope> {
-  return putApprovalReceiptInStore(bindArtifactStore(store, caseDir), receipt, signatureKey)
+  return putApprovalReceiptInStore(bindArtifactStore(store, caseDir), receipt, signatureKey, artifactName)
 }
 
 /**
@@ -77,19 +80,28 @@ export async function putApprovalReceipt(
  * @param artifacts - 已绑定案件的受限制品端口。
  * @param receipt - 宿主审批服务放行后构造的 canonical receipt。
  * @param signatureKey - 部署签名密钥；给出时把签名一并写入存储。
- * @returns 可按 `figure_review@<64 位摘要>` 读取的信封。
+ * @param artifactName - 制品名前缀；缺省 `figure_review`，发明认知确认使用 `insight_confirmation`。
+ * @returns 可按 `<artifactName>@<64 位摘要>` 读取的信封。
  */
 export async function putApprovalReceiptInStore(
   artifacts: ScopedArtifactStore,
   receipt: ApprovalReceipt,
   signatureKey?: string,
+  artifactName: 'figure_review' | 'insight_confirmation' = 'figure_review',
 ): Promise<ApprovalReceiptEnvelope> {
   const storedReceipt: SignedApprovalReceipt = signatureKey === undefined
     ? receipt
     : signApprovalReceipt(receipt, signatureKey)
   assertApprovalReceipt(storedReceipt)
-  const stored = await artifacts.putContentAddressed('figure_review', canonicalJson(storedReceipt))
-  const expected = receiptRef(storedReceipt)
+  const expectedArtifactName = approvalArtifactName(storedReceipt.scope)
+  if (artifactName !== expectedArtifactName) {
+    throw new ApprovalReceiptError(
+      'shape-invalid',
+      `审批 receipt 的 scope ${storedReceipt.scope} 必须写入 ${expectedArtifactName} 制品，不能写入 ${artifactName}`,
+    )
+  }
+  const stored = await artifacts.putContentAddressed(artifactName, canonicalJson(storedReceipt))
+  const expected = receiptRef(storedReceipt, artifactName)
   /* v8 ignore if -- canonicalJson and receiptRef hash the same payload; the branch guards a storage regression */
   if (stored.ref !== expected) {
     throw new ApprovalReceiptError(
@@ -103,8 +115,9 @@ export async function putApprovalReceiptInStore(
 /**
  * 读取并校验一份审批信封。
  * @param caseDir - 案件根目录（绝对路径）。
- * @param ref - `figure_review@<64 位摘要>`。
+ * @param ref - `<artifactName>@<64 位摘要>`。
  * @param signatureKey - 部署签名密钥；给出时 receipt 必须带有效签名。
+ * @param artifactName - 制品名前缀；缺省 `figure_review`，发明认知确认使用 `insight_confirmation`。
  * @returns 已校验的信封。
  * @throws ArtifactError 引用无效、文件缺失或字节被改动。
  * @throws ApprovalReceiptError 内容不是合法 receipt、与引用不符或签名无效。
@@ -113,29 +126,33 @@ export async function readApprovalReceipt(
   caseDir: string,
   ref: string,
   signatureKey?: string,
+  artifactName: 'figure_review' | 'insight_confirmation' = 'figure_review',
 ): Promise<ApprovalReceiptEnvelope> {
   return readApprovalReceiptFromStore(
     bindArtifactStore(createUnconfinedArtifactStore(), caseDir),
     ref,
     signatureKey,
+    artifactName,
   )
 }
 
 /**
  * 从受限制品端口读取并校验一份审批信封。
  * @param artifacts - 已绑定案件的受限制品端口。
- * @param ref - `figure_review@<64 位摘要>`。
+ * @param ref - `<artifactName>@<64 位摘要>`。
  * @param signatureKey - 部署签名密钥；给出时 receipt 必须带有效签名。
+ * @param artifactName - 制品名前缀；缺省 `figure_review`，发明认知确认使用 `insight_confirmation`。
  * @returns 已校验的信封。
  */
 export async function readApprovalReceiptFromStore(
   artifacts: ScopedArtifactStore,
   ref: string,
   signatureKey?: string,
+  artifactName: 'figure_review' | 'insight_confirmation' = 'figure_review',
 ): Promise<ApprovalReceiptEnvelope> {
   const parsed = parseArtifactRef(ref)
-  if (parsed.name !== 'figure_review') {
-    throw new ArtifactError('invalid-name', `审批信封引用必须以 figure_review 开头：${ref}`)
+  if (parsed.name !== artifactName) {
+    throw new ArtifactError('invalid-name', `审批信封引用必须以 ${artifactName} 开头：${ref}`)
   }
   const loaded = await artifacts.getArtifact(ref)
   let receipt: unknown
@@ -317,6 +334,12 @@ function digestsMatch(receipt: ApprovalReceipt, expected: ApprovalExpectation): 
     case 'filing-formal':
       return receipt.scope === 'filing-formal'
         && receipt.draftDigest === expected.draftDigest
+    case 'insight-confirmation':
+      return receipt.scope === 'insight-confirmation'
+        && receipt.pfeDigest === expected.pfeDigest
+        && receipt.sourceDigest === expected.sourceDigest
+        && canonicalJson(receipt.confirmedUnits) === canonicalJson(expected.confirmedUnits)
+        && canonicalJson(receipt.acceptedCandidates) === canonicalJson(expected.acceptedCandidates)
   }
 }
 

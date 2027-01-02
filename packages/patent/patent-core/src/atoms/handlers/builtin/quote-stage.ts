@@ -10,6 +10,7 @@ import { validateClaimTextStructure } from '../../../claim-chart/runtime/element
 import { parseJsonRecordArray, tryParseJson } from '../../../llm-json.ts'
 import { dataBlock } from '../../../prompt-hygiene.ts'
 import type { StageProvider } from '../../../types.ts'
+import { buildPfeReference } from '../../../pfie/prompt-reference.ts'
 import { type PipelineState, getStateArray, getStateString } from '../../handler.ts'
 import { readAtomTunables } from '../../tunables.ts'
 import { callLlm, degraded } from './llm.ts'
@@ -67,11 +68,13 @@ export function readQuoteStageContext(
 
   const pfeTriples = getStateArray(state, 'pfe_triples')
   const pfeFeatures = getStateArray(state, 'features')
-  const pfe = pfeTriples.length > 0
-    ? JSON.stringify(pfeTriples)
-    : pfeFeatures.length > 0
-      ? JSON.stringify(pfeFeatures)
-      : getStateString(state, 'merge_result')
+  const pfe = buildPfeReference(
+    pfeTriples,
+    readStateText(state, 'source_text') ?? '',
+    getStateArray(state, 'insight_confirmations'),
+    getStateString(state, 'merge_result'),
+    pfeFeatures,
+  )
   return {
     ok: true,
     context: {

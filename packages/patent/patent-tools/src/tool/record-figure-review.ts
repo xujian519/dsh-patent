@@ -65,12 +65,15 @@ export type RecordFigureReviewDeps = {
   resolveManagedScope?: (exec: ToolRunContext, args: RecordFigureReviewInput) => Promise<CaseToolScope | undefined>
 }
 
+/** 附图审批工具允许的范围；发明认知确认由 `record_insight_confirmation` 处理。 */
+type FigureReviewScope = Exclude<ApprovalScope, 'insight-confirmation'>
+
 /** 输入：审批范围、绑定摘要与可选验收文件回填。 */
 export type RecordFigureReviewInput = {
   /** 案件 id；用于定位 `<caseDir>/artifacts/`。 */
   case_id: string
   /** 审批范围；决定必须提供哪些摘要。 */
-  scope: ApprovalScope
+  scope: FigureReviewScope
   /** 审批人展示名；只用于展示，缺省 `user`。 */
   reviewer?: string
   /** 复核备注。 */
@@ -102,7 +105,7 @@ export type RecordFigureReviewInput = {
 /** 输出：已签发的引用与可选验收回填回执。 */
 export type RecordFigureReviewOutput = {
   case_id: string
-  scope: ApprovalScope
+  scope: FigureReviewScope
   /** `figure_review@<64 位摘要>`。 */
   receipt_ref: string
   /** scope=figure-plan 时返回工具计算的规划摘要，供调用方写入规划。 */
@@ -135,7 +138,7 @@ type ReviewDigestField =
   | 'draft_digest'
 
 /** 每个 scope 必须且只能提供的摘要字段。 */
-const SCOPE_DIGESTS: Readonly<Record<ApprovalScope, readonly ReviewDigestField[]>> = {
+const SCOPE_DIGESTS: Readonly<Record<FigureReviewScope, readonly ReviewDigestField[]>> = {
   'figure-plan': [],
   'figure-semantic': ['semantic_digest'],
   'figure-delivery': ['artifact_digest', 'semantic_digest', 'delivered_svg_sha256'],
@@ -224,7 +227,7 @@ const PLAN_PARAMETER = {
 } as const satisfies ValueSchemaSpec
 
 /** scope 的中文标签，用于审批问题与输出。 */
-const SCOPE_LABELS: Readonly<Record<ApprovalScope, string>> = {
+const SCOPE_LABELS: Readonly<Record<FigureReviewScope, string>> = {
   'figure-plan': '附图规划',
   'figure-semantic': '附图语义',
   'figure-delivery': '附图交付',

@@ -9,15 +9,28 @@
 
 import { join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ParameterSchemaSpec, ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { isDataRecord, recordChild, recordFlag, recordList, recordString, recordText } from './internal/json-read.ts'
 import { toJsonValue } from './internal/json-value.ts'
 import {
+  approvalCaseId,
   globalAtomRegistry,
   globalStageHandlerRegistry,
+  parsePfeTriples,
+  resolveApprovalSignerSettings,
+  type ApprovalExpectation,
+  type ApprovalReceipt,
+  type ApprovalReceiptEnvelope,
+  type PFETriple,
   type StageHandlerRegistry,
   type WorkflowRunResult,
 } from '@deepseek-ai/dsh-patent-core'
+import {
+  bindArtifactStore,
+  readApprovalReceiptFromStore,
+  verifyApprovalReceipt,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   FlexiblePlanError,
   JsonFileFlexiblePlanStore,
@@ -39,11 +52,13 @@ import { withLiveApprovalGate, type ApprovalFace } from './internal/approval-gat
 import { loggedToolModel } from './internal/model-call-log.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import {
+  artifactStore,
   buildWorkflowProvider,
   buildWorkflowRunContext,
   createChainStageExecutor,
   renderWorkflowResultText,
   renderWorkflowStageLines,
+  resolveCaseDir,
   resolveWorkflowRunsDir,
   runWorkflowWithPersist,
   writeRunArtifacts,
@@ -120,6 +135,10 @@ export type FlexiblePlanToolInput = {
   approveStageIds?: string[]
   /** When true, run confirms all successful (non-degraded) stages at the end. */
   autoConfirm?: boolean
+  /** run 时的 PFIE 快照种子；校验后写入状态键 pfe_triples。 */
+  pfeTriples?: unknown[] | undefined
+  /** run 时的发明认知确认凭证引用（insight_confirmation@<64hex>）；校验后写入状态键 insight_confirmations。 */
+  insightConfirmations?: string[] | undefined
 }
 
 /** Tool canonical result: the plan state, and the run result for run. */
@@ -156,8 +175,97 @@ export interface FlexiblePlanToolDeps extends WorkflowProviderDeps {
   approveStageGates?: boolean
   /** 审批服务惰性查询；仅 `approveStageGates` 开启时使用。 */
   approval?: () => ApprovalFace | undefined
+  /** 发明认知确认凭证的可信签发方；校验 `insightConfirmations` 引用时使用。 */
+  insightConfirmationIssuer?: string
+  /** 发明认知确认凭证的签名密钥；给出时要求凭证签名有效。 */
+  insightConfirmationKey?: string
   /** Injectable clock (tests). */
   now?: () => string
+}
+
+/** run 阶段的显式状态种子；校验在任何阶段执行前完成。 */
+type FlexiblePlanRunSeeds = {
+  readonly pfeTriples?: readonly PFETriple[]
+  readonly insightConfirmations?: readonly ApprovalReceipt[]
+}
+
+/**
+ * 校验 run 的 PFIE 快照种子与发明认知确认凭证引用。
+ * @param deps - 签发方与签名密钥配置。
+ * @param input - 工具入参。
+ * @param caseId - 已校验非空的案件 id。
+ * @param cwd - 工作目录。
+ * @returns 通过校验的种子；未给出时对应字段缺席。
+ * @throws PatentToolError 种子非法、凭证不可用、签发方未配置或凭证校验失败。
+ */
+async function prepareRunSeeds(
+  deps: FlexiblePlanToolDeps,
+  input: FlexiblePlanToolInput,
+  caseId: string,
+  cwd: string,
+): Promise<FlexiblePlanRunSeeds> {
+  let pfeTriples: readonly PFETriple[] | undefined
+  if (input.pfeTriples !== undefined) {
+    const parsed = parsePfeTriples(input.pfeTriples)
+    if (!parsed.ok) {
+      throw new PatentToolError('invalid_tool_input', `flexible_plan: pfeTriples 不合法：${parsed.reason}`)
+    }
+    pfeTriples = parsed.value
+  }
+  let insightConfirmations: readonly ApprovalReceipt[] | undefined
+  if (input.insightConfirmations !== undefined) {
+    if (input.insightConfirmations.length === 0) {
+      insightConfirmations = []
+    } else {
+      const signerResult = resolveApprovalSignerSettings({
+        issuer: deps.insightConfirmationIssuer,
+        signingKey: deps.insightConfirmationKey,
+      })
+      if (signerResult.kind !== 'configured') {
+        throw new PatentToolError(
+          'setup_required',
+          'flexible_plan: 未配置发明认知确认签发方或签名密钥（Config.pfieInsightConfirmationIssuer / Config.pfieInsightConfirmationKey），无法校验确认凭证引用。',
+        )
+      }
+      const { issuer, signingKey } = signerResult.signer
+      const caseDir = resolveCaseDir(caseId, cwd, deps.workRoot, deps.allowCasePath === true)
+      const artifacts = bindArtifactStore(artifactStore(cwd, deps.workRoot, deps.allowCasePath === true), caseDir)
+      const receipts: ApprovalReceipt[] = []
+      for (const ref of input.insightConfirmations) {
+        let envelope: ApprovalReceiptEnvelope
+        try {
+          envelope = await readApprovalReceiptFromStore(artifacts, ref, signingKey, 'insight_confirmation')
+        } catch (error) {
+          throw new PatentToolError('invalid_tool_input', `flexible_plan: 确认凭证 ${ref} 不可用：${errorMessage(error)}`)
+        }
+        const receipt = envelope.receipt
+        if (receipt.scope !== 'insight-confirmation') {
+          throw new PatentToolError('invalid_tool_input', `flexible_plan: 确认凭证 ${ref} 的 scope 不是 insight-confirmation`)
+        }
+        const expected: ApprovalExpectation = {
+          scope: 'insight-confirmation',
+          pfeDigest: receipt.pfeDigest,
+          sourceDigest: receipt.sourceDigest,
+          confirmedUnits: receipt.confirmedUnits,
+          acceptedCandidates: receipt.acceptedCandidates,
+        }
+        try {
+          verifyApprovalReceipt(
+            { trustedIssuers: [issuer], signatureKey: signingKey },
+            { caseId: approvalCaseId(caseId), envelope, expected },
+          )
+        } catch (error) {
+          throw new PatentToolError('invalid_tool_input', `flexible_plan: 确认凭证 ${ref} 校验失败：${errorMessage(error)}`)
+        }
+        receipts.push(receipt)
+      }
+      insightConfirmations = receipts
+    }
+  }
+  return {
+    ...(pfeTriples === undefined ? {} : { pfeTriples }),
+    ...(insightConfirmations === undefined ? {} : { insightConfirmations }),
+  }
 }
 
 /**
@@ -233,6 +341,24 @@ const ACTIONS_LABEL = 'create / get / run / confirm / rollback / add / remove / 
 const DESCRIPTION = [
   'Flexible plan for patent cases (stage-level HITL). create: build a plan (optional IPC technical-field inference from the disclosure text). run: execute unconfirmed stages (pending + rolled_back) via the atom registry with LLM + prior-art search, exactly like patent_workflow_run; approveStageIds grants already-approved approval-gate stage ids for that run, and is refused when this deployment\'s approveStageGates is on because the gate asks the approval service instead. confirm / rollback: freeze or redo one stage; add / remove / reorder: edit stages at runtime; complete / abandon: finish the plan. Plans persist by caseId across calls (unlike patent_plan_task, which is stateless). confirmed stages are frozen, so confirm fixes the output; autoConfirm=true confirms all successful stages at the end of a run.',
 ].join('\n')
+const RESERVED_STAGE_PARAM_KEYS: ReadonlySet<string> = new Set(['insight_confirmations'])
+
+/**
+ * 拒绝阶段静态参数写入由运行种子校验的保留状态键。
+ * @param params - 阶段 params（可为缺省）。
+ * @throws PatentToolError 含保留状态键时失败。
+ */
+function assertNoReservedStageParams(params: unknown): void {
+  if (!isDataRecord(params)) return
+  const reserved = Object.keys(params).find(key => RESERVED_STAGE_PARAM_KEYS.has(key))
+  if (reserved !== undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `flexible_plan: 阶段 params 不得包含保留状态键 ${reserved}；发明认知确认凭证只能通过 run 的 insightConfirmations 传入并校验。`,
+    )
+  }
+}
+
 /** Convert a caller-supplied stage into the state-machine stage (status pending). */
 function toFlexibleStage(stage: {
   id: string
@@ -247,6 +373,7 @@ function toFlexibleStage(stage: {
   articleJudgments?: readonly string[]
 }): FlexibleStage {
   const params = isDataRecord(stage.params) ? stage.params : undefined
+  assertNoReservedStageParams(params)
   return {
     id: stage.id,
     name: stage.name,
@@ -423,6 +550,32 @@ function bindModel(
   return model === undefined ? deps : { ...deps, model }
 }
 
+/** `flexible_plan` 的入参 schema。 */
+const PARAMETERS = {
+  action: {
+    type: 'string',
+    required: true,
+    enum: ['create', 'get', 'run', 'confirm', 'rollback', 'add', 'remove', 'reorder', 'complete', 'abandon'],
+    description: 'Operation: create | get | run | confirm | rollback | add | remove | reorder | complete | abandon.',
+  },
+  caseId: { type: 'string', required: true, description: 'Plan key (required for every operation; persists by this id).' },
+  caseType: { type: 'string', description: 'Orchestration type, e.g. invalidation / infringement / drafting (create).' },
+  inputText: { type: 'string', description: 'Case input text (create persists it for later runs; run can override it).' },
+  technicalField: { type: 'string', description: 'Explicit technical field (create; else inferred from inputText).' },
+  stages: { type: 'array', items: STAGE_SCHEMA, description: 'Stage definitions (create).' },
+  stage: { description: 'Single stage definition (add).', ...STAGE_SCHEMA },
+  stageId: { type: 'string', description: 'Target stage id (confirm / rollback / remove).' },
+  stageIds: { type: 'array', items: { type: 'string' }, description: 'New stage order (reorder, must include all ids).' },
+  reason: { type: 'string', description: 'Abandon reason, kept for audit (abandon).' },
+  rationale: { type: 'string', description: 'Rollback reason, kept in the revision record (rollback).' },
+  before: { type: 'string', description: 'Digest or short summary of the output being replaced (rollback).' },
+  maxResults: { type: 'number', description: 'Max prior-art search results for run (default 5).' },
+  approveStageIds: { type: 'array', items: { type: 'string' }, description: 'Manifest stage ids of already-approved approval gates for this run; resumes a persisted pause and continues past those gates. Refused when this deployment\'s approveStageGates is on, because the gate asks the approval service instead.' },
+  autoConfirm: { type: 'boolean', description: 'When true, run confirms all successful (non-degraded) stages at the end.' },
+  pfeTriples: { type: 'array', items: { type: 'json' }, description: 'run: PFIE snapshot seeded as state key pfe_triples; validated by parsePfeTriples before any stage runs.' },
+  insightConfirmations: { type: 'array', items: { type: 'string' }, description: 'run: insight-confirmation receipt refs (insight_confirmation@<64hex>); verified for the case and seeded as insight_confirmations before any stage runs.' },
+} as const satisfies ParameterSchemaSpec
+
 /**
  * Build the `flexible_plan` tool.
  * @param deps - model port, search, handler registry, plan store, cwd, clock.
@@ -432,28 +585,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
   return defineTool({
     name: 'flexible_plan',
     description: DESCRIPTION,
-    parameters: {
-      action: {
-        type: 'string',
-        required: true,
-        enum: ['create', 'get', 'run', 'confirm', 'rollback', 'add', 'remove', 'reorder', 'complete', 'abandon'],
-        description: 'Operation: create | get | run | confirm | rollback | add | remove | reorder | complete | abandon.',
-      },
-      caseId: { type: 'string', required: true, description: 'Plan key (required for every operation; persists by this id).' },
-      caseType: { type: 'string', description: 'Orchestration type, e.g. invalidation / infringement / drafting (create).' },
-      inputText: { type: 'string', description: 'Case input text (create persists it for later runs; run can override it).' },
-      technicalField: { type: 'string', description: 'Explicit technical field (create; else inferred from inputText).' },
-      stages: { type: 'array', items: STAGE_SCHEMA, description: 'Stage definitions (create).' },
-      stage: { description: 'Single stage definition (add).', ...STAGE_SCHEMA },
-      stageId: { type: 'string', description: 'Target stage id (confirm / rollback / remove).' },
-      stageIds: { type: 'array', items: { type: 'string' }, description: 'New stage order (reorder, must include all ids).' },
-      reason: { type: 'string', description: 'Abandon reason, kept for audit (abandon).' },
-      rationale: { type: 'string', description: 'Rollback reason, kept in the revision record (rollback).' },
-      before: { type: 'string', description: 'Digest or short summary of the output being replaced (rollback).' },
-      maxResults: { type: 'number', description: 'Max prior-art search results for run (default 5).' },
-      approveStageIds: { type: 'array', items: { type: 'string' }, description: 'Manifest stage ids of already-approved approval gates for this run; resumes a persisted pause and continues past those gates. Refused when this deployment\'s approveStageGates is on, because the gate asks the approval service instead.' },
-      autoConfirm: { type: 'boolean', description: 'When true, run confirms all successful (non-degraded) stages at the end.' },
-    },
+    parameters: { ...PARAMETERS },
     output: {
       schema: {
         type: 'object',
@@ -508,7 +640,9 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
           }
           case 'run': {
             const plan = await loadPlan(store, input.caseId)
+            for (const stage of plan.stages) assertNoReservedStageParams(stage.params)
             const manifest = toManifest(plan)
+            const seeds = await prepareRunSeeds(deps, input, input.caseId, cwd)
             const provider = buildWorkflowProvider(
               bindModel(deps, exec, manifest.id),
               { caseId: input.caseId },
@@ -520,12 +654,16 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
               )
             }
             const sourceText = input.inputText ?? plan.inputText ?? ''
-            const workflowCtx = buildWorkflowRunContext({
-              caseId: input.caseId,
-              input: sourceText,
-              ...(input.maxResults !== undefined ? { maxResults: input.maxResults } : {}),
-              ...(deps.searchCoverage ?? {}),
-            })
+            const workflowCtx = {
+              ...buildWorkflowRunContext({
+                caseId: input.caseId,
+                input: sourceText,
+                ...(input.maxResults !== undefined ? { maxResults: input.maxResults } : {}),
+                ...(deps.searchCoverage ?? {}),
+              }),
+              ...(seeds.pfeTriples === undefined ? {} : { pfe_triples: [...seeds.pfeTriples] }),
+              ...(seeds.insightConfirmations === undefined ? {} : { insight_confirmations: [...seeds.insightConfirmations] }),
+            }
             const executor = createChainStageExecutor(provider, 'flexible_plan')
             const handlers = resolveRunHandlers(deps, exec, manifest.id)
             const { result, persistTarget } = await runWorkflowWithPersist(manifest, workflowCtx, executor, {

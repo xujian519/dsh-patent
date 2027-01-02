@@ -209,6 +209,8 @@
                   pfieRelationReviewEnabled: true
                   pfieCoreSummaryEnabled: true
                   pfieExplorationEnabled: true
+                  pfieInsightConfirmationEnabled: true
+                  pfieInsightConfirmationIssuer: dsh-patent
                   figureConsistencyEnabled: true
                   imageModel:
                     provider: deepseek-official

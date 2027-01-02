@@ -86,6 +86,8 @@ const EXEMPT_REFERENCES: ReadonlyMap<string, string> = new Map([
   ['brief_ref', 'document brief metadata field'],
   ['candidate_skips', 'triz_contradiction_analysis result key'],
   ['candidate_units', 'triz_contradiction_analysis result key'],
+  ['promoted_pfe_triples', 'record_insight_confirmation result key'],
+  ['unit_ids', 'record_insight_confirmation parameter'],
   ['cad_studio_check', 'dsh-cad-studio external plugin tool, not mounted by the shipped patent preset'],
   ['cad_studio_export', 'dsh-cad-studio external plugin tool, not mounted by the shipped patent preset'],
   ['cad_studio_measure', 'dsh-cad-studio external plugin tool, not mounted by the shipped patent preset'],
@@ -291,6 +293,7 @@ const CONFIG_GATED_REFERENCES: ReadonlyMap<string, ConfigGatedToolReference> = n
   ['pfie_relation_review', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieRelationReviewEnabled' }],
   ['pfie_core_summary', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieCoreSummaryEnabled' }],
   ['pfie_explore', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieExplorationEnabled' }],
+  ['record_insight_confirmation', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieInsightConfirmationEnabled' }],
 ])
 
 /**

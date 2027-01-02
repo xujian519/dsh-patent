@@ -66,11 +66,15 @@ export function recordDigest(record: object): string {
 /**
  * 计算审批信封的 `receiptRef`：排除 `receiptRef` 自身后的完整摘要。
  * @param receipt - `ApprovalReceipt` 或包含它的信封。
- * @returns `figure_review@<64 位小写十六进制>`。
+ * @param artifactName - 制品名前缀；默认 `figure_review`，发明认知确认使用 `insight_confirmation`。
+ * @returns `<artifactName>@<64 位小写十六进制>`。
  * @throws CanonicalJsonError 遇到循环引用或 JSON 不可表示的值。
  */
-export function receiptRef(receipt: object): string {
-  return `figure_review@${contentDigest(receipt, { exclude: ['receiptRef'] })}`
+export function receiptRef(
+  receipt: object,
+  artifactName: 'figure_review' | 'insight_confirmation' = 'figure_review',
+): string {
+  return `${artifactName}@${contentDigest(receipt, { exclude: ['receiptRef'] })}`
 }
 
 /**

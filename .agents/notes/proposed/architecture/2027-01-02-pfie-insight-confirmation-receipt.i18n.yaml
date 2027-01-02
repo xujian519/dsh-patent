@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for 2027-01-02-pfie-insight-confirmation-receipt.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2027-01-02-pfie-insight-confirmation-receipt.md
+/agent-note-versioned-insight-confirmation-receipts-for-pfie:
+  en: 6a598e5ff7eac4a7
+  zh: bb183179b179ea6d
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/problem:
+  en: 8e1e72b284db4f36
+  zh: e123cbd0594b1551
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/proposal:
+  en: c285aeef6c9c3eda
+  zh: 30979e3925f0c482
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/proposal/receipt-content:
+  en: 24060a6d621b26b4
+  zh: 040e67aba7817b09
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/proposal/core-functions:
+  en: cd7489ab86b0de45
+  zh: 2564179748bde1f3
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/proposal/match-and-expiry-rules:
+  en: 450cfb47fa413912
+  zh: d08be210da96a1ef
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/proposal/tool-and-approval-path:
+  en: 7cbf563c2001dde3
+  zh: b2a11b5fcda1b9eb
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/proposal/consumer-isolation:
+  en: 5b6e2b20085b3273
+  zh: d4ea4841f7578764
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/proposal/workflow-carriers:
+  en: 4ed0e0df35a5fcb3
+  zh: da3d6901661bc87d
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/proposal/ownership-and-flow:
+  en: fe27347109fb9d1a
+  zh: 0e18d89a19caae58
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/proposal/implementation-map:
+  en: 5587fc6faa40e1d1
+  zh: 6391d2fab62f739e
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/alternatives-considered:
+  en: 15be52bbbc48b049
+  zh: f3386d33cf1608ea
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/acceptance-criteria:
+  en: 8d513c721f9e9650
+  zh: 4e218a791bb44329
+/agent-note-versioned-insight-confirmation-receipts-for-pfie/risks:
+  en: 809504dbeca23527
+  zh: 8441a2b9f5fbb233

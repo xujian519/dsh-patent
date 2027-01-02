@@ -18,6 +18,7 @@ import { createTrizContradictionAnalysisTool } from '../tool/triz-contradiction-
 import { createPfieRelationReviewTool } from '../tool/pfie-relation-review.ts'
 import { createPfieCoreSummaryTool } from '../tool/pfie-core-summary.ts'
 import { createPfieExploreTool } from '../tool/pfie-explore.ts'
+import { createRecordInsightConfirmationTool } from '../tool/record-insight-confirmation.ts'
 import { createParseOfficeActionTool } from '../tool/parse-office-action.ts'
 import { createDraftClaimsTool } from '../tool/draft-claims.ts'
 import { createDraftSpecificationTool } from '../tool/draft-specification.ts'
@@ -99,6 +100,16 @@ export function registerWorkflowTools(wiring: PatentToolWiring): void {
   if (wiring.config.pfieExplorationEnabled === true) {
     wiring.ctx.tools.register(createPfieExploreTool({ model: wiring.model }))
   }
+  if (wiring.config.pfieInsightConfirmationEnabled === true) {
+    wiring.ctx.tools.register(createRecordInsightConfirmationTool({
+      resolveCwd: toolCwdResolver(wiring.ctx),
+      ...defined('workRoot', wiring.config.workbenchCaseRoot),
+      allowCasePath: wiring.config.allowCasePath === true,
+      ...defined('issuer', wiring.config.pfieInsightConfirmationIssuer),
+      ...defined('approvalKey', wiring.config.pfieInsightConfirmationKey),
+      approval: () => wiring.ctx.get('approval'),
+    }))
+  }
   // ctx.jobs backs `run_in_background`: read lazily, because the job registry
   // may load after this plugin; absent means the tool fails loud on that flag.
   // 图模式的规则门评估器在组合点注入：规则语料随 patent-rule 发布，
@@ -145,6 +156,8 @@ export function registerWorkflowTools(wiring: PatentToolWiring): void {
     allowCasePath: wiring.config.allowCasePath === true,
     approveStageGates: wiring.config.approveStageGates === true,
     approval: () => wiring.ctx.get('approval'),
+    ...defined('insightConfirmationIssuer', wiring.config.pfieInsightConfirmationIssuer),
+    ...defined('insightConfirmationKey', wiring.config.pfieInsightConfirmationKey),
     model: wiring.model,
     searchProvider,
     searchCoverage,

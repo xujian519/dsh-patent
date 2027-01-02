@@ -45,7 +45,7 @@ describe('enablement-report 原子', () => {
       'enablement_records',
       'enablement_missing',
     ])
-    for (const key of ['specification', 'claims_draft', 'pfe_triples', 'figure_analysis', 'tech_domain']) {
+    for (const key of ['specification', 'claims_draft', 'pfe_triples', 'insight_confirmations', 'figure_analysis', 'tech_domain']) {
       expect(enablementReportAtom.inputSchema).toContain(key)
     }
   })

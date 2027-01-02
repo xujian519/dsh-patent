@@ -21,13 +21,14 @@ description: 交底书结构化理解：产出 PFIE 四元组（技术问题/发
 
 ## PFIE 旁路工具（受控试点）
 
-本预设默认注册三个 PFIE 旁路工具；它们不替代上面的人工理解步骤，也不写回 PFIE 事实层：
+本预设默认注册四个 PFIE 旁路工具；它们不替代上面的人工理解步骤，也不写回 PFIE 事实层：
 
 - `pfie_relation_review`：对现有 PFIE 做只读关系审查（发明认知→方案、方案→问题、方案→效果），逐条返回 `supported` / `gap` / `uncertain`。`gap` 只作缺口提醒，不触发回退；`supported` 也不改写 PFIE。原文摘录由程序核验，无法定位的肯定/缺口判断会降级为 `uncertain`。
 - `pfie_core_summary`：为每个顶层 PFIE 根生成一份只读派生摘要（多根各自独立，不合成全局根）；摘要只用于提炼与复核，不进入权项策略或正式文稿。
 - `pfie_explore`：围绕选定 PFIE 节点做 clarify/decompose/evaluate/extend 探索，产出 `pending-inventor-confirmation` 候选；候选在被发明人确认并补上原文依据前，不得进入 PFIE 四元组表、权利要求或说明书。
+- `record_insight_confirmation`：向部署审批服务提问，只有发明人放行后才签发绑定交底书摘要与逐条确认内容的 `insight_confirmation@<摘要>` 凭证并写入案卷内容寻址存储；可逐条确认既有节点的发明认知（`unit_ids`），也可采纳 `fill-insight` / `new-unit` 候选并返回派生 `promoted_pfe_triples` 快照。凭证不写回 PFIE 事实层；只有随 `flexible_plan` 的 `insightConfirmations` 传入有效凭证、并在同一种子快照上运行时，已确认的发明认知才保留在权利要求策略参考中，未确认的发明认知会被剔除。
 
-三者都是旁路：工具报错、部分覆盖或模型失败要按结果如实写明，不得当作整体通过，也不得用它们替代 `triz_contradiction_analysis` 的矛盾识别或人工确认。
+四者都是旁路：工具报错、部分覆盖或模型失败要按结果如实写明，不得当作整体通过，也不得用它们替代 `triz_contradiction_analysis` 的矛盾识别或人工确认。
 
 ## 发明认知的三条纪律
 

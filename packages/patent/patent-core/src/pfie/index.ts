@@ -40,7 +40,21 @@ export {
   PFE_RELATION_KINDS,
   PFE_RELATION_VERDICTS,
 } from './types.ts'
+export {
+  applyConfirmedCandidates,
+  buildInsightConfirmationPayload,
+  insightCandidateDigest,
+  resolveConfirmedInsights,
+  type ConfirmedInsightView,
+  type InsightConfirmationResolution,
+} from './insight-confirmation.ts'
 export type {
+  ConfirmedInsightEntry,
+  InsightCandidateAcceptance,
+  InsightCandidateInput,
+  InsightCandidateInputTarget,
+  InsightCandidateTarget,
+  InsightConfirmationPayload,
   PFETriple,
   PfeCandidateOperator,
   PfeCandidateStatus,

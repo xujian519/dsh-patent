@@ -5579,6 +5579,18 @@ Flexible plan for patent cases (stage-level HITL). create: build a plan (optiona
     "autoConfirm": {
       "type": "boolean",
       "description": "When true, run confirms all successful (non-degraded) stages at the end."
+    },
+    "pfeTriples": {
+      "type": "array",
+      "description": "run: PFIE snapshot seeded as state key pfe_triples; validated by parsePfeTriples before any stage runs.",
+      "items": {}
+    },
+    "insightConfirmations": {
+      "type": "array",
+      "description": "run: insight-confirmation receipt refs (insight_confirmation@<64hex>); verified for the case and seeded as insight_confirmations before any stage runs.",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [

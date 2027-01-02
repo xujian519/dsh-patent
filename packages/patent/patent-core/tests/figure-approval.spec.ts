@@ -47,6 +47,15 @@ function receipt(scope: ApprovalReceipt['scope'] = 'figure-semantic'): ApprovalR
       return { ...base, scope, waiverDigest: digest('9') }
     case 'filing-formal':
       return { ...base, scope, deliveryProfile: 'formal', draftDigest: `sha256:${digest('f')}` }
+    case 'insight-confirmation':
+      return {
+        ...base,
+        scope,
+        pfeDigest: digest('1'),
+        sourceDigest: digest('2'),
+        confirmedUnits: [{ unitId: 'T1', insight: '机制层认知' }],
+        acceptedCandidates: [],
+      }
   }
 }
 

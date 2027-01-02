@@ -85,6 +85,7 @@ export const enablementReportAtom: Atom = {
     'merge_result',
     'features',
     'figure_analysis',
+    'insight_confirmations',
     'tech_domain',
     'resolved_tech_domain',
   ],

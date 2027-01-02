@@ -66,6 +66,7 @@ describe('managed artifact record bodies', () => {
     expect(artifactBodyToJson(parsed)).toEqual(validBody)
     expect(artifactMediaType('claims_draft')).toBe('text/markdown')
     expect(artifactMediaType('drawing_artifact')).toBe('application/json')
+    expect(artifactMediaType('insight_confirmation')).toBe('application/json')
 
     const recovered = parseArtifactBody({ ...validBody, recoveredFromRun: 'source-run' })
     if (recovered.registration !== 'artifact') throw new Error('workflow registration expected')
